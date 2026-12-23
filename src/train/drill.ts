@@ -215,7 +215,7 @@ export class Drill {
       this.timed.push({ cubeTime, hostTime, noticed: this.now() });
       this.reported.push(turn);
       this.held!.turn(turn);
-      if (this.finder?.turn(turn, this.revealed)) this.retell();
+      if (this.finder?.turn(turn, this.revealed)) this.retell(this.reported.slice(0, -1));
       this.lastTurn = this.finder?.onScreen(turn) ?? turn;
       this.solveWith(this.lastTurn, isSign ? face : null);
       return;
@@ -261,8 +261,33 @@ export class Drill {
       return finder.regrip(this.grip!, finder.trust, others);
     }
     // Whoever turns the whole cube only after looking at the case turns the one on the screen along with it.
-    this.grip = usual && this.events.wasHeld?.(usual) ? usual : atRest;
-    finder.regrip(this.grip, 'sensed', sameHold(this.grip, atRest) ? [] : [atRest]);
+    const wasUsual = !!usual && !!this.events.wasHeld?.(usual);
+    this.grip = wasUsual ? usual : atRest;
+    finder.regrip(this.grip, 'sensed', this.otherGrips(atRest, wasUsual));
+  }
+
+  /** Grips that the first turns may tell instead, because often they make sense in one of them only. */
+  private otherGrips(atRest: Hold, wasUsual: boolean): Hold[] {
+    const { usual, sensed } = this;
+    if (!usual || sameHold(atRest, usual)) return [];
+    // Nobody tips the cube over on purpose before they begin, but some look at the case from another side.
+    if (wasUsual) return atRest.up === usual.up ? [atRest] : [];
+    // A cube that is moving may be on its way back.
+    return sensed && sameHold(sensed, atRest) ? [] : [usual];
+  }
+
+  /**
+   * The sensor is late. Only after the first turn, it may tell that the whole cube was turned back right before it.
+   *
+   * @returns whether the turns since then meant something else
+   */
+  turnBack(held: Hold): boolean {
+    const { finder, usual } = this;
+    if (!this.started || !finder || finder.trust === 'fixed' || !usual || !sameHold(held, usual) || sameHold(finder.grip, usual)) return false;
+    finder.regrip(usual, 'sensed', [finder.grip]);
+    this.grip = this.gripAtFirst = usual;
+    this.retell(this.reported);
+    return true;
   }
 
   private get sensed(): Hold | null {
@@ -315,13 +340,14 @@ export class Drill {
     }
   }
 
-  /** The cube is held differently than it seemed, so the turns before the last one meant something else. */
-  private retell(): void {
+  /** The cube is held differently than it seemed, so these turns meant something else. */
+  private retell(turns: Turn[]): void {
     this.facelets = this.caseStart;
     this.turns = [];
     this.guide = this.createGuide();
-    for (const turn of this.reported.slice(0, -1)) {
+    for (const turn of turns) {
       const seen = this.finder!.onScreen(turn);
+      this.lastTurn = seen;
       this.facelets = applyTurn(this.facelets, seen);
       this.turns.push(seen);
       this.guide.turn(seen, this.facelets);

@@ -54,6 +54,12 @@ async function openWithPerson(name: string, ids: string[] | 'two' | 'full', drif
       atStart = held;
       picture = app.drill.hold;
     },
+    /** Turns the whole cube and begins at once, so the sensor hasn't told yet. */
+    turnBack(hold: Hold) {
+      held = atStart = hold;
+    },
+    /** The layer that the last turn has moved on the screen. */
+    seen: () => holdMap(picture).toHolder[app.drill.lastTurn!.face],
     /** Returns the turns that looked like another layer than the one in the hand. */
     turn(alg: string): string[] {
       const wrong: string[] = [];
@@ -62,7 +68,7 @@ async function openWithPerson(name: string, ids: string[] | 'two' | 'full', drif
         for (const turn of turns) {
           app.turn([turn]);
           passed += 100;
-          const layer = holdMap(picture).toHolder[app.drill.lastTurn!.face];
+          const layer = person.seen();
           const inHand = holdMap(atStart).toHolder[turn.face];
           if (layer !== inHand) wrong.push(`${inHand} looks like ${layer}`);
         }
@@ -160,6 +166,24 @@ describe('the cube on the screen', () => {
         person.turn(['', 'U', 'U2', "U'"][amount]);
       }
       if (person.app.training.isWaiting()) await person.next();
+    }
+  });
+
+  it.each(['x', "x'", 'z', "z'", 'y', 'x2'])('understands somebody who has looked at the cube from another side (%s) and turns it back right before the first turn', async (rotation) => {
+    const person = await openWithPerson(`back-${rotation}`, ['pll2-headlights', 'pll2-ua']);
+    const tipped = resolve(parseAlg(rotation), PICTURE).hold;
+    for (let i = 0; i < 6; i++) {
+      person.getReady(PICTURE);
+      expect(person.turn(person.current().algs[0])).toEqual([]);
+      person.holdLike(tipped);
+      await person.next();
+      person.getReady(null);
+      person.turnBack(PICTURE);
+      person.turn('U');
+      expect(person.seen()).toBe('U');
+      expect([person.turn("U'"), person.turn(person.current().algs[0])]).toEqual([[], []]);
+      expect(person.app.training.isWaiting()).toBe(true);
+      await person.next();
     }
   });
 

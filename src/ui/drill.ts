@@ -15,7 +15,7 @@ import { asSeenBy, caseSetup, hiddenRoute, randomTarget, solverSetup, startWith,
 import { ALL_THE_WAY, HALF_WAY } from '../train/signs';
 import { keepApart, register, replaceOthers } from './asides';
 import { trainingHold } from '../train/hold';
-import { confirmHold, cube, expectHold, facelets, heldAt, heldNow, isReceiving, pretend, pretendTurn, rotationBefore, settleHold, stopDemo, stopPretending, type TurnReceiver } from './cube';
+import { confirmHold, cube, expectHold, facelets, heldAt, heldNow, isReceiving, pretend, pretendTurn, rotationBefore, rotationsWithin, settleHold, stopDemo, stopPretending, type TurnReceiver } from './cube';
 import { clock, updateClock } from './clock';
 import { tell } from './parts';
 import { goTo, page } from './route';
@@ -353,24 +353,29 @@ const signs = new SignListener(
 
 /** How the cube was turned as a whole before the current case began. */
 let atRest: Quaternion | null = null;
-/** The same at a few moments since the case came up. */
+/** The same at every moment since the case came up, but not longer ago than `LOOKING`. */
 let looking: Quaternion[] = [];
+const LOOKING = 3000;
 /** So long before its first turn is noticed, nobody has started with a case yet. */
 const REST = 700;
 /** After a last wide turn, the sensor needs a moment until it tells how the cube is held. */
 const SETTLED = 350;
 /** Closer to the first turn, the cube may already move with it. */
 const BEFORE = 250;
+/** So long after the first turn, the sensor may still tell how the cube was held before it. */
+const LATE = 300;
+/** When the first turn of the current case was noticed. */
+let begunAt = -Infinity;
 
 function noteRest(): void {
   const { waited, follows } = drill;
+  begunAt = performance.now();
   // Only within a last layer, the turn before was one that can tip the cube over.
   const since = waited - (follows ? SETTLED : 0);
   const resting = [Math.min(REST, since), BEFORE].filter((age) => age >= 0 && age <= since).map(rotationBefore);
   // Somebody may just have been turning the whole cube at the first of these moments.
   atRest = resting.find((rotation) => heldAt(rotation)) ?? resting.at(0) ?? null;
-  const ages = [waited - SETTLED, REST, BEFORE].filter((age) => age >= 0 && age <= waited - SETTLED);
-  looking = ages.map(rotationBefore).filter((rotation) => rotation !== null);
+  looking = rotationsWithin(Math.min(LOOKING, waited - SETTLED));
 }
 
 /** How the cube is held now, if it was held like `before` when nobody had started with the case yet. */
@@ -517,6 +522,14 @@ export const receiver: TurnReceiver = {
       else if (drill.guide && drill.revealed && !drill.guide.fix.length) expectHold(drill.guide.currentHold);
       update();
     });
+  },
+  rotated(rotation, at) {
+    if (at > begunAt + LATE || !drill.started) return;
+    const held = heldAt(rotation);
+    if (!held || !drill.turnBack(held)) return;
+    atRest = rotation;
+    pretend(drill.facelets, drill.hold);
+    update();
   },
   moved() {
     interrupt();

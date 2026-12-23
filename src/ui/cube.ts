@@ -107,6 +107,12 @@ const KEEP_ROTATIONS = 60_000;
 export const rotationBefore = (age: number): Quaternion | null =>
   (rotations.findLast(({ at }) => at <= performance.now() - age) ?? rotations.at(0))?.rotation ?? null;
 
+/** All of the last milliseconds, and the one before them, because a cube at rest may have nothing to tell. */
+export function rotationsWithin(milliseconds: number): Quaternion[] {
+  const since = performance.now() - milliseconds;
+  return rotations.filter((_, i) => milliseconds >= 0 && (rotations[i + 1]?.at ?? Infinity) > since).map(({ rotation }) => rotation);
+}
+
 /** Solved cases that told how the cube was held, oldest first. Without `isSure`, it was only the most likely way. */
 let knownHolds: (KnownHold & { at: number; isSure: boolean })[] = [];
 const KNOWN_HOLDS = 5;
