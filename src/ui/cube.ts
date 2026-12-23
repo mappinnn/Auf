@@ -100,6 +100,9 @@ export const resetView = () => liveView().view.resetOrientation();
 /** How the cube was turned as a whole lately, as its sensor measures it. */
 let rotations: { at: number; rotation: Quaternion }[] = [];
 
+/** The oldest that is kept. Nobody looks at a case for longer without moving the cube. */
+const KEEP_ROTATIONS = 60_000;
+
 /** The newest of them that is at least so many milliseconds old, or the oldest one. Null if the cube doesn't tell. */
 export const rotationBefore = (age: number): Quaternion | null =>
   (rotations.findLast(({ at }) => at <= performance.now() - age) ?? rotations.at(0))?.rotation ?? null;
@@ -151,10 +154,13 @@ export function settleHold(ways: HeldWay[], start: Quaternion | null, likely: Ho
   const [{ before, after, isClear }] = fitting;
   if (!fitting.every((way) => sameHold(way.before, before))) return null;
   const isSure = isClear || known.some((item) => item.isSure);
+  const isSteady = fitting.every((way) => way.isSteady && sameHold(way.after, after));
   const isKnownAtStart = most === 0 || isSame(first, before);
-  const now = isKnownAtStart ? { hold: before, rotation: start } : { hold: after, rotation: end };
-  knownHolds = [...known, { ...now, at: performance.now(), isSure }].slice(-KNOWN_HOLDS);
-  return { before, after: fitting.every((way) => sameHold(way.after, after)) ? after : null };
+  if (isKnownAtStart || isSteady) {
+    const now = isKnownAtStart ? { hold: before, rotation: start } : { hold: after, rotation: end };
+    knownHolds = [...known, { ...now, at: performance.now(), isSure }].slice(-KNOWN_HOLDS);
+  }
+  return { before, after: isSteady ? after : null };
 }
 
 /** Another cube, or the same one after a break, starts to measure anew. */
@@ -168,7 +174,7 @@ function noteRotation(rotation: Quaternion): void {
   receiver?.rotated?.(rotation, at);
   rotations.push({ at, rotation });
   // One older one stays, because a cube at rest may have nothing to tell.
-  while (rotations.length > 1 && rotations[1].at < at - 2000) rotations.shift();
+  while (rotations.length > 1 && rotations[1].at < at - KEEP_ROTATIONS) rotations.shift();
 }
 
 function handleEvent(event: CubeEvent): void {

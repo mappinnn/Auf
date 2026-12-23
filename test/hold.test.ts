@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { caseById, topTurnsBefore } from '../src/algs/library';
 import { holdMap, type Hold } from '../src/cube/geometry';
 import { parseAlg, resolve } from '../src/cube/notation';
+import { applyTurn, SOLVED } from '../src/cube/model';
 import { heldWays } from '../src/train/grip';
 import { openTraining } from './trainingApp';
 
@@ -21,17 +22,19 @@ beforeEach(() => {
 });
 afterEach(() => void (performance.now = realNow));
 
-/** Somebody with a cube that has a sensor. They train cases on the screen. */
-async function openWithPerson(name: string, ids: string[], drift = 0) {
+/** Somebody with a cube that has a sensor. They train cases on the screen, or whole last layers. */
+async function openWithPerson(name: string, ids: string[] | 'two' | 'full', drift = 0) {
   const app = await openTraining(`hold-${name}`);
   app.store.changeSettings({ setup: 'screen', trainAnyAngle: false });
   await app.cube.connect();
   app.goTo('train');
-  app.training.trainCases(ids);
+  if (typeof ids === 'string') app.training.trainLayers(ids);
+  else app.training.trainCases(ids);
   app.show();
   await app.ready();
   let held = PICTURE;
   let atStart = PICTURE;
+  let picture = PICTURE;
   const feel = () => app.hold(held, new Quaternion().setFromEuler(new Euler(0, angle((drift * passed) / 1000), 0)));
   const person = {
     app,
@@ -44,11 +47,12 @@ async function openWithPerson(name: string, ids: string[], drift = 0) {
       feel();
     },
     /** Looks at the case and is about to begin. */
-    getReady(hold: Hold | null) {
-      person.wait(1500);
+    getReady(hold: Hold | null, pause = 1500) {
+      person.wait(pause);
       if (hold) person.holdLike(hold);
-      person.wait(1500);
+      person.wait(pause);
       atStart = held;
+      picture = app.drill.hold;
     },
     /** Returns the turns that looked like another layer than the one in the hand. */
     turn(alg: string): string[] {
@@ -58,10 +62,12 @@ async function openWithPerson(name: string, ids: string[], drift = 0) {
         for (const turn of turns) {
           app.turn([turn]);
           passed += 100;
-          const layer = holdMap(PICTURE).toHolder[app.drill.lastTurn!.face];
+          const layer = holdMap(picture).toHolder[app.drill.lastTurn!.face];
           const inHand = holdMap(atStart).toHolder[turn.face];
           if (layer !== inHand) wrong.push(`${inHand} looks like ${layer}`);
         }
+        // The sensor tells a little later than the turn.
+        passed += 60;
         person.holdLike(hold);
       }
       return wrong;
@@ -136,6 +142,37 @@ describe('the cube on the screen', () => {
     expect((passed / 1000) * 0.5).toBeGreaterThan(180);
   });
 
+  it.each([true, false])('turns like the one in the hand in whole last layers (turned back: %s)', async (isTurnedBack) => {
+    const person = await openWithPerson(`layers-${isTurnedBack}`, 'two');
+    const { drill } = person.app;
+    for (let i = 0; i < 40; i++) {
+      await person.app.ready();
+      if (drill.phase === 'case') {
+        // Some cases are known at once.
+        person.getReady(isTurnedBack ? PICTURE : null, i % 2 ? 1500 : 250);
+        const { algs, stage, id } = person.current();
+        const amount = topTurnsBefore(drill.facelets, parseAlg(algs[0]), drill.hold, stage)!;
+        expect([i, id, person.turn(['', 'U ', 'U2 ', "U' "][amount] + algs[0])]).toEqual([i, id, []]);
+      }
+      if (drill.phase === 'finish') {
+        person.getReady(isTurnedBack ? PICTURE : null);
+        const amount = ([1, 2, 3] as const).find((turns) => applyTurn(drill.facelets, { face: drill.hold.up, amount: turns }) === SOLVED)!;
+        person.turn(['', 'U', 'U2', "U'"][amount]);
+      }
+      if (person.app.training.isWaiting()) await person.next();
+    }
+  });
+
+  it('does not take a single start from another side for a habit', async () => {
+    const person = await openWithPerson('once', ['oll2-t', 'oll2-line']);
+    for (const hold of [PICTURE, PICTURE, { up: 'D', front: 'L' }, PICTURE, PICTURE] as Hold[]) {
+      person.getReady(hold);
+      const wrong = person.turn(person.current().algs[0]);
+      if (hold === PICTURE) expect(wrong).toEqual([]);
+      await person.next();
+    }
+  });
+
   it('follows somebody who starts to hold the cube in another way', async () => {
     const person = await openWithPerson('other-way', ['oll2-t', 'oll2-line']);
     for (const hold of [PICTURE, { up: 'R', front: 'B' }, { up: 'D', front: 'L' }] as Hold[]) {
@@ -155,12 +192,13 @@ describe('the cube on the screen', () => {
 
 it('finds all ways in which an algorithm can have been turned', () => {
   const ways = (alg: string) => heldWays(resolve(parseAlg(alg), PICTURE).turns, [alg]);
-  expect(ways("F R U R' U' F'")).toEqual([{ before: PICTURE, after: PICTURE, isClear: true }]);
+  expect(ways("F R U R' U' F'")).toEqual([{ before: PICTURE, after: PICTURE, isClear: true, isSteady: true }]);
   // From the back, it's the same.
   expect(ways('M2 U M2 U2 M2 U M2').map(({ before }) => before)).toContainEqual({ up: 'D', front: 'B' });
   // A last wide turn may have been done with the other side.
   const [first, second] = ways("F R' F' r U R U' r'");
   expect([first.before, second.before]).toEqual([PICTURE, PICTURE]);
   expect(first.after).not.toEqual(second.after);
+  expect([first.isSteady, second.isSteady]).toEqual([false, false]);
   expect(heldWays(resolve(parseAlg("R U R'"), PICTURE).turns, ["F R U R' U' F'"])).toEqual([]);
 });

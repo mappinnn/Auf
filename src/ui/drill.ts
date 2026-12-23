@@ -77,6 +77,11 @@ export const drill = new Drill(trainingHold(settings.value.cross), {
   onFinished: finishLayer,
   heldNow,
   heldAtRest: () => heldAt(atRest),
+  wasHeld: (hold) =>
+    looking.some((rotation) => {
+      const held = heldAt(rotation);
+      return held && sameHold(held, hold);
+    }),
   heldSince,
   settle: (ways, likely) => settleHold(ways, atRest, likely),
 });
@@ -348,8 +353,25 @@ const signs = new SignListener(
 
 /** How the cube was turned as a whole before the current case began. */
 let atRest: Quaternion | null = null;
+/** The same at a few moments since the case came up. */
+let looking: Quaternion[] = [];
 /** So long before its first turn is noticed, nobody has started with a case yet. */
 const REST = 700;
+/** After a last wide turn, the sensor needs a moment until it tells how the cube is held. */
+const SETTLED = 350;
+/** Closer to the first turn, the cube may already move with it. */
+const BEFORE = 250;
+
+function noteRest(): void {
+  const { waited, follows } = drill;
+  // Only within a last layer, the turn before was one that can tip the cube over.
+  const since = waited - (follows ? SETTLED : 0);
+  const resting = [Math.min(REST, since), BEFORE].filter((age) => age >= 0 && age <= since).map(rotationBefore);
+  // Somebody may just have been turning the whole cube at the first of these moments.
+  atRest = resting.find((rotation) => heldAt(rotation)) ?? resting.at(0) ?? null;
+  const ages = [waited - SETTLED, REST, BEFORE].filter((age) => age >= 0 && age <= waited - SETTLED);
+  looking = ages.map(rotationBefore).filter((rotation) => rotation !== null);
+}
 
 /** How the cube is held now, if it was held like `before` when nobody had started with the case yet. */
 function heldSince(before: Hold): Hold | null {
@@ -478,7 +500,7 @@ export const receiver: TurnReceiver = {
         if (signs.turn(turn)) return;
       }
       const { phase, hold, facelets: before, isOnScreen } = drill;
-      if (phase === 'case' && !drill.started) atRest = rotationBefore(Math.min(REST, drill.waited));
+      if (phase === 'case' && !drill.started) noteRest();
       drill.turn(turn, cubeTime, hostTime);
       if (isOnScreen) showTurn(before);
       if (drill.phase === 'setup' && drill.isLost) return void prepare();

@@ -39,6 +39,8 @@ export interface HeldWay {
   after: Hold;
   /** Nobody would turn this while holding the cube in another way. */
   isClear: boolean;
+  /** The last turn doesn't tip the cube over, so its sensor tells how it is held right after it. */
+  isSteady: boolean;
 }
 
 /** All ways to hold the cube in which these turns are one of the algorithms, possibly after turning the top. */
@@ -53,7 +55,8 @@ export function heldWays(turns: Turn[], algs: string[]): HeldWay[] {
       const isIt = ([0, 1, 2, 3] as const).some((amount) => simplify([...undo, ...(amount ? [{ face: before.up, amount }] : []), ...way]).length === 0);
       if (!isIt) return [];
       const tipped = holdIfTipped(moves, before);
-      return [{ before, after, isClear }, ...(tipped ? [{ before, after: tipped, isClear }] : [])];
+      const same = { before, isClear, isSteady: !tipped };
+      return [{ ...same, after }, ...(tipped ? [{ ...same, after: tipped }] : [])];
     });
   });
 }
