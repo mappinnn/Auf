@@ -5,7 +5,7 @@ import { holdMap, type Hold } from '../src/cube/geometry';
 import { parseAlg, resolve } from '../src/cube/notation';
 import { applyTurn, SOLVED } from '../src/cube/model';
 import { heldWays } from '../src/train/grip';
-import { openTraining } from './trainingApp';
+import { openTraining, sleep } from './trainingApp';
 
 vi.mock('../src/view/cubeView', async () => (await import('./trainingApp')).fakeView);
 vi.mock('../src/bluetooth/connect', async () => (await import('./trainingApp')).fakeConnection);
@@ -22,24 +22,33 @@ beforeEach(() => {
 });
 afterEach(() => void (performance.now = realNow));
 
-/** Somebody with a cube that has a sensor. They train cases on the screen, or whole last layers. */
-async function openWithPerson(name: string, ids: string[] | 'two' | 'full', drift = 0) {
+/** Somebody with a cube that has a sensor. They train cases on the screen or whole last layers, or review 2-look OLL. */
+async function openWithPerson(name: string, ids: string[] | 'two' | 'full' | 'review', drift = 0) {
   const app = await openTraining(`hold-${name}`);
   app.store.changeSettings({ setup: 'screen', trainAnyAngle: false });
   await app.cube.connect();
-  app.goTo('train');
-  if (typeof ids === 'string') app.training.trainLayers(ids);
+  app.goTo(ids === 'review' ? 'review' : 'train');
+  if (ids === 'review') {
+    app.store.changeSettings({ deck: ['oll2'] });
+    app.training.startReview();
+  } else if (typeof ids === 'string') app.training.trainLayers(ids);
   else app.training.trainCases(ids);
   app.show();
   await app.ready();
   let held = PICTURE;
   let atStart = PICTURE;
   let picture = PICTURE;
-  const feel = () => app.hold(held, new Quaternion().setFromEuler(new Euler(0, angle((drift * passed) / 1000), 0)));
+  let leaning = 0;
+  const feel = () => app.hold(held, new Quaternion().setFromEuler(new Euler(0, angle((drift * passed) / 1000), 0)), new Quaternion().setFromEuler(new Euler(angle(leaning), 0, 0)));
   const person = {
     app,
     holdLike(hold: Hold) {
       held = hold;
+      feel();
+    },
+    /** Leans the top of the cube towards them. */
+    lean(degrees: number) {
+      leaning = degrees;
       feel();
     },
     wait(milliseconds: number) {
@@ -214,9 +223,49 @@ describe('the cube on the screen', () => {
   });
 });
 
+describe('between two cases of a review', () => {
+  it.each([0, 30, 60])('the turns mean the same when the cube leans by %s degrees', async (degrees) => {
+    const person = await openWithPerson(`lean-${degrees}`, 'review');
+    const { training } = person.app;
+    for (let i = 0; i < 5; i++) {
+      person.lean(0);
+      person.getReady(PICTURE);
+      const { algs, stage } = person.current();
+      const amount = topTurnsBefore(person.app.drill.facelets, parseAlg(algs[0]), PICTURE, stage)!;
+      expect(person.turn(['', 'U ', 'U2 ', "U' "][amount] + algs[0])).toEqual([]);
+      const answer = training.lastAnswer.value!.attempt;
+      person.wait(500);
+      person.holdLike(PICTURE);
+      person.lean(degrees);
+      person.wait(500);
+      // At first, the app may not know the sides yet.
+      if (i > 0) {
+        person.turn('R2');
+        await sleep(320);
+        expect(training.lastAnswer.value!.attempt.grade).toBe('easy');
+        person.wait(500);
+      }
+      person.turn('U2');
+      await person.app.ready();
+      expect(training.isWaiting()).toBe(false);
+      if (i > 0) expect(person.app.store.attempts.value.find(({ id }) => id === answer.id)!.grade).toBe('easy');
+    }
+  });
+});
+
+it('is not misled by a sensor that was late in the very first case', async () => {
+  const person = await openWithPerson('first', ['oll2-dot']);
+  // At the end of the algorithm, the sensor still tells the same as before the first turn.
+  person.getReady({ up: 'R', front: 'F' });
+  person.turnBack(PICTURE);
+  person.turn(person.current().algs[0]);
+  person.wait(1000);
+  expect([PICTURE, null]).toContainEqual(person.app.cube.heldNow());
+});
+
 it('finds all ways in which an algorithm can have been turned', () => {
   const ways = (alg: string) => heldWays(resolve(parseAlg(alg), PICTURE).turns, [alg]);
-  expect(ways("F R U R' U' F'")).toEqual([{ before: PICTURE, after: PICTURE, isClear: true, isSteady: true }]);
+  expect(ways("F R U R' U' F'")).toEqual([{ before: PICTURE, after: PICTURE, isClear: true, isSteady: true, isTipped: false }]);
   // From the back, it's the same.
   expect(ways('M2 U M2 U2 M2 U M2').map(({ before }) => before)).toContainEqual({ up: 'D', front: 'B' });
   // A last wide turn may have been done with the other side.
@@ -224,5 +273,6 @@ it('finds all ways in which an algorithm can have been turned', () => {
   expect([first.before, second.before]).toEqual([PICTURE, PICTURE]);
   expect(first.after).not.toEqual(second.after);
   expect([first.isSteady, second.isSteady]).toEqual([false, false]);
+  expect([first.isTipped, second.isTipped]).toEqual([false, true]);
   expect(heldWays(resolve(parseAlg("R U R'"), PICTURE).turns, ["F R U R' U' F'"])).toEqual([]);
 });

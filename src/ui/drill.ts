@@ -2,7 +2,7 @@ import { batch, computed, signal } from '@preact/signals';
 import { caseById, crossOf, SETS, type AlgCase } from '../algs/library';
 import { sameHold, type Face, type Hold } from '../cube/geometry';
 import { applyTurn, applyTurns, SOLVED, type Facelets, type Turn } from '../cube/model';
-import { holdBySensor, type Quaternion } from '../cube/rotation';
+import { holdBySensor, isApart, type Quaternion } from '../cube/rotation';
 import { addAttempt, attempts, cards, changeAttempt, changeSettings, choices, place, settings } from '../data/store';
 import type { Attempt, Settings } from '../data/records';
 import type { Recording } from '../timer/recording';
@@ -76,10 +76,10 @@ export const drill = new Drill(trainingHold(settings.value.cross), {
   onDone: finishCase,
   onFinished: finishLayer,
   heldNow,
-  heldAtRest: () => heldAt(atRest),
+  heldAtRest: () => heldAt(atRest, expectedAtRest),
   wasHeld: (hold) =>
     looking.some((rotation) => {
-      const held = heldAt(rotation);
+      const held = heldAt(rotation, expectedAtRest);
       return held && sameHold(held, hold);
     }),
   heldSince,
@@ -353,6 +353,10 @@ const signs = new SignListener(
 
 /** How the cube was turned as a whole before the current case began. */
 let atRest: Quaternion | null = null;
+/** The cube wasn't turned as a whole between then and the first turn. */
+let wasStill = false;
+/** How it was most likely held then. */
+let expectedAtRest: Hold[] = [];
 /** The same at every moment since the case came up, but not longer ago than `LOOKING`. */
 let looking: Quaternion[] = [];
 const LOOKING = 3000;
@@ -364,24 +368,29 @@ const SETTLED = 350;
 const BEFORE = 250;
 /** So long after the first turn, the sensor may still tell how the cube was held before it. */
 const LATE = 300;
+/** Turned by so many degrees, the cube wasn't still. */
+const STILL = 40;
 /** When the first turn of the current case was noticed. */
 let begunAt = -Infinity;
 
 function noteRest(): void {
   const { waited, follows } = drill;
   begunAt = performance.now();
+  expectedAtRest = drill.expected;
   // Only within a last layer, the turn before was one that can tip the cube over.
   const since = waited - (follows ? SETTLED : 0);
   const resting = [Math.min(REST, since), BEFORE].filter((age) => age >= 0 && age <= since).map(rotationBefore);
   // Somebody may just have been turning the whole cube at the first of these moments.
-  atRest = resting.find((rotation) => heldAt(rotation)) ?? resting.at(0) ?? null;
+  atRest = resting.find((rotation) => heldAt(rotation, expectedAtRest)) ?? resting.at(0) ?? null;
   looking = rotationsWithin(Math.min(LOOKING, waited - SETTLED));
+  const now = rotationBefore(0);
+  wasStill = !!atRest && !!now && !isApart(atRest, now, STILL);
 }
 
 /** How the cube is held now, if it was held like `before` when nobody had started with the case yet. */
 function heldSince(before: Hold): Hold | null {
   const now = rotationBefore(0);
-  return atRest && now && holdBySensor([{ hold: before, rotation: atRest }], now);
+  return wasStill && atRest && now ? holdBySensor([{ hold: before, rotation: atRest }], now) : null;
 }
 
 /** Whether the last wide turn left the cube in the hands in another way than the algorithm says. */
@@ -389,7 +398,7 @@ function isTipped(turn: Turn): boolean {
   const { heldBefore, heldAfter, heldIfTipped } = drill;
   if (!heldBefore || !heldAfter || !heldIfTipped) return false;
   const now = rotationBefore(0);
-  const held = heldNow() ?? (atRest && now && holdBySensor([{ hold: heldBefore, rotation: atRest }], now, [heldAfter, heldIfTipped]));
+  const held = heldNow(drill.expected) ?? (wasStill && atRest && now && holdBySensor([{ hold: heldBefore, rotation: atRest }], now, [heldAfter, heldIfTipped]));
   if (held) return sameHold(held, heldIfTipped);
   // Without the sensor, the way is more likely in which the turn means something.
   const isSign = (hold: Hold) => 'UD'.includes(asSeenBy(hold, turn).face);
@@ -525,9 +534,10 @@ export const receiver: TurnReceiver = {
   },
   rotated(rotation, at) {
     if (at > begunAt + LATE || !drill.started) return;
-    const held = heldAt(rotation);
+    const held = heldAt(rotation, expectedAtRest);
     if (!held || !drill.turnBack(held)) return;
     atRest = rotation;
+    wasStill = true;
     pretend(drill.facelets, drill.hold);
     update();
   },

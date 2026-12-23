@@ -1,7 +1,7 @@
 import { computed, signal } from '@preact/signals';
 import { connectCube, ConnectError } from '../bluetooth/connect';
 import type { CubeEvent, CubeSource } from '../bluetooth/source';
-import { sameHold, type Hold } from '../cube/geometry';
+import { HOLDS, sameHold, type Hold } from '../cube/geometry';
 import { applyTurn, SOLVED, type Facelets, type Turn } from '../cube/model';
 import type { Piece } from '../cube/pieces';
 import { holdBySensor, type KnownHold, type Quaternion } from '../cube/rotation';
@@ -122,13 +122,22 @@ const KNOWN_FOR = 5 * 60 * 1000;
 const knownNow = () => knownHolds.filter(({ at }) => at >= performance.now() - KNOWN_FOR);
 
 /** How the cube was held at this rotation. Null if the sensor doesn't clearly tell, or nothing is known to compare with. */
-export function heldAt(rotation: Quaternion | null): Hold | null {
+export function heldAt(rotation: Quaternion | null, expected: Hold[] = []): Hold | null {
   const known = knownNow();
-  return rotation && known.length ? holdBySensor(known, rotation) : null;
+  return rotation && known.length ? holdBySensor(known, rotation, HOLDS, expected) : null;
 }
 
-/** How the cube is held right now. */
-export const heldNow = (): Hold | null => heldAt(rotationBefore(0));
+/** Turning a layer makes the cube wobble. So many milliseconds before, it was still calm. */
+const CALM = 400;
+
+/** How the cube is held right now. If it seems to be tipped over, but was held as expected just before, it only wobbles. */
+export function heldNow(expected: Hold[] = []): Hold | null {
+  const isExpected = (held: Hold | null) => !!held && expected.some((hold) => sameHold(hold, held));
+  const now = heldAt(rotationBefore(0), expected);
+  if (isExpected(now) || !expected.length) return now;
+  const before = rotationsWithin(CALM).map((rotation) => heldAt(rotation, expected)).findLast(isExpected);
+  return before && now?.up !== before.up ? before : now;
+}
 
 /**
  * Finds out how the cube was held during a case, and remembers that to compare later rotations with. As every case does
@@ -140,7 +149,7 @@ export const heldNow = (): Hold | null => heldAt(rotationBefore(0));
  */
 export function settleHold(ways: HeldWay[], start: Quaternion | null, likely: Hold): { before: Hold; after: Hold | null } | null {
   const end = rotationBefore(0);
-  if (!start || !end || !ways.length) return null;
+  if (!end || !ways.length) return null;
   const [first, last] = [heldAt(start), heldAt(end)];
   const isSame = (a: Hold | null, b: Hold) => !!a && sameHold(a, b);
   const agrees = ({ before, after }: HeldWay) => Number(isSame(first, before)) + Number(isSame(last, after));
@@ -149,21 +158,30 @@ export function settleHold(ways: HeldWay[], start: Quaternion | null, likely: Ho
   let known = knownNow();
   if (most === 0) {
     // Nothing to compare with, or the turns contradict it. Then they have to be clear, or it was only a guess as well.
+    // The same turns can also be done from behind, with the other hand, but never with another side on top.
+    const [{ after, isClear }] = ways;
     const isOne = ways.every(({ before }) => sameHold(before, ways[0].before));
-    if (known.some(({ isSure }) => isSure) && !(isOne && ways[0].isClear)) return null;
+    const isWrong = isOne && (isClear || (!!last && last.up !== after.up));
+    if (known.some(({ isSure }) => isSure) && !isWrong) return null;
     known = [];
-    const steady = ways.filter(({ before, after }) => isSame(holdBySensor([{ hold: before, rotation: start }], end), after));
-    const usual = steady.filter(({ before }) => sameHold(before, likely));
-    fitting = usual.length ? usual : isOne ? steady : [];
+    // The sensor is late. If the last turn tips the cube over, it still tells how the cube was held before that turn. If
+    // it already seems to know the end, it was wrong about the start.
+    const isLate = ({ before, after, isSteady, isTipped }: HeldWay) =>
+      (isSteady || isTipped) && !!start && isSame(holdBySensor([{ hold: before, rotation: start }], end), after);
+    const possible = ways.every(({ isSteady }) => isSteady) ? ways : ways.filter(isLate);
+    const usual = possible.filter(({ before }) => sameHold(before, likely));
+    fitting = usual.length ? usual : isOne ? possible : [];
     if (!fitting.length) return null;
   }
   const [{ before, after, isClear }] = fitting;
   if (!fitting.every((way) => sameHold(way.before, before))) return null;
   const isSure = isClear || known.some((item) => item.isSure);
   const isSteady = fitting.every((way) => way.isSteady && sameHold(way.after, after));
-  const isKnownAtStart = most === 0 || isSame(first, before);
-  if (isKnownAtStart || isSteady) {
-    const now = isKnownAtStart ? { hold: before, rotation: start } : { hold: after, rotation: end };
+  // While somebody looks at a case, they may lean the cube or still be turning it, so the end is better if it is clear.
+  const isKnownAtEnd = isSteady && (most === 0 || isSame(last, after));
+  const isKnownAtStart = !!start && (most === 0 || isSame(first, before));
+  if (isKnownAtEnd || isKnownAtStart) {
+    const now = isKnownAtEnd ? { hold: after, rotation: end } : { hold: before, rotation: start! };
     knownHolds = [...known, { ...now, at: performance.now(), isSure }].slice(-KNOWN_HOLDS);
   }
   return { before, after: isSteady ? after : null };

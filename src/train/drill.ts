@@ -68,8 +68,8 @@ export interface DrillEvents {
   onDone(result: DrillResult): void;
   /** The whole cube is solved after a last layer, `time` milliseconds after its last case. */
   onFinished?(time: number): void;
-  /** How the real cube is held right now, if its sensor tells. */
-  heldNow?(): Hold | null;
+  /** How the real cube is held right now, if its sensor tells. These ways to hold it are more likely than others. */
+  heldNow?(expected: Hold[]): Hold | null;
   /** The same just before the first turn of the current case. Null as well if there was no time to hold the cube still. */
   heldAtRest?(): Hold | null;
   /** Whether it was held like this at some moment since the current case came up. */
@@ -126,6 +126,8 @@ export class Drill {
   private usual: Hold | null = null;
   /** Another start than the usual one. Only the second one in a row is a new habit. */
   private unusual: Hold | null = null;
+  /** The last case wasn't solved, although it had begun. */
+  private isBrokenOff = false;
 
   private finder: GripFinder | null = null;
   private held: HeldGuess | null = null;
@@ -180,6 +182,7 @@ export class Drill {
   }
 
   private clear(): void {
+    if (this.started) this.isBrokenOff = true;
     this.task = null;
     this.setup = null;
     this.guide = null;
@@ -291,7 +294,12 @@ export class Drill {
   }
 
   private get sensed(): Hold | null {
-    return this.events.heldNow?.() ?? null;
+    return this.events.heldNow?.(this.phase === 'case' ? [] : this.expected) ?? null;
+  }
+
+  /** How the real cube is most likely held between two cases. A try that was broken off may have left it in any way. */
+  get expected(): Hold[] {
+    return this.started || this.isBrokenOff ? [] : [this.heldAfter, this.heldIfTipped, this.usual].filter((hold) => hold !== null);
   }
 
   private tipIfSensed(): boolean {
@@ -474,6 +482,8 @@ export class Drill {
     if (finder?.isUnique || isProven) this.knowsSides = true;
     if (finder?.trust !== 'fixed') this.compareWithSensor(isProven);
 
+    this.isBrokenOff = false;
+    this.timed = [];
     const following = next?.(this.facelets);
     const trust = this.finder?.trust;
     if (!next) this.stop();
