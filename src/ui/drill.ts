@@ -2,7 +2,8 @@ import { batch, computed, signal } from '@preact/signals';
 import { caseById, crossOf, SETS, type AlgCase } from '../algs/library';
 import { sameHold, type Face, type Hold } from '../cube/geometry';
 import { applyTurn, applyTurns, SOLVED, type Facelets, type Turn } from '../cube/model';
-import { holdBySensor, isApart, type Quaternion } from '../cube/rotation';
+import { rather } from '../cube/holdSensor';
+import { isApart, type Quaternion } from '../cube/rotation';
 import { addAttempt, attempts, cards, changeAttempt, changeSettings, choices, place, settings } from '../data/store';
 import type { Attempt, Settings } from '../data/records';
 import type { Recording } from '../timer/recording';
@@ -12,10 +13,10 @@ import { layerAlgs, layerSetup, layersOf, newBestLayers, nextInLayer, randomLaye
 import { buildQueue, describeDue, mix, pickNext, schedule, type Card, type Grade } from '../train/review';
 import { Rounds, type RoundsState } from '../train/rounds';
 import { asSeenBy, caseSetup, hiddenRoute, randomTarget, solverSetup, startWith, wayBack, type SetupPlan, type TopTurns } from '../train/setup';
-import { ALL_THE_WAY, HALF_WAY } from '../train/signs';
+import { AFTERWARDS, ALL_THE_WAY, GRADING, HALF_WAY } from '../train/signs';
 import { keepApart, register, replaceOthers } from './asides';
 import { trainingHold } from '../train/hold';
-import { confirmHold, cube, expectHold, facelets, heldAt, heldNow, isReceiving, pretend, pretendTurn, rotationBefore, rotationsWithin, settleHold, stopDemo, stopPretending, type TurnReceiver } from './cube';
+import { confirmHold, cube, expectHold, facelets, heldAt, heldDuring, heldNow, isReceiving, learnPicture, learnTurn, lastMoment, pretend, pretendTurn, rotationBefore, rotationsWithin, seenNow, settleHold, stopDemo, stopPretending, type TurnReceiver } from './cube';
 import { clock, updateClock } from './clock';
 import { tell } from './parts';
 import { goTo, page } from './route';
@@ -72,18 +73,27 @@ export const lastAnswer = computed((): { attempt: Attempt; before: Card | null; 
   const before = attempt.before ?? null;
   return card.reviews === (before?.reviews ?? 0) + 1 ? { attempt, before, card } : null;
 });
+/** The demo cube isn't in anybody's hands. It turns along with the picture. */
+function basicGrip(): Hold | null {
+  const { basicGrip: isOn, cross } = settings.value;
+  return isOn && !cube.value?.isDemo ? trainingHold(cross) : null;
+}
+
 export const drill = new Drill(trainingHold(settings.value.cross), {
   onDone: finishCase,
   onFinished: finishLayer,
+  basicGrip,
   heldNow,
-  heldAtRest: () => heldAt(atRest, expectedAtRest),
-  wasHeld: (hold) =>
-    looking.some((rotation) => {
-      const held = heldAt(rotation, expectedAtRest);
-      return held && sameHold(held, hold);
+  seenNow,
+  heldAtRest: (likely) => heldDuring(resting, likely),
+  wasHeld: (hold, now) =>
+    looking.some((_, i) => {
+      const moment = looking.slice(i, i + STEADY);
+      if (i % 2 || moment.length < STEADY) return false;
+      const [held] = heldDuring(moment, rather([hold, now]))!;
+      return held.certainty >= SURE && sameHold(held.hold, hold);
     }),
-  heldSince,
-  settle: (ways, likely) => settleHold(ways, atRest, likely),
+  settle: (ways, likely) => settleHold(ways, startedFrom(), likely),
 });
 /** Counts changes of the drill. */
 const updates = signal(0);
@@ -329,15 +339,21 @@ export function repeat(): void {
 
 export const GRADE_SIGNS: Partial<Record<Face, Grade>> = { D: 'again', L: 'hard', F: 'good', R: 'easy' };
 
+/** A grade or the end needs to be this certain. */
+const SURE_OF_SIGN = 0.5;
+let isSureOfSign = true;
+
 /** Between two cases, turns of the cube tell what to do next. */
 const signs = new SignListener(
   (turn) => {
     if (isTipped(turn)) drill.tip();
-    return drill.seenByUser(turn);
+    const { face, certainty } = drill.seen(turn, run.value?.mode === 'review' ? GRADING : AFTERWARDS);
+    isSureOfSign = certainty >= SURE_OF_SIGN;
+    return face;
   },
   (face, count) => {
     const grade = run.value?.mode === 'review' && GRADE_SIGNS[face];
-    if (!drill.knowsSides && (face === 'B' || (grade && face !== 'D'))) return;
+    if (!isSureOfSign && (face === 'B' || (grade && face !== 'D'))) return;
     if (face === 'B' && count === ALL_THE_WAY) return endRun();
     if (count < HALF_WAY) return;
     if (face === 'U') next();
@@ -351,56 +367,47 @@ const signs = new SignListener(
   (face, count) => !!drill.grip && count === HALF_WAY && (face === 'U' || (face === 'D' && run.value?.mode === 'train')),
 );
 
-/** How the cube was turned as a whole before the current case began. */
-let atRest: Quaternion | null = null;
-/** The cube wasn't turned as a whole between then and the first turn. */
-let wasStill = false;
-/** How it was most likely held then. */
-let expectedAtRest: Hold[] = [];
+/** How the cube was turned as a whole during the moment before the current case began. */
+let resting: Quaternion[] = [];
 /** The same at every moment since the case came up, but not longer ago than `LOOKING`. */
 let looking: Quaternion[] = [];
 const LOOKING = 3000;
-/** So long before its first turn is noticed, nobody has started with a case yet. */
-const REST = 700;
+const STEP = 100;
+/** So many steps are longer than a movement of the hand. */
+const STEADY = 6;
 /** After a last wide turn, the sensor needs a moment until it tells how the cube is held. */
 const SETTLED = 350;
-/** Closer to the first turn, the cube may already move with it. */
-const BEFORE = 250;
 /** So long after the first turn, the sensor may still tell how the cube was held before it. */
 const LATE = 300;
 /** Turned by so many degrees, the cube wasn't still. */
-const STILL = 40;
+const STILL = 60;
+/** The sensor tells so much later how the cube was held at the first turn. */
+const DELAY = 200;
+/** So sure has it to be that the user turned the cube back. */
+const SURE = 0.7;
 /** When the first turn of the current case was noticed. */
 let begunAt = -Infinity;
+
+/** How the cube was turned as a whole at the first turn. Null if somebody turned it right before that or right then. */
+function startedFrom(): Quaternion | null {
+  const before = resting.at(-1);
+  const then = rotationBefore(Math.max(0, performance.now() - begunAt - DELAY));
+  return before && then && [...resting, then].every((one) => !isApart(before, one, STILL)) ? before : null;
+}
 
 function noteRest(): void {
   const { waited, follows } = drill;
   begunAt = performance.now();
-  expectedAtRest = drill.expected;
   // Only within a last layer, the turn before was one that can tip the cube over.
-  const since = waited - (follows ? SETTLED : 0);
-  const resting = [Math.min(REST, since), BEFORE].filter((age) => age >= 0 && age <= since).map(rotationBefore);
-  // Somebody may just have been turning the whole cube at the first of these moments.
-  atRest = resting.find((rotation) => heldAt(rotation, expectedAtRest)) ?? resting.at(0) ?? null;
-  looking = rotationsWithin(Math.min(LOOKING, waited - SETTLED));
-  const now = rotationBefore(0);
-  wasStill = !!atRest && !!now && !isApart(atRest, now, STILL);
+  resting = lastMoment(follows ? waited - SETTLED : undefined);
+  looking = rotationsWithin(Math.min(LOOKING, waited - SETTLED), STEP);
 }
 
-/** How the cube is held now, if it was held like `before` when nobody had started with the case yet. */
-function heldSince(before: Hold): Hold | null {
-  const now = rotationBefore(0);
-  return wasStill && atRest && now ? holdBySensor([{ hold: before, rotation: atRest }], now) : null;
-}
-
-/** Whether the last wide turn left the cube in the hands in another way than the algorithm says. */
+/** Without a sensor, the last wide turn may have left the cube in the hands in another way than the algorithm says. */
 function isTipped(turn: Turn): boolean {
-  const { heldBefore, heldAfter, heldIfTipped } = drill;
-  if (!heldBefore || !heldAfter || !heldIfTipped) return false;
-  const now = rotationBefore(0);
-  const held = heldNow(drill.expected) ?? (wasStill && atRest && now && holdBySensor([{ hold: heldBefore, rotation: atRest }], now, [heldAfter, heldIfTipped]));
-  if (held) return sameHold(held, heldIfTipped);
-  // Without the sensor, the way is more likely in which the turn means something.
+  const { heldAfter, heldIfTipped } = drill;
+  if (!heldAfter || !heldIfTipped || rotationBefore(0)) return false;
+  // That way is more likely in which the turn means something.
   const isSign = (hold: Hold) => 'UD'.includes(asSeenBy(hold, turn).face);
   return !isSign(heldAfter) && isSign(heldIfTipped);
 }
@@ -448,6 +455,7 @@ async function prepare(): Promise<void> {
     drill.setFacelets(facelets.value);
     drill.hold = trainingHold(settings.value.cross);
   }
+  drill.hold = basicGrip() ?? drill.hold;
   const { hold } = drill;
   const item = layer ? null : caseById(now.current!)!;
   const topTurns = randomTop(mode);
@@ -481,7 +489,7 @@ function showOnScreen(now: Run): void {
   const hold = trainingHold(settings.value.cross);
   const item = now.layer ? null : caseById(now.current!)!;
   const position = now.start ?? (item ? randomTarget(item, chosenAlg(item), hold, randomTop(now.mode)) : randomLayer(hold));
-  drill.show(item ? taskFor(item, now) : layerTask(position, now, now.isRetry)!, position, hold, cube.value!.isDemo);
+  drill.show(item ? taskFor(item, now) : layerTask(position, now, now.isRetry)!, position, hold, cube.value!.isDemo || settings.value.basicGrip);
   pretend(position, hold);
   update();
 }
@@ -515,11 +523,17 @@ export const receiver: TurnReceiver = {
       }
       const { phase, hold, facelets: before, isOnScreen } = drill;
       if (phase === 'case' && !drill.started) noteRest();
+      if (phase === 'case') learnTurn(turn, hold);
+      else if (phase === 'setup' && !drill.setup?.current.fix.length) learnPicture(turn, hold);
       drill.turn(turn, cubeTime, hostTime);
       if (isOnScreen) showTurn(before);
       if (drill.phase === 'setup' && drill.isLost) return void prepare();
-      if (drill.wantsSkip) return skip();
-      if (drill.wantsAgain) return setUpAgain();
+      if (drill.wantsSkip || drill.wantsAgain) {
+        if (drill.wantsSkip) skip();
+        else setUpAgain();
+        if (isOnScreen) signs.follow(turn);
+        return;
+      }
       if (drill.isUntimed) {
         tell('The connection was gone during this case, so its time is unknown. Try it once more.');
         interrupt();
@@ -534,10 +548,9 @@ export const receiver: TurnReceiver = {
   },
   rotated(rotation, at) {
     if (at > begunAt + LATE || !drill.started) return;
-    const held = heldAt(rotation, expectedAtRest);
-    if (!held || !drill.turnBack(held)) return;
-    atRest = rotation;
-    wasStill = true;
+    const held = heldAt(rotation, rather([drill.grip ?? drill.hold]));
+    if (held.certainty < SURE || !drill.turnBack(held.hold)) return;
+    resting = [rotation];
     pretend(drill.facelets, drill.hold);
     update();
   },

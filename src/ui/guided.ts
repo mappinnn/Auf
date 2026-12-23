@@ -8,9 +8,9 @@ import { GuidedCourse, type Help, type SavedCourse } from '../guide/course';
 import { easyAlg } from '../guide/pairs';
 import type { Recording } from '../timer/recording';
 import { trainingHold } from '../train/hold';
-import { ALL_THE_WAY, HALF_WAY } from '../train/signs';
+import { AFTERWARDS, ALL_THE_WAY, HALF_WAY } from '../train/signs';
 import { isTraining, keepApart, register, replaceOthers } from './asides';
-import { cube, expectHold, facelets, highlight, isReceiving, stopDemo, stopPretending, type TurnReceiver } from './cube';
+import { cube, expectHold, facelets, highlight, isReceiving, learnPicture, learnTop, seenByUser, stopDemo, stopPretending, type TurnReceiver } from './cube';
 import { chosenAlg } from './drill';
 import { tell } from './parts';
 import { goTo, trainArea } from './route';
@@ -33,7 +33,7 @@ const HELP: Record<string, Help> = { ask: 0, look: 1, turns: 2 };
 /** The algorithm the app shows for a case, and the trainer as well unless it has slices. */
 const algOf = (item: AlgCase): string => (item.set === 'f2l' ? easyAlg(item, chosenAlg(item), !!choices.value.get(item.id)?.alg) : chosenAlg(item));
 
-export const course = new GuidedCourse({ algOf, startsWith: () => HELP[settings.value.guide], onDone: finish });
+export const course = new GuidedCourse({ algOf, seenByUser, startsWith: () => HELP[settings.value.guide], onDone: finish });
 
 const updates = signal(0);
 /** The course for a component that has to redraw with every change of it. */
@@ -195,7 +195,7 @@ async function findWay(from: Facelets, to: Facelets): Promise<void> {
 }
 
 const signs = new SignListener(
-  (turn) => course.seen(turn),
+  (turn) => course.seen(turn, AFTERWARDS),
   (face, count) => {
     if (face === 'U' && count >= HALF_WAY) nextGuided();
     else if (face !== 'U' && face !== 'D' && count === ALL_THE_WAY) endGuided();
@@ -206,6 +206,8 @@ export const guidedReceiver: TurnReceiver = {
   turn(turn, cubeTime, hostTime) {
     batch(() => {
       if (guidedRun.value?.result) return signs.turn(turn);
+      if (course.phase === 'solve') learnTop(turn, course.hold);
+      else if (course.phase === 'scramble') learnPicture(turn, SCRAMBLE_HOLD);
       course.turn(turn, cubeTime, hostTime);
       if (course.isLost) return void prepare(course.scrambled);
       afterTurn();

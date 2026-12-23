@@ -7,10 +7,10 @@ import { DAILY, FIRST_RATING, nextWish, ratingsOf, streakOf, triesOn } from '../
 import type { Theme } from '../tactics/themes';
 import { TacticTrainer } from '../tactics/trainer';
 import { trainingHold } from '../train/hold';
-import { ALL_THE_WAY, HALF_WAY } from '../train/signs';
+import { AFTERWARDS, ALL_THE_WAY, HALF_WAY } from '../train/signs';
 import { isTraining, keepApart, register, replaceOthers } from './asides';
 import { practiceDay } from './clock';
-import { cube, highlight, isReceiving, pretend, pretendTurn, stopDemo, stopPretending, type TurnReceiver } from './cube';
+import { cube, highlight, isReceiving, learnTop, pretend, pretendTurn, seenByUser, stopDemo, stopPretending, type TurnReceiver } from './cube';
 import { tell } from './parts';
 import { playTurns, stopPlaying } from './playback';
 import { goTo, trainArea } from './route';
@@ -41,7 +41,7 @@ export interface TacticRun {
 
 export const tacticRun = signal<TacticRun | null>(null);
 
-export const trainer = new TacticTrainer(answer);
+export const trainer = new TacticTrainer(answer, seenByUser);
 const updates = signal(0);
 /** The trainer for a component that has to redraw with every change of it. */
 export function watchTactic(): TacticTrainer {
@@ -211,7 +211,7 @@ export function changeTheme(theme: Theme | 'mix'): void {
 }
 
 const signs = new SignListener(
-  (turn) => trainer.seen(turn),
+  (turn) => trainer.seen(turn, AFTERWARDS),
   (face, count) => {
     if (face === 'B' && count === ALL_THE_WAY) endTactics();
     else if (count < HALF_WAY) return;
@@ -235,6 +235,7 @@ export const tacticReceiver: TurnReceiver = {
       if (trainer.phase !== 'try') return;
       clearTimeout(restTimer);
       const { position: before, miss } = trainer;
+      learnTop(turn, trainer.hold);
       trainer.turn(turn);
       if (trainer.wish === 'skip') return void choose();
       if (trainer.miss !== miss && trainer.miss) return missed();

@@ -128,6 +128,8 @@ export interface Settings {
   followRotation: boolean;
   /** Colour of the cross in training. */
   cross: Face;
+  /** The user always goes back to the same grip, so the app doesn't have to find out how they hold the cube. */
+  basicGrip: boolean;
   /** Shows the algorithm right away while training. */
   showAlg: boolean;
   /** Where cases appear: set up on the real cube, or only on the screen. */
@@ -161,6 +163,7 @@ export const DEFAULT_SETTINGS: Settings = {
   inspectionCalls: false,
   followRotation: true,
   cross: 'U',
+  basicGrip: true,
   showAlg: false,
   setup: 'cube',
   layer: 'two',
@@ -312,13 +315,14 @@ export function readChoice(value: unknown): Choice | null {
 export function readSettings(value: unknown): Settings {
   const given = (typeof value === 'object' && value ? value : {}) as Partial<Settings>;
   const defaults = DEFAULT_SETTINGS;
-  const flag = (key: 'inspection' | 'inspectionCalls' | 'followRotation' | 'showAlg' | 'trainAnyAngle' | 'reviewAnyAngle') =>
+  const flag = (key: 'inspection' | 'inspectionCalls' | 'followRotation' | 'basicGrip' | 'showAlg' | 'trainAnyAngle' | 'reviewAnyAngle') =>
     typeof given[key] === 'boolean' ? given[key] : defaults[key];
   return {
     inspection: flag('inspection'),
     inspectionCalls: flag('inspectionCalls'),
     followRotation: flag('followRotation'),
     cross: isOneOf(given.cross, FACES) ? given.cross! : defaults.cross,
+    basicGrip: flag('basicGrip'),
     showAlg: flag('showAlg'),
     setup: isOneOf(given.setup, ['cube', 'screen']) ? given.setup! : defaults.setup,
     layer: isOneOf(given.layer, ['two', 'full']) ? given.layer! : defaults.layer,

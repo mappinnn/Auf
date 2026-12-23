@@ -1,8 +1,9 @@
 import { Euler, Quaternion } from 'three';
 import { describe, expect, it, vi } from 'vitest';
-import { HOLDS, sameHold } from '../src/cube/geometry';
+import { HOLDS, type Hold } from '../src/cube/geometry';
+import { HoldSensor, rather, turning, type Held } from '../src/cube/holdSensor';
 import { holdIfTipped, parseAlg, resolve } from '../src/cube/notation';
-import { holdBySensor } from '../src/cube/rotation';
+import type { Quaternion as Rotation } from '../src/cube/rotation';
 import { sensed } from './trainingApp';
 
 vi.mock('../src/view/cubeView', () => ({}));
@@ -20,32 +21,46 @@ describe('how the cube is held', () => {
     expect(tipped("R U r' y")).toEqual(resolve(parseAlg('y'), hold).hold);
   });
 
+  /** Somebody who sits somewhere and tilts the front of the cube up, like most people do. */
+  const seat = (heading: number, tilt = 35) => (hold: Hold, lean = 0) => sensed(hold, turned(0, heading, 0), turned(-tilt - lean, 0, 0));
+  const best = (all: Held[]) => all.reduce((a, b) => (b.certainty > a.certainty ? b : a));
+  const PICTURE: Hold = { up: 'D', front: 'F' };
+  const solve = (sensor: HoldSensor, hold: Hold, rotationOf: (hold: Hold) => Rotation, alg: string) => {
+    for (const { face } of resolve(parseAlg(alg), hold).turns) sensor.learn(rotationOf(hold), turning(face));
+  };
+
   it('shows in the sensor, wherever the user sits and however they tilt the cube', () => {
-    const viewers = [turned(0, 0, 0), turned(0, 130, 0), turned(20, -70, 5)];
-    const tilts = [turned(0, 0, 0), turned(25, 10, 0), turned(-25, 0, 10)];
-    for (const before of HOLDS) {
-      for (const alg of ["F R' F' r U R U' r'", "f R U R' U' f'", "R U R' U' M' U R U' r'"]) {
-        const moves = parseAlg(alg);
-        const holds: [typeof before, typeof before] = [resolve(moves, before).hold, holdIfTipped(moves, before)!];
-        expect(sameHold(...holds)).toBe(false);
-        for (const viewer of viewers) {
-          for (const tilt of tilts) for (const held of holds) expect(holdBySensor([{ hold: before, rotation: sensed(before, viewer) }], sensed(held, viewer, tilt), holds)).toBe(held);
-        }
+    for (const heading of [0, 75, 130, -70]) {
+      for (const tilt of [10, 35, 55]) {
+        const sensor = new HoldSensor();
+        const at = seat(heading, tilt);
+        for (let i = 0; i < 3; i++) sensor.learn(at(PICTURE), rather([PICTURE], 0.8));
+        for (const hold of HOLDS) expect([heading, tilt, hold, best(sensor.tell([at(hold)], () => 1)).hold]).toEqual([heading, tilt, hold, hold]);
       }
     }
   });
 
-  it('is found among all holds from several solves, each with a tilt of its own', () => {
-    const viewer = turned(10, 200, 0);
-    const known = [turned(20, 0, 0), turned(-15, 15, 0), turned(0, -20, 10)].map((tilt, i) => ({ hold: HOLDS[i * 7], rotation: sensed(HOLDS[i * 7], viewer, tilt) }));
-    for (const hold of HOLDS) for (const tilt of [turned(0, 0, 0), turned(20, 10, 0), turned(-20, 0, 10)]) expect(holdBySensor(known, sensed(hold, viewer, tilt))).toBe(hold);
+  it('shows in the layers that somebody turns, without any picture to go by', () => {
+    for (const hold of [PICTURE, { up: 'D', front: 'R' }, { up: 'F', front: 'U' }] as Hold[]) {
+      const sensor = new HoldSensor();
+      const at = seat(110);
+      solve(sensor, hold, at, "R U R' U' R' F R2 U' R' U' R U R' F'");
+      expect(best(sensor.tell([at(hold)], () => 1)).hold).toEqual(hold);
+      // From then on, the sensor tells every other way as well.
+      for (const other of HOLDS) expect(best(sensor.tell([at(other, 10)], () => 1)).hold).toEqual(other);
+    }
   });
 
-  it('stays open halfway between two ways', () => {
-    const hold = { up: 'D', front: 'F' } as const;
-    const moves = parseAlg("F R' F' r U R U' r'");
-    // Clockwise as seen from the right.
-    const halfway = (degrees: number) => holdBySensor([{ hold, rotation: sensed(hold) }], sensed(hold, undefined, turned(-degrees, 0, 0)), [hold, holdIfTipped(moves, hold)!]);
-    expect([halfway(20), halfway(45), halfway(70)]).toEqual([hold, null, holdIfTipped(moves, hold)]);
+  it('is not certain before anybody has turned anything', () => {
+    const { certainty } = best(new HoldSensor().tell([seat(20)(PICTURE)], () => 1));
+    expect(certainty).toBeLessThan(0.4);
+    expect(best(new HoldSensor().tell([seat(20)(PICTURE)], rather([PICTURE])))).toMatchObject({ hold: PICTURE });
+  });
+
+  it('is found again after the user has sat down somewhere else', () => {
+    const sensor = new HoldSensor();
+    for (let i = 0; i < 4; i++) solve(sensor, PICTURE, seat(0), "F R U R' U' F'");
+    for (let i = 0; i < 4; i++) solve(sensor, PICTURE, seat(90), "F R U R' U' F'");
+    expect(best(sensor.tell([seat(90)(PICTURE)], () => 1)).hold).toEqual(PICTURE);
   });
 });

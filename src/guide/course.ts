@@ -10,7 +10,7 @@ import { recordTurns, type Recording } from '../timer/recording';
 import { AlgGuide } from '../train/guide';
 import { nextInLayer, type LayerKind } from '../train/layer';
 import { asSeenBy } from '../train/setup';
-import { ALL_THE_WAY, Repeats } from '../train/signs';
+import { ALL_THE_WAY, IN_CASE, Repeats, type Meaning } from '../train/signs';
 import { nextPair, pairCase, type AlgOf, type PairPlan } from './pairs';
 import { needsLastTurn, openSlots, stepsDone, stepsFor, type GuideStepId } from './steps';
 
@@ -28,6 +28,8 @@ export type Plan =
 export interface CourseOptions {
   /** The algorithm to show for a case. */
   algOf: AlgOf;
+  /** What the user calls a layer while the app shows the cube like this, if its sensor tells. */
+  seenByUser?(turn: Turn, hold: Hold, meaning: Meaning): Face;
   /** What a step shows before anybody asks. */
   startsWith(): Help;
   /** The cube is solved. The recording is null if some of the turns are unknown. */
@@ -180,9 +182,9 @@ export class GuidedCourse {
     this.advance();
   }
 
-  /** What the user calls the turn, if they hold the cube as the app says. */
-  seen(turn: Turn): Face {
-    return asSeenBy(this.hold, turn).face;
+  /** What the user calls the turn. Without a sensor, that is only right if they hold the cube as the app says. */
+  seen(turn: Turn, meaning = IN_CASE): Face {
+    return this.options.seenByUser?.(turn, this.hold, meaning) ?? asSeenBy(this.hold, turn).face;
   }
 
   /** The user is stuck: first where to look, then every turn. */

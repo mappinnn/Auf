@@ -1,7 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { algTurns, caseById, SETS, topTurnsBefore } from '../src/algs/library';
 import { FACES, type Face, type Hold } from '../src/cube/geometry';
-import { applyTurn, simplify, SOLVED, type Turn } from '../src/cube/model';
+import { applyTurn, SOLVED, type Turn } from '../src/cube/model';
 import { parseAlg, resolve } from '../src/cube/notation';
 import { isReached } from '../src/cube/stages';
 import { readRecording, type Recording } from '../src/timer/recording';
@@ -25,6 +25,8 @@ async function solveOll(app: App) {
     await app.ready();
     app.turn(app.solution());
     if (app.drill.phase === 'case') return;
+    // By chance, the PLL was already done. That would count as another layer.
+    for (const { id } of app.store.attempts.value) app.store.removeAttempt(id);
   }
 }
 
@@ -309,6 +311,8 @@ describe('training', () => {
       tried++;
       app.sign('U', 2)();
       expect(app.training.isWaiting()).toBe(false);
+      // Right after a sign, the same layer still belongs to it.
+      await sleep(320);
     }
     expect(tried).toBe(2);
   });
@@ -351,16 +355,30 @@ describe('training', () => {
   });
 
   describe('all the way round during a case', () => {
+    const realNow = performance.now.bind(performance);
+    let passed = 0;
+    beforeEach(() => {
+      passed = 0;
+      performance.now = () => realNow() + passed;
+    });
+    afterEach(() => void (performance.now = realNow));
+
     /** Trains on the screen with the cube in somebody's hands. */
     async function openWithHands(name: string, hasSensor: boolean) {
       const app = await openTraining(name);
-      app.store.changeSettings({ setup: 'screen' });
+      app.store.changeSettings({ setup: 'screen', basicGrip: false });
       await app.cube.connect();
       app.goTo('train');
       app.training.trainCases(['oll2-t', 'oll2-antisune', 'oll2-pi']);
       app.show();
-      let held: Hold = { up: 'R', front: 'B' };
-      const feel = () => void (hasSensor && app.hold(held));
+      let held: Hold = { up: 'D', front: 'B' };
+      /** The sensor tells ten times a second how the cube is held. */
+      const feel = () => {
+        for (let i = 0; hasSensor && i < 10; i++) {
+          passed += 100;
+          app.hold(held);
+        }
+      };
       return {
         app,
         /** Goes to the case and solves it with this algorithm, without turning the whole cube. */
@@ -373,8 +391,17 @@ describe('training', () => {
           const moves = parseAlg(alg);
           const amount = topTurnsBefore(app.drill.facelets, moves, app.drill.hold, app.drill.task!.item.stage)!;
           feel();
-          app.turn(simplify([...(amount ? [{ face: held.up, amount } as Turn] : []), ...resolve(moves, held).turns]));
+          let now = held;
+          for (const move of [...(amount ? parseAlg(['U', 'U2', "U'"][amount - 1]) : []), ...moves]) {
+            const { turns, hold } = resolve([move], now);
+            now = hold;
+            app.turn(turns);
+            passed += 160;
+            if (hasSensor) app.hold(now);
+          }
+          held = now;
           expect(app.training.isWaiting()).toBe(true);
+          feel();
           app.training.next();
           await app.ready();
         },
@@ -385,6 +412,7 @@ describe('training', () => {
         /** Turns a layer all the way round. Returns what comes of it. */
         ask(face: Face) {
           const { task } = app.drill;
+          feel();
           app.turn(resolve(parseAlg(`${face} ${face} ${face} ${face}`), held).turns);
           return app.drill.task !== task ? 'skipped' : app.drill.revealed ? 'shown' : 'nothing';
         },
@@ -423,18 +451,27 @@ describe('training', () => {
 
     it('knows right from left while the cases are set up on the real cube', async () => {
       const app = await openTraining('real-cube');
+      app.store.changeSettings({ basicGrip: false });
       await app.cube.connect();
       app.goTo('train');
       app.training.trainCases(['oll2-t', 'pll2-diagonal']);
       app.show();
+      const feel = (held: Hold) => {
+        for (let i = 0; i < 10; i++) {
+          passed += 100;
+          app.hold(held);
+        }
+      };
       for (const rotation of ['y', 'y2', "y'"]) {
         await app.setUpCase();
-        app.hold(app.drill.hold);
+        feel(app.drill.hold);
         app.turn(app.solution());
         const held = resolve(parseAlg(rotation), app.drill.heldAfter!).hold;
         app.training.next();
         await app.setUpCase();
-        app.hold(held);
+        // The sensor is late, so the cube stays like that for a moment.
+        feel(app.drill.hold);
+        feel(held);
         const { task } = app.drill;
         app.turn(resolve(parseAlg('L L L L'), held).turns);
         expect([rotation, app.drill.task === task, app.drill.revealed]).toEqual([rotation, true, true]);
@@ -447,12 +484,12 @@ describe('training', () => {
     it('forgets how the cube was held when it disconnects', async () => {
       const { app, solve } = await openWithHands('gone', true);
       await solve('oll2-t', RIGHT_HANDED);
-      expect(app.cube.heldNow()).toEqual({ up: 'R', front: 'B' });
+      expect(app.heldBySensor()).toEqual({ up: 'D', front: 'B' });
       app.cube.disconnect();
-      expect(app.cube.heldNow()).toBe(null);
+      expect(app.heldBySensor()).toBe(null);
       await app.cube.connect();
       app.hold({ up: 'U', front: 'F' });
-      expect(app.cube.heldNow()).toBe(null);
+      expect(app.heldBySensor()).toBe(null);
     });
   });
 
@@ -551,7 +588,7 @@ describe('training', () => {
 
     it('starts over when another side is in front than on the screen', async () => {
       for (const rotation of ['y', 'y2', "y'"]) {
-        const { startsOver } = await openCase(`again-${rotation}`, 'oll2-t');
+        const { startsOver } = await openCase(`again-${rotation}`, 'oll2-t', { setup: 'screen', basicGrip: false });
         expect([rotation, await startsOver("r U R' U'", rotation)]).toEqual([rotation, true]);
       }
     });

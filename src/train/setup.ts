@@ -157,6 +157,8 @@ export class SetupTracker {
   constructor(
     from: Facelets,
     readonly plans: SetupPlan[],
+    /** The user may begin with another side in front than the first plan says. */
+    private readonly canChange = true,
   ) {
     this.startFrom(from);
   }
@@ -174,7 +176,7 @@ export class SetupTracker {
     if (facelets === this.from) {
       this.sideIsKnown = false;
     } else if (!this.sideIsKnown) {
-      const fitting = this.isOnTrack(this.active) ? this.active : this.trackers.findIndex((_, i) => this.isOnTrack(i));
+      const fitting = this.isOnTrack(this.active) || !this.canChange ? this.active : this.trackers.findIndex((_, i) => this.isOnTrack(i));
       if (fitting < 0) return;
       this.active = fitting;
       const { up } = this.hold;

@@ -25,7 +25,7 @@ afterEach(() => void (performance.now = realNow));
 /** Somebody with a cube that has a sensor. They train cases on the screen or whole last layers, or review 2-look OLL. */
 async function openWithPerson(name: string, ids: string[] | 'two' | 'full' | 'review', drift = 0) {
   const app = await openTraining(`hold-${name}`);
-  app.store.changeSettings({ setup: 'screen', trainAnyAngle: false });
+  app.store.changeSettings({ setup: 'screen', trainAnyAngle: false, basicGrip: false });
   await app.cube.connect();
   app.goTo(ids === 'review' ? 'review' : 'train');
   if (ids === 'review') {
@@ -46,9 +46,9 @@ async function openWithPerson(name: string, ids: string[] | 'two' | 'full' | 're
       held = hold;
       feel();
     },
-    /** Leans the top of the cube towards them. */
+    /** Tilts the front of the cube up, as people do who look at it. */
     lean(degrees: number) {
-      leaning = degrees;
+      leaning = -degrees;
       feel();
     },
     wait(milliseconds: number) {
@@ -253,14 +253,33 @@ describe('between two cases of a review', () => {
   });
 });
 
+it('takes the grade from the cube even if the very first case was a one-handed one from the other side', async () => {
+  const person = await openWithPerson('one-handed', 'review');
+  const { app } = person;
+  // The user's algorithm for the case isn't among those that the app knows.
+  while (person.current().id !== 'oll2-antisune') {
+    app.training.skip();
+    await app.ready();
+  }
+  person.getReady(PICTURE);
+  const amount = topTurnsBefore(app.drill.facelets, parseAlg("L' U' L U' L' U2 L"), PICTURE, person.current().stage)!;
+  person.turn(['', 'U ', 'U2 ', "U' "][amount] + "L' U' L U' L' U2 L");
+  expect(app.training.isWaiting()).toBe(true);
+  person.wait(900);
+  person.turn('R2');
+  person.wait(200);
+  await sleep(320);
+  expect(app.training.lastAnswer.value!.attempt.grade).toBe('easy');
+});
+
 it('is not misled by a sensor that was late in the very first case', async () => {
   const person = await openWithPerson('first', ['oll2-dot']);
   // At the end of the algorithm, the sensor still tells the same as before the first turn.
   person.getReady({ up: 'R', front: 'F' });
   person.turnBack(PICTURE);
   person.turn(person.current().algs[0]);
-  person.wait(1000);
-  expect([PICTURE, null]).toContainEqual(person.app.cube.heldNow());
+  for (let i = 0; i < 10; i++) person.wait(100);
+  expect([PICTURE, null]).toContainEqual(person.app.heldBySensor());
 });
 
 it('finds all ways in which an algorithm can have been turned', () => {

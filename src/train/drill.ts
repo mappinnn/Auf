@@ -1,6 +1,7 @@
 import { algTurns, crossOf, type AlgCase } from '../algs/library';
 import { holdMap, sameHold, type Face, type Hold } from '../cube/geometry';
-import { applyTurn, SOLVED, type Facelets, type Turn } from '../cube/model';
+import { rather, type Held, type Likely } from '../cube/holdSensor';
+import { applyTurn, applyTurns, SOLVED, type Facelets, type Turn } from '../cube/model';
 import { isReached } from '../cube/stages';
 import { solveDuration, type TimedTurn } from '../timer/duration';
 import { countTurns } from '../timer/breakdown';
@@ -9,8 +10,8 @@ import { SLIP_TURNS } from '../timer/session';
 import { GripFinder, heldWays, isOneHanded, type HeldWay, type Trust } from './grip';
 import { AlgGuide } from './guide';
 import { HeldGuess } from './held';
-import { asSeenBy, SetupTracker, type SetupPlan } from './setup';
-import { ALL_THE_WAY, Repeats } from './signs';
+import { asSeenBy, SetupTracker, topTurn, type SetupPlan, type TopTurns } from './setup';
+import { ALL_THE_WAY, IN_CASE, LINING_UP, Repeats, type Meaning, type Seen } from './signs';
 
 export type Outcome =
   /** Solved from memory. */
@@ -68,20 +69,26 @@ export interface DrillEvents {
   onDone(result: DrillResult): void;
   /** The whole cube is solved after a last layer, `time` milliseconds after its last case. */
   onFinished?(time: number): void;
-  /** How the real cube is held right now, if its sensor tells. These ways to hold it are more likely than others. */
-  heldNow?(expected: Hold[]): Hold | null;
-  /** The same just before the first turn of the current case. Null as well if there was no time to hold the cube still. */
-  heldAtRest?(): Hold | null;
-  /** Whether it was held like this at some moment since the current case came up. */
-  wasHeld?(hold: Hold): boolean;
-  /** How the real cube is held now, if it was held like `before` at that moment. */
-  heldSince?(before: Hold): Hold | null;
+  /** The grip that the user always goes back to. Null if the app has to find out how they hold the cube. */
+  basicGrip?(): Hold | null;
+  /** How the real cube is held right now, if it has a sensor. These ways to hold it are more likely than others. */
+  heldNow?(likely: Likely): Held | null;
+  /** What the user calls a layer now, by the sensor and by what the turn can mean. */
+  seenNow?(turn: Turn, likely: Likely, meaning: Meaning): Seen | null;
+  /** How the cube was held just before the first turn of the current case, the most likely way first. */
+  heldAtRest?(likely: Likely): Held[] | null;
+  /** Whether it was held like this for a moment since the current case came up, and not only like it is `now`. */
+  wasHeld?(hold: Hold, now: Hold): boolean;
   /** Compares what the turns of a solved case say with the sensor. Returns what fits both, or null if that isn't clear. */
   settle?(ways: HeldWay[], likely: Hold): { before: Hold; after: Hold | null } | null;
 }
 
 /** Turns of side layers that a solution may have beyond the longest known algorithm. */
 const EXTRA_TURNS = 4;
+/** So sure has it to be how the real cube is held. */
+const SURE = 0.5;
+/** With that, a way to hold it is still worth a try if the first turns make sense in no other. */
+const POSSIBLE = 0.05;
 /** So many turns away from the way, a new one is easier than going back. */
 const LOST_AFTER = 6;
 
@@ -105,8 +112,8 @@ export class Drill {
   wantsAgain = false;
   /** The user asked with the cube for another case. */
   wantsSkip = false;
-  /** Which side is on the left and which in front, not only what is on top. On the screen, only a solved case tells. */
-  knowsSides = true;
+  /** Without a sensor, only a solved case tells which side is on the left and which in front, not only what is on top. */
+  private isTold = true;
   /** The case is solved, but all of its turns got lost at first, so nobody knows how long they took. */
   isUntimed = false;
   /** Position at the start of the case. */
@@ -126,8 +133,6 @@ export class Drill {
   private usual: Hold | null = null;
   /** Another start than the usual one. Only the second one in a row is a new habit. */
   private unusual: Hold | null = null;
-  /** The last case wasn't solved, although it had begun. */
-  private isBrokenOff = false;
 
   private finder: GripFinder | null = null;
   private held: HeldGuess | null = null;
@@ -142,6 +147,7 @@ export class Drill {
   private turns: Turn[] = [];
   private reported: Turn[] = [];
   private readonly sign = new Repeats();
+  private lastSeen: Seen | null = null;
 
   constructor(
     hold: Hold,
@@ -154,9 +160,9 @@ export class Drill {
   /** Leads the real cube to the case. */
   begin(task: DrillTask, plans: SetupPlan[]): void {
     this.clear();
-    this.knowsSides = true;
+    this.isTold = true;
     this.task = task;
-    this.setup = new SetupTracker(this.facelets, plans);
+    this.setup = new SetupTracker(this.facelets, plans, !this.basicGrip);
     this.phase = 'setup';
     if (this.setup.complete) this.presentSetup();
   }
@@ -170,10 +176,9 @@ export class Drill {
     this.clear();
     this.facelets = facelets;
     this.hold = hold;
-    const held = isFixed ? hold : this.sensed;
     const grip = isFixed ? hold : this.grip && (this.usual ?? this.grip);
-    if (isFixed || !grip) this.knowsSides = !!held;
-    this.present(task, { grip: grip ?? held ?? hold, trust: isFixed ? 'fixed' : grip ? 'earlier' : 'guess' });
+    if (isFixed || !grip) this.isTold = isFixed;
+    this.present(task, { grip: grip ?? this.sensed?.hold ?? hold, trust: isFixed ? 'fixed' : grip ? 'earlier' : 'guess' });
   }
 
   stop(): void {
@@ -182,7 +187,6 @@ export class Drill {
   }
 
   private clear(): void {
-    if (this.started) this.isBrokenOff = true;
     this.task = null;
     this.setup = null;
     this.guide = null;
@@ -206,7 +210,8 @@ export class Drill {
   }
 
   turn(turn: Turn, cubeTime: number | null, hostTime: number | null): void {
-    const { face, count } = this.sign.add(turn, this.seenByUser(turn));
+    const seen = (this.lastSeen = this.seen(turn));
+    const { face, count } = this.sign.add(turn, seen.face, 0, seen.isMeasured);
     const isSign = count === ALL_THE_WAY;
     if (isSign) this.sign.reset();
     if (this.phase === 'case') {
@@ -220,7 +225,7 @@ export class Drill {
       this.held!.turn(turn);
       if (this.finder?.turn(turn, this.revealed)) this.retell(this.reported.slice(0, -1));
       this.lastTurn = this.finder?.onScreen(turn) ?? turn;
-      this.solveWith(this.lastTurn, isSign ? face : null);
+      this.solveWith(this.lastTurn, isSign ? { ...seen, face } : null);
       return;
     }
     // Between two cases on the screen, the real cube means nothing.
@@ -240,12 +245,17 @@ export class Drill {
   }
 
   /** To line up the top, people turn what is on top in their hands, even if they turned the cube back after the last case. */
-  private alignedBy({ face, amount }: Turn): Turn | null {
-    const held = this.phase === 'finish' && this.finder && this.finder.trust !== 'fixed' ? this.sensed : null;
-    return held && { face: holdMap(this.hold).toCube[holdMap(held).toHolder[face]], amount };
+  private alignedBy(turn: Turn): Turn | null {
+    if (this.phase !== 'finish' || !this.finder) return null;
+    const { basicGrip } = this;
+    // Some algorithms tip the cube over to the front or back. Those sides mean nothing now, so it was the top.
+    if (basicGrip) return 'FB'.includes(asSeenBy(basicGrip, turn).face) ? { face: basicGrip.up, amount: turn.amount } : null;
+    if (this.finder.trust === 'fixed') return null;
+    const seen = this.events.seenNow?.(turn, rather(this.expected), LINING_UP);
+    return seen ? { face: holdMap(this.hold).toCube[seen.face], amount: turn.amount } : null;
   }
 
-  /** After the case, the real cube turned out to be held in the other way. */
+  /** After the case, the real cube turned out to be held in the other way: the last wide turn was done with the other side. */
   tip(): void {
     [this.heldAfter, this.heldIfTipped] = [this.heldIfTipped, this.heldAfter];
     if (this.grip) this.grip = this.heldAfter;
@@ -257,16 +267,18 @@ export class Drill {
    */
   private chooseGrip(finder: GripFinder): void {
     const { usual } = this;
-    const atRest = this.events.heldAtRest?.() ?? null;
+    const told = this.events.heldAtRest?.(rather(this.expected)) ?? null;
+    const atRest = told?.[0].hold ?? null;
     this.gripAtFirst = atRest ?? this.grip;
     if (!atRest) {
       const others = [this.heldAfter, this.heldIfTipped, this.hold].filter((hold) => hold !== null);
       return finder.regrip(this.grip!, finder.trust, others);
     }
     // Whoever turns the whole cube only after looking at the case turns the one on the screen along with it.
-    const wasUsual = !!usual && !!this.events.wasHeld?.(usual);
+    const wasUsual = !!usual && (sameHold(usual, atRest) || !!this.events.wasHeld?.(usual, atRest));
     this.grip = wasUsual ? usual : atRest;
-    finder.regrip(this.grip, 'sensed', this.otherGrips(atRest, wasUsual));
+    const possible = told!.filter(({ hold, certainty }) => certainty >= POSSIBLE && !sameHold(hold, this.grip!)).map(({ hold }) => hold);
+    finder.regrip(this.grip, wasUsual || told![0].certainty >= SURE ? 'sensed' : 'guess', [...this.otherGrips(atRest, wasUsual), ...possible]);
   }
 
   /** Grips that the first turns may tell instead, because often they make sense in one of them only. */
@@ -276,7 +288,7 @@ export class Drill {
     // Nobody tips the cube over on purpose before they begin, but some look at the case from another side.
     if (wasUsual) return atRest.up === usual.up ? [atRest] : [];
     // A cube that is moving may be on its way back.
-    return sensed && sameHold(sensed, atRest) ? [] : [usual];
+    return sensed && sameHold(sensed.hold, atRest) ? [] : [usual];
   }
 
   /**
@@ -286,48 +298,56 @@ export class Drill {
    */
   turnBack(held: Hold): boolean {
     const { finder, usual } = this;
-    if (!this.started || !finder || finder.trust === 'fixed' || !usual || !sameHold(held, usual) || sameHold(finder.grip, usual)) return false;
+    if (!this.started || !finder || finder.trust === 'fixed' || !usual || !sameHold(held, usual) || sameHold(this.grip!, usual)) return false;
     finder.regrip(usual, 'sensed', [finder.grip]);
     this.grip = this.gripAtFirst = usual;
     this.retell(this.reported);
     return true;
   }
 
-  private get sensed(): Hold | null {
-    return this.events.heldNow?.(this.phase === 'case' ? [] : this.expected) ?? null;
+  private get basicGrip(): Hold | null {
+    return this.events.basicGrip?.() ?? null;
   }
 
-  /** How the real cube is most likely held between two cases. A try that was broken off may have left it in any way. */
-  get expected(): Hold[] {
-    return this.started || this.isBrokenOff ? [] : [this.heldAfter, this.heldIfTipped, this.usual].filter((hold) => hold !== null);
+  /** How the sensor says the real cube is held now. */
+  private get sensed(): Held | null {
+    return this.events.heldNow?.(rather(this.expected)) ?? null;
   }
 
-  private tipIfSensed(): boolean {
-    const held = this.sensed;
-    const isTipped = !!held && !!this.heldIfTipped && sameHold(held, this.heldIfTipped);
-    if (isTipped) this.tip();
-    return isTipped;
+  /** How the real cube is most likely held now, as far as the turns tell. Those of a sign look like a wrong solution. */
+  private get expected(): Hold[] {
+    if (this.phase === 'case' && this.started) return [this.gripAtFirst ?? this.hold, this.heldInCase];
+    const known = [this.heldAfter, this.heldIfTipped, this.usual].filter((hold) => hold !== null);
+    return known.length ? known : [this.grip ?? this.hold];
+  }
+
+  /** The app knows which side is on the left and which in front, not only what is on top. */
+  get knowsSides(): boolean {
+    if (this.basicGrip) return true;
+    const { sensed } = this;
+    return sensed ? sensed.certainty >= SURE : this.isTold;
   }
 
   /** What the user calls the layer that was turned. */
-  seenByUser(turn: Turn): Face {
-    const held = this.sensed;
-    if (held) return asSeenBy(held, turn).face;
+  seen(turn: Turn, meaning = IN_CASE): Seen {
+    const { basicGrip } = this;
+    if (basicGrip) return { face: asSeenBy(basicGrip, turn).face, certainty: 1, isMeasured: false };
+    return this.events.seenNow?.(turn, rather(this.expected), meaning) ?? { face: this.seenInPicture(turn), certainty: this.isTold ? 1 : 0, isMeasured: false };
+  }
+
+  private seenInPicture(turn: Turn): Face {
     if (this.phase === 'idle') return asSeenBy(this.heldAfter ?? this.hold, turn).face;
     if (this.phase === 'case') return asSeenBy(this.heldInCase, turn).face;
     return asSeenBy(this.hold, this.finder?.onScreen(turn) ?? turn).face;
   }
 
-  /** How the real cube is held in the middle of a case, if its sensor has nothing to compare with yet. */
+  /** How the turns say that the real cube is held in the middle of a case. */
   private get heldInCase(): Hold {
-    const { before, now } = this.finder ? this.held!.tell(this.gripAtFirst!, this.finder.trust) : this.held!.tell(this.hold, 'fixed');
-    // The sensor notices when the cube is tipped over. Which side was in front at first is less certain.
-    const since = this.events.heldSince?.(before);
-    return since && since.up !== now.up ? since : now;
+    return (this.finder ? this.held!.tell(this.gripAtFirst!, this.finder.trust) : this.held!.tell(this.hold, 'fixed')).now;
   }
 
   /** @param sign the layer that was just turned all the way round */
-  private solveWith(turn: Turn, sign: Face | null): void {
+  private solveWith(turn: Turn, sign: Seen | null): void {
     this.facelets = applyTurn(this.facelets, turn);
     this.turns.push(turn);
     this.guide!.turn(turn, this.facelets);
@@ -369,7 +389,7 @@ export class Drill {
   get asking(): { face: Face; wish: 'again' | 'skip' } | null {
     const { face, count } = this.sign;
     if (this.phase !== 'case' || !this.guide!.fix.length || !'DR'.includes(face) || count < (face === 'D' ? 1 : 2)) return null;
-    const wish = this.wishFor(face, this.reported.at(-1)!, this.turns.length > count);
+    const wish = this.wishFor({ ...this.lastSeen!, face }, this.reported.at(-1)!, this.turns.length > count);
     return wish === 'again' || wish === 'skip' ? { face, wish } : null;
   }
 
@@ -387,6 +407,22 @@ export class Drill {
   /** After so many turns, every known algorithm would have solved the case. */
   get shouldBeSolved(): boolean {
     return this.phase === 'case' && this.turnsBeyond >= 0;
+  }
+
+  /**
+   * The turns are right, but only from another side of the case. Says how the top has to be turned before them. Null if
+   * something else is wrong, or if the app finds out by itself how the cube is held.
+   */
+  get rightTop(): TopTurns | null {
+    if (!this.started || !this.basicGrip) return null;
+    const { stage } = this.task!.item;
+    const { up } = this.hold;
+    const missing = ([1, 3, 2] as const).find((amount) =>
+      isReached(applyTurns(this.caseStart, [...topTurn(this.hold, amount), ...this.turns]), stage, crossOf(this.hold)),
+    );
+    if (!missing) return null;
+    const first = this.turns.findIndex(({ face }) => face !== up);
+    return (this.turns.slice(0, first).reduce((sum, { amount }) => sum + amount, missing as number) % 4) as TopTurns;
   }
 
   get started(): boolean {
@@ -479,11 +515,15 @@ export class Drill {
     this.heldAfter = this.grip ?? this.hold;
     this.heldIfTipped = finder ? (finder.trust === 'fixed' ? null : finder.tipped) : guide.remaining.length ? null : guide.holdIfTipped;
     const isProven = !this.heldIfTipped && (finder ? finder.isClear : !guide.remaining.length && !isOneHanded(guide.alg));
-    if (finder?.isUnique || isProven) this.knowsSides = true;
-    if (finder?.trust !== 'fixed') this.compareWithSensor(isProven);
+    if (finder?.isUnique || isProven) this.isTold = true;
+    const { basicGrip } = this;
+    if (basicGrip) {
+      // The user turns the cube back before anything else.
+      this.hold = this.heldAfter = basicGrip;
+      this.heldIfTipped = null;
+      if (finder) this.grip = basicGrip;
+    } else if (finder?.trust !== 'fixed') this.compareWithSensor();
 
-    this.isBrokenOff = false;
-    this.timed = [];
     const following = next?.(this.facelets);
     const trust = this.finder?.trust;
     if (!next) this.stop();
@@ -499,7 +539,7 @@ export class Drill {
   }
 
   /** The same turns can mean several ways to hold the cube, for example with the other hand. The sensor knows better. */
-  private compareWithSensor(isProven: boolean): void {
+  private compareWithSensor(): void {
     const { alg, known } = this.task!;
     const likely = this.gripAtFirst ?? this.heldBefore!;
     const told = this.events.settle?.(heldWays(this.reported, [...new Set([alg, ...known])]), likely);
@@ -508,15 +548,12 @@ export class Drill {
       this.heldAfter = told.after;
       this.heldIfTipped = null;
       if (this.grip) this.grip = told.after;
-    } else {
-      const held = this.sensed;
-      if (!this.tipIfSensed() && this.grip && held?.up === this.grip.up && !isProven) this.grip = this.heldAfter = held;
     }
     if (this.follows) return;
     // The first turn of the whole cube may already have belonged to the algorithm.
     const { usual, unusual } = this;
     const before = this.heldBefore!;
-    const atRest = this.events.heldAtRest?.() ?? null;
+    const atRest = this.events.heldAtRest?.(rather([before]))?.[0].hold ?? null;
     const isUsual = !!usual && [before, atRest].some((hold) => hold && sameHold(hold, usual));
     // Without the sensor, the last case is all there is to go by.
     const isHabit = !usual || !atRest || (!!unusual && sameHold(unusual, before));
@@ -551,19 +588,21 @@ export class Drill {
    * skips the case, so nobody gets stuck if the app takes the right side for another one.
    *
    * @param canStartOver there are turns to take back
+   * @param hasBegun there were other turns before, even if they led back to the start
    */
-  private wishFor(sign: Face, turn: Turn, canStartOver: boolean): Wish | null {
-    if (sign === 'D' && canStartOver) return 'again';
+  private wishFor({ face: sign, certainty }: Seen, turn: Turn, canStartOver: boolean, hasBegun = canStartOver): Wish | null {
+    if (sign === 'D' && hasBegun) return 'again';
     if ((sign === 'F' || sign === 'B') && canStartOver) return 'again';
     // Any layer will do as long as the app doesn't know which one it is.
-    if (!this.knowsSides) return !this.revealed ? 'show' : canStartOver ? 'again' : 'skip';
+    if (certainty < SURE) return !this.revealed ? 'show' : canStartOver ? 'again' : 'skip';
     if (sign === 'D' || sign === 'U') return null;
     if (sign === 'R' || (!canStartOver && sign !== 'L' && !this.sensed && this.isRightWhenReady(turn))) return 'skip';
     return this.revealed ? 'skip' : 'show';
   }
 
-  private obey(sign: Face, turn: Turn): void {
-    const wish = this.wishFor(sign, turn, this.facelets !== this.caseStart);
+  private obey(sign: Seen, turn: Turn): void {
+    const isMore = this.turns.reduce((sum, { amount }) => sum + (amount === 2 ? 2 : 1), 0) > ALL_THE_WAY;
+    const wish = this.wishFor(sign, turn, this.facelets !== this.caseStart, isMore || this.facelets !== this.caseStart);
     if (wish === 'show') this.reveal();
     this.wantsAgain = wish === 'again';
     this.wantsSkip = wish === 'skip';

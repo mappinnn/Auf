@@ -3,7 +3,7 @@ import { Euler, Quaternion } from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import type { Hold } from '../src/cube/geometry';
 import { applyTurns, parseTurns, SOLVED } from '../src/cube/model';
-import { holdBySensor, isApart, type Quaternion as Rotation } from '../src/cube/rotation';
+import { isApart, type Quaternion as Rotation } from '../src/cube/rotation';
 import { isMotion, MotionRecorder, readMotion, type TimedRotation } from '../src/timer/motion';
 import { SolveSession, type SolveResult } from '../src/timer/session';
 import type { Recording } from './fakeBluetooth';
@@ -25,6 +25,9 @@ function rotationAt(list: TimedRotation[], time: number): Rotation {
   const of = ({ rotation: { x, y, z, w } }: TimedRotation) => new Quaternion(x, y, z, w);
   return of(a).slerp(of(b), share);
 }
+
+/** How the cube was held, if that is clear. */
+const heldLike = (rotation: Rotation) => [WHITE_UP, RED_IN_FRONT].find((hold) => !isApart(rotation, sensed(hold), 44));
 
 describe('how a cube was turned as a whole', () => {
   it('is kept with few numbers, as a real GAN i4 told it', () => {
@@ -94,10 +97,9 @@ describe('a solve', () => {
     hold(RED_IN_FRONT);
     turn("F' R'");
     const list = readMotion(results[0].recording.motion!);
-    const first = list[0];
     expect(list.map(({ at }) => at)).toEqual([-3100, -1100, -100, 300]);
-    const held = list.map(({ rotation }) => holdBySensor([{ hold: WHITE_UP, rotation: first.rotation }], rotation));
-    expect(held).toMatchObject([WHITE_UP, WHITE_UP, WHITE_UP, RED_IN_FRONT]);
+    const held = list.map(({ rotation }) => heldLike(rotation));
+    expect(held).toEqual([WHITE_UP, WHITE_UP, WHITE_UP, RED_IN_FRONT]);
 
     // The next one starts with how the cube is held then.
     session.setScramble(scramble, scramble);
@@ -122,7 +124,7 @@ describe('a solve', () => {
     const list = readMotion(results[0].recording.motion!);
     expect(list[0].at).toBe(-1_000_100);
     expect(list.length).toBeLessThan(65);
-    expect(holdBySensor([{ hold: WHITE_UP, rotation: list[0].rotation }], list[1].rotation)).not.toBeNull();
+    expect(heldLike(list[1].rotation)).toBeDefined();
   });
 
   it('has none with a cube that has no sensor', () => {
@@ -150,7 +152,7 @@ describe('a solve', () => {
     const [solve] = app.store.solves.value;
     expect(applyTurns(SOLVED, parseTurns(solve.scramble))).toBe(solve.recording!.start);
     const list = readMotion(solve.recording!.motion!);
-    expect(holdBySensor([{ hold: WHITE_UP, rotation: list[0].rotation }], list.at(-1)!.rotation)).toMatchObject(RED_IN_FRONT);
+    expect(heldLike(list.at(-1)!.rotation)).toEqual(RED_IN_FRONT);
     const later = await openTraining('motion');
     expect(later.store.solves.value).toEqual([solve]);
   });

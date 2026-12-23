@@ -8,7 +8,7 @@ import { newMilestone } from '../timer/goal';
 import { SolveSession, type SolveResult } from '../timer/session';
 import { average, bestAverage, bestSingle, finalTime, type Solve } from '../timer/stats';
 import { tell } from './parts';
-import { confirmHold, cube, expectHold, facelets, notice, playDemo, type TurnReceiver } from './cube';
+import { confirmHold, cube, expectHold, facelets, learnPicture, learnTurn, notice, playDemo, type TurnReceiver } from './cube';
 
 /** Scrambles are written for white on top and green in front. */
 export const SCRAMBLE_HOLD: Hold = { up: 'U', front: 'F' };
@@ -72,6 +72,8 @@ export const receiver: TurnReceiver = {
     const phase = session.phase;
     batch(() => {
       rerouted.value = false;
+      if (phase === 'scrambling') learnPicture(turn, SCRAMBLE_HOLD);
+      else learnTurn(turn);
       session.turn(turn, cubeTime, hostTime);
       backOnTrack.value = wasOff && !session.tracker?.fix.length;
       if (phase === 'scrambling' && session.phase === 'ready') confirmHold(SCRAMBLE_HOLD);

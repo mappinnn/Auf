@@ -1,13 +1,16 @@
 import { computed, signal } from '@preact/signals';
 import { connectCube, ConnectError } from '../bluetooth/connect';
 import type { CubeEvent, CubeSource } from '../bluetooth/source';
-import { HOLDS, sameHold, type Hold } from '../cube/geometry';
+import { FACES, sameHold, type Face, type Hold } from '../cube/geometry';
 import { applyTurn, SOLVED, type Facelets, type Turn } from '../cube/model';
 import type { Piece } from '../cube/pieces';
-import { holdBySensor, type KnownHold, type Quaternion } from '../cube/rotation';
+import { atFirst, HoldSensor, rather, turning, withTop, type Held, type Likely } from '../cube/holdSensor';
+import type { Quaternion } from '../cube/rotation';
 import { enterDemo, guest, leaveDemo, settings } from '../data/store';
 import { DemoCube } from '../demoCube';
-import type { HeldWay } from '../train/grip';
+import { withEitherHand, type HeldWay } from '../train/grip';
+import { asSeenBy } from '../train/setup';
+import type { Meaning, Seen } from '../train/signs';
 import { CubeView } from '../view/cubeView';
 
 /** The connected cube, shared by all pages. */
@@ -107,90 +110,115 @@ const KEEP_ROTATIONS = 60_000;
 export const rotationBefore = (age: number): Quaternion | null =>
   (rotations.findLast(({ at }) => at <= performance.now() - age) ?? rotations.at(0))?.rotation ?? null;
 
-/** All of the last milliseconds, and the one before them, because a cube at rest may have nothing to tell. */
-export function rotationsWithin(milliseconds: number): Quaternion[] {
-  const since = performance.now() - milliseconds;
-  return rotations.filter((_, i) => milliseconds >= 0 && (rotations[i + 1]?.at ?? Infinity) > since).map(({ rotation }) => rotation);
+/** What the sensor said in the last so many milliseconds, once every `step` of them. A cube at rest may say nothing new. */
+export function rotationsWithin(milliseconds: number, step: number): Quaternion[] {
+  const ages = Array.from({ length: Math.max(0, Math.floor(milliseconds / step)) }, (_, i) => i * step);
+  return ages.map(rotationBefore).filter((rotation) => rotation !== null).reverse();
 }
 
-/** Solved cases that told how the cube was held, oldest first. Without `isSure`, it was only the most likely way. */
-let knownHolds: (KnownHold & { at: number; isSure: boolean })[] = [];
-const KNOWN_HOLDS = 5;
-/** Later, the sensor may have drifted, or the user may sit somewhere else. */
-const KNOWN_FOR = 5 * 60 * 1000;
+const sensor = new HoldSensor();
 
-const knownNow = () => knownHolds.filter(({ at }) => at >= performance.now() - KNOWN_FOR);
+const byCertainty = (all: Held[]) => all.sort((a, b) => b.certainty - a.certainty);
 
-/** How the cube was held at this rotation. Null if the sensor doesn't clearly tell, or nothing is known to compare with. */
-export function heldAt(rotation: Quaternion | null, expected: Hold[] = []): Hold | null {
-  const known = knownNow();
-  return rotation && known.length ? holdBySensor(known, rotation, HOLDS, expected) : null;
+/** The ways to hold the cube during a moment, the most likely one first. Null if it has no sensor. */
+export const heldDuring = (moment: Quaternion[], likely: Likely): Held[] | null => (moment.length ? byCertainty(sensor.tell(moment, likely)) : null);
+export const heldAt = (rotation: Quaternion, likely: Likely): Held => byCertainty(sensor.tell([rotation], likely))[0];
+
+/** A hand is never quite still, so what the sensor said within so many milliseconds counts together. */
+const MOMENT = 700;
+/** What the sensor has said just now. */
+export function lastMoment(length = MOMENT): Quaternion[] {
+  const since = performance.now() - Math.min(length, MOMENT);
+  return rotations.filter(({ at }, i) => at > since || i === rotations.length - 1).map(({ rotation }) => rotation);
 }
 
-/** Turning a layer makes the cube wobble. So many milliseconds before, it was still calm. */
-const CALM = 400;
+/** The most likely way in which the cube is held now. */
+export const heldNow = (likely: Likely): Held | null => heldDuring(lastMoment(), likely)?.[0] ?? null;
 
-/** How the cube is held right now. If it seems to be tipped over, but was held as expected just before, it only wobbles. */
-export function heldNow(expected: Hold[] = []): Hold | null {
-  const isExpected = (held: Hold | null) => !!held && expected.some((hold) => sameHold(hold, held));
-  const now = heldAt(rotationBefore(0), expected);
-  if (isExpected(now) || !expected.length) return now;
-  const before = rotationsWithin(CALM).map((rotation) => heldAt(rotation, expected)).findLast(isExpected);
-  return before && now?.up !== before.up ? before : now;
+/**
+ * What the user calls a layer of the real cube. It counts how the cube is probably held, and also which layers mean
+ * something at the moment. Null if the cube has no sensor.
+ */
+export function seenNow(turn: Turn, likely: Likely, meaning: Meaning): Seen | null {
+  const all = heldDuring(lastMoment(), likely);
+  if (!all) return null;
+  const sums = FACES.map((face) => all.reduce((sum, { hold, certainty }) => sum + (asSeenBy(hold, turn).face === face ? certainty : 0), 0) * meaning[face]);
+  const most = Math.max(...sums);
+  return { face: FACES[sums.indexOf(most)], certainty: most / sums.reduce((sum, value) => sum + value, 0), isMeasured: true };
 }
 
 /**
- * Finds out how the cube was held during a case, and remembers that to compare later rotations with. As every case does
- * this, it doesn't matter if the sensor drifts over time.
+ * The same while the page shows the cube held like `hold`. Without a sensor, or for somebody who always goes back to that
+ * grip, the picture is right.
+ */
+export function seenByUser(turn: Turn, hold: Hold, meaning: Meaning): Face {
+  const seen = settings.value.basicGrip ? null : seenNow(turn, withTop(hold), meaning);
+  return seen?.face ?? asSeenBy(hold, turn).face;
+}
+
+/** The sensor is late by about this many milliseconds. */
+const LATE = 150;
+/** What turns have told about the hands, until the sensor has caught up. */
+let lessons: { at: number; likely: Likely }[] = [];
+/** The layer that was turned last, and how often in a row. */
+let lastLayer: { face: Face; count: number } | null = null;
+/** Nobody turns a layer three times in a row to solve something. It is a sign. */
+const SIGN = 3;
+
+/**
+ * Remembers how the cube is probably held during a turn. A sign tells nothing about that, because it is often done with
+ * another layer, or with a cube that was turned as a whole.
+ */
+function learn({ face }: Turn, likely: Likely): void {
+  lastLayer = { face, count: lastLayer?.face === face ? lastLayer.count + 1 : 1 };
+  if (lastLayer.count === 1 && rotations.length) lessons.push({ at: performance.now(), likely });
+  else if (lastLayer.count === SIGN && !lessons.pop()) sensor.takeBack();
+}
+
+/** Whoever follows turns on the page holds the cube as it shows. */
+export const learnPicture = (turn: Turn, hold: Hold) => learn(turn, rather([hold], 0.8));
+
+/** Somebody who solves on their own mostly keeps the same side on top, but not always the same one in front. */
+export const learnTop = (turn: Turn, hold: Hold) => learn(turn, withTop(hold));
+
+/**
+ * Somebody who solves has turned this layer. Most layers are turned with the same few sides in the hand.
+ *
+ * @param picture how the page shows the cube, for the very first turn
+ */
+export function learnTurn(turn: Turn, picture?: Hold): void {
+  const turned = turning(turn.face);
+  const expected = picture && sensor.isNew && !lessons.length ? atFirst(picture) : () => 1;
+  learn(turn, (hold) => turned(hold) * expected(hold));
+}
+
+/** So sure has it to be how the cube was held. */
+const SURE = 0.6;
+
+/**
+ * Finds out how the cube was held during a case, and remembers it.
  *
  * @param ways what the turns can mean
- * @param start how the cube was turned as a whole before the first of them
+ * @param start how the cube was turned as a whole before the first of them. Null if it was just being turned.
  * @param likely how it was probably held then
  */
 export function settleHold(ways: HeldWay[], start: Quaternion | null, likely: Hold): { before: Hold; after: Hold | null } | null {
   const end = rotationBefore(0);
   if (!end || !ways.length) return null;
-  const [first, last] = [heldAt(start), heldAt(end)];
-  const isSame = (a: Hold | null, b: Hold) => !!a && sameHold(a, b);
-  const agrees = ({ before, after }: HeldWay) => Number(isSame(first, before)) + Number(isSame(last, after));
-  const most = Math.max(...ways.map(agrees));
-  let fitting = ways.filter((way) => agrees(way) === most);
-  let known = knownNow();
-  if (most === 0) {
-    // Nothing to compare with, or the turns contradict it. Then they have to be clear, or it was only a guess as well.
-    // The same turns can also be done from behind, with the other hand, but never with another side on top.
-    const [{ after, isClear }] = ways;
-    const isOne = ways.every(({ before }) => sameHold(before, ways[0].before));
-    const isWrong = isOne && (isClear || (!!last && last.up !== after.up));
-    if (known.some(({ isSure }) => isSure) && !isWrong) return null;
-    known = [];
-    // The sensor is late. If the last turn tips the cube over, it still tells how the cube was held before that turn. If
-    // it already seems to know the end, it was wrong about the start.
-    const isLate = ({ before, after, isSteady, isTipped }: HeldWay) =>
-      (isSteady || isTipped) && !!start && isSame(holdBySensor([{ hold: before, rotation: start }], end), after);
-    const possible = ways.every(({ isSteady }) => isSteady) ? ways : ways.filter(isLate);
-    const usual = possible.filter(({ before }) => sameHold(before, likely));
-    fitting = usual.length ? usual : isOne ? possible : [];
-    if (!fitting.length) return null;
-  }
-  const [{ before, after, isClear }] = fitting;
-  if (!fitting.every((way) => sameHold(way.before, before))) return null;
-  const isSure = isClear || known.some((item) => item.isSure);
-  const isSteady = fitting.every((way) => way.isSteady && sameHold(way.after, after));
-  // While somebody looks at a case, they may lean the cube or still be turning it, so the end is better if it is clear.
-  const isKnownAtEnd = isSteady && (most === 0 || isSame(last, after));
-  const isKnownAtStart = !!start && (most === 0 || isSame(first, before));
-  if (isKnownAtEnd || isKnownAtStart) {
-    const now = isKnownAtEnd ? { hold: after, rotation: end } : { hold: before, rotation: start! };
-    knownHolds = [...known, { ...now, at: performance.now(), isSure }].slice(-KNOWN_HOLDS);
-  }
-  return { before, after: isSteady ? after : null };
+  const all = ways.flatMap((way) => (way.isClear ? [way] : withEitherHand(way)));
+  const certainties = sensor.settle(start, end, all.map(({ before, after, isSteady }) => ({ before, after: isSteady ? after : null, likely: sameHold(before, likely) ? 1 : 0.2 })));
+  const certainty = (fits: (way: HeldWay) => boolean) => all.reduce((sum, way, i) => sum + (fits(way) ? certainties[i] : 0), 0);
+  const best = all[certainties.indexOf(Math.max(...certainties))];
+  if (certainty(({ before }) => sameHold(before, best.before)) < SURE) return null;
+  return { before: best.before, after: certainty(({ after, isSteady }) => isSteady && sameHold(after, best.after)) < SURE ? null : best.after };
 }
 
 /** Another cube, or the same one after a break, starts to measure anew. */
 function forgetRotations(): void {
   rotations = [];
-  knownHolds = [];
+  lessons = [];
+  lastLayer = null;
+  sensor.forget();
 }
 
 function noteRotation(rotation: Quaternion): void {
@@ -199,6 +227,7 @@ function noteRotation(rotation: Quaternion): void {
   rotations.push({ at, rotation });
   // One older one stays, because a cube at rest may have nothing to tell.
   while (rotations.length > 1 && rotations[1].at < at - KEEP_ROTATIONS) rotations.shift();
+  while (lessons.length && lessons[0].at <= at - LATE) sensor.learn(rotation, lessons.shift()!.likely);
 }
 
 function handleEvent(event: CubeEvent): void {

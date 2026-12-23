@@ -149,6 +149,11 @@ export async function openTraining(name: string, storage = new Map<string, strin
     },
     turn: (turns: Turn[], milliseconds?: number) => state.cube!.turn(turns, milliseconds),
     hold: (...how: Parameters<typeof sensed>) => state.cube!.hold(...how),
+    /** How the sensor alone says that the cube is held. Null if that isn't clear. */
+    heldBySensor() {
+      const now = cube.heldNow(() => 1);
+      return now && now.certainty >= 0.5 ? now.hold : null;
+    },
     /** The turns with the real cube that solve the case. */
     solution: () => drill.inHand(drill.guide!.remaining),
     /** Follows the setup until the case is there. */
@@ -160,7 +165,7 @@ export async function openTraining(name: string, storage = new Map<string, strin
     },
     /** Quarter turns of a layer as somebody sees it who holds the cube like the app says. */
     sign: (face: Face, count: number) => () => {
-      const seen = FACES.find((side) => drill.seenByUser({ face: side, amount: 1 }) === face)!;
+      const seen = FACES.find((side) => drill.seen({ face: side, amount: 1 }).face === face)!;
       state.cube!.turn(Array.from({ length: count }, () => ({ face: seen, amount: 1 })));
     },
     /** Lines up the top at the end of a last layer. */

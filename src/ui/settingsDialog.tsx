@@ -4,6 +4,7 @@ import { version } from '../../package.json';
 import { FACES } from '../cube/geometry';
 import { backupState, choosePlace, createBackup, lookForPlaces, places, readBackup, writeBackup } from '../data/backup';
 import { changeSettings, importData, isEmpty, place, settings } from '../data/store';
+import { trainingHold } from '../train/hold';
 import { COLOR_NAMES } from '../view/colors';
 import { canConnect, connect, connecting, cube, disconnect, liveView, markSolved, resetView } from './cube';
 import { runs } from './drill';
@@ -16,7 +17,8 @@ export const settingsOpen = signal(false);
 
 export function SettingsDialog() {
   if (!settingsOpen.value) return null;
-  const { inspection, inspectionCalls, followRotation, cross } = settings.value;
+  const { inspection, inspectionCalls, followRotation, cross, basicGrip } = settings.value;
+  const { up, front } = trainingHold(cross);
   const isBusy = isTraining() || !!runs.value.review;
   const mark = async () => {
     const before = noteNow();
@@ -72,6 +74,15 @@ export function SettingsDialog() {
         {isBusy && (
           <p class="muted">End your {isTraining() ? 'training' : 'review'} to change this.</p>
         )}
+        <label class="check">
+          <input type="checkbox" checked={basicGrip} onChange={() => changeSettings({ basicGrip: !basicGrip })} />
+          Always count {COLOR_NAMES[up]} as top and {COLOR_NAMES[front]} as front
+        </label>
+        <p class="muted">
+          {basicGrip
+            ? 'Hold the cube like this when you start a case and when you use commands like U2 or R4.'
+            : 'The app works out how you hold the cube. This can go wrong now and then.'}
+        </p>
       </section>
       <section class="checks column">
         <h3>Cube</h3>

@@ -206,8 +206,11 @@ export function NoCube() {
   );
 }
 
+/** How to get the angle right, by the turns of the top that have to come first. */
+const TOP_FIRST = ['without turning the top first', 'and begin with U', 'and begin with U2', "and begin with U'"];
+
 function Task() {
-  const { phase, task, setup, guide, revealed, hold, isLost, isOnScreen, started, shouldBeSolved, asking } = watchDrill();
+  const { phase, task, setup, guide, revealed, hold, isLost, isOnScreen, started, shouldBeSolved, rightTop, asking } = watchDrill();
   if (isWaiting()) return <Result />;
   if (phase === 'finish') {
     return (
@@ -249,9 +252,11 @@ function Task() {
         <p class="strip-note">
           {isOnScreen && !started
             ? 'Pretend your cube looks like this one and solve it.'
-            : shouldBeSolved
-              ? 'Not solved yet. Go on, or turn the bottom all the way round to start again.'
-              : 'Stuck? Turn the left side all the way round to see the algorithm.'}
+            : rightTop !== null
+              ? `Right algorithm, wrong angle. If ${COLOR_NAMES[hold.front]} was in front, start again ${TOP_FIRST[rightTop]}.`
+              : shouldBeSolved
+                ? 'Not solved yet. Go on, or turn the bottom all the way round to start again.'
+                : 'Stuck? Turn the left side all the way round to see the algorithm.'}
         </p>
       </section>
     );

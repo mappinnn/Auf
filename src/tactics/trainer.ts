@@ -4,7 +4,7 @@ import { appendTurn, applyTurn, SOLVED, type Facelets, type Turn } from '../cube
 import { CROSS_VIEWS, type Piece } from '../cube/pieces';
 import { ScrambleTracker } from '../scramble/tracker';
 import { asSeenBy } from '../train/setup';
-import { ALL_THE_WAY, Repeats } from '../train/signs';
+import { ALL_THE_WAY, IN_CASE, Repeats, type Meaning } from '../train/signs';
 import { isGoal, slotOf, type Puzzle } from './puzzle';
 
 /** Turns that follow a full turn this fast still belong to it. */
@@ -40,7 +40,10 @@ export class TacticTrainer {
   private tail: { turn: Turn; at: number } | null = null;
 
   /** @param onFirst the first try is over, and only this one counts */
-  constructor(private readonly onFirst: (solved: boolean) => void) {}
+  constructor(
+    private readonly onFirst: (solved: boolean) => void,
+    private readonly seenByUser = (turn: Turn, hold: Hold, _meaning: Meaning) => asSeenBy(hold, turn).face,
+  ) {}
 
   begin(puzzle: Puzzle, hold: Hold, isFirst: boolean): void {
     Object.assign(this, { puzzle, hold, isFirst, phase: 'try', way: null, miss: null, wish: null, tail: null });
@@ -105,8 +108,8 @@ export class TacticTrainer {
     return true;
   }
 
-  seen(turn: Turn): Face {
-    return asSeenBy(this.hold, turn).face;
+  seen(turn: Turn, meaning = IN_CASE): Face {
+    return this.seenByUser(turn, this.hold, meaning);
   }
 
   /** The hands are still. */

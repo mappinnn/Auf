@@ -55,6 +55,11 @@ export class SignListener {
     clearTimeout(this.timer);
   }
 
+  /** This turn completed a sign during a case. The hand may still go on. */
+  follow({ face }: Turn): void {
+    this.echo = { face, at: performance.now() };
+  }
+
   /** The layer goes on after a sign that was obeyed at once. Such turns mean nothing for what came next. */
   isEcho({ face }: Turn): boolean {
     const now = performance.now();
@@ -88,7 +93,8 @@ export class SignListener {
       this.echo = { face: turn.face, at: now };
       return true;
     }
-    this.timer = window.setTimeout(() => this.obey(face, count), CALM);
+    // The sensor is late, so it knows better by then.
+    this.timer = window.setTimeout(() => this.obey(this.seen(turn), count), CALM);
     return false;
   }
 }

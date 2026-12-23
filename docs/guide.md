@@ -48,10 +48,20 @@ quarter turns of the top. The direction doesn't matter.
 
 After a cross or a puzzle, L2 plays the shortest solution.
 
-If the cases are only on the screen, the app doesn't know how you hold the cube before your first turns. Until then, a
-full turn of any side shows the algorithm.
-
 If you train on your cube and the top layer still has to be lined up, the app counts this turn as part of the case.
+
+### How you hold the cube
+
+The cube only tells the app which colour was turned. The app always counts yellow as the top and green as the front if
+your cross is white. Hold the cube like this when you start a case and when you use a command. If an algorithm ends with
+the cube turned, turn it back first. In a guided solve, hold the cube as shown.
+
+If your algorithm needs another angle, turn the top first or turn the whole cube, just like in a solve. If you forget it,
+the app tells you.
+
+If you turn the cube around a lot, switch this off in the settings. The app then uses the motion sensor and your turns to
+work out how you hold it, which can go wrong now and then. Before your first turns it can't know, so until then, a full
+turn of any side shows the algorithm.
 
 ## Timer
 

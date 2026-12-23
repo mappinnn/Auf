@@ -362,7 +362,7 @@ describe('drill', () => {
       setUpCase();
       const { readyHold } = drill.guide!;
       const [right] = resolve(parseAlg('R'), readyHold).turns;
-      const side = drill.seenByUser(right);
+      const side = drill.seen(right).face;
       if (/^y/.test(algs[0])) expect(sameHold(readyHold, start)).toBe(false);
       readySides.add(side);
       for (let i = 0; i < 4; i++) drill.turn(right, null, i);
@@ -586,7 +586,7 @@ describe('cases on the screen', () => {
     expect([drill.revealed, drill.wantsSkip]).toEqual([true, false]);
     solve();
     expect(drill.knowsSides).toBe(true);
-    expect(drill.seenByUser(resolve(parseAlg('D'), grip).turns[0])).toBe('D');
+    expect(drill.seen(resolve(parseAlg('D'), grip).turns[0]).face).toBe('D');
     show('oll2-t');
     play(four('L'));
     expect([drill.revealed, drill.wantsSkip]).toEqual([true, false]);

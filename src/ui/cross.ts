@@ -7,10 +7,10 @@ import { applyTurns, type Facelets } from '../cube/model';
 import type { CrossTry } from '../data/records';
 import { addCross, changeSettings, crosses, place, settings } from '../data/store';
 import type { Recording } from '../timer/recording';
-import { ALL_THE_WAY, HALF_WAY } from '../train/signs';
+import { AFTERWARDS, ALL_THE_WAY, HALF_WAY } from '../train/signs';
 import { isTraining, keepApart, register, replaceOthers } from './asides';
 import { trainingHold } from '../train/hold';
-import { confirmHold, cube, expectHold, facelets, isReceiving, stopDemo, stopPretending, type TurnReceiver } from './cube';
+import { confirmHold, cube, expectHold, facelets, isReceiving, learnPicture, learnTop, seenByUser, stopDemo, stopPretending, type TurnReceiver } from './cube';
 import { tell } from './parts';
 import { playTurns, stopPlaying } from './playback';
 import { goTo, page, trainArea } from './route';
@@ -40,7 +40,7 @@ export const crossRun = signal<CrossRun | null>(null);
 /** The training that just ended, for its summary. */
 export const endedCross = signal<CrossRun | null>(null);
 
-export const crossTrainer = new CrossTrainer(trainingHold(settings.value.cross), finish);
+export const crossTrainer = new CrossTrainer(trainingHold(settings.value.cross), finish, undefined, seenByUser);
 /** Counts changes of the trainer. */
 const updates = signal(0);
 const update = () => void updates.value++;
@@ -288,7 +288,7 @@ export function openEyes(): void {
 
 /** Between two crosses, turns of the cube tell what to do next. */
 const signs = new SignListener(
-  (turn) => crossTrainer.seen(turn),
+  (turn) => crossTrainer.seen(turn, AFTERWARDS),
   (face, count) => {
     if (face === 'B' && count === ALL_THE_WAY) endCross();
     else if (count < HALF_WAY) return;
@@ -304,11 +304,18 @@ export const crossReceiver: TurnReceiver = {
       if (stopPlaying()) stopPretending();
       if (crossRun.value?.isDone) signs.turn(turn);
       const { phase } = crossTrainer;
+      // The hand went on after the cross had started over, so the cube has to be brought back.
+      if (signs.isEcho(turn) && phase === 'plan') return prepare();
+      if (phase === 'plan' || phase === 'solve') learnTop(turn, crossTrainer.hold);
+      else if (phase === 'setup') learnPicture(turn, crossTrainer.hold);
       clearTimeout(restTimer);
       crossTrainer.turn(turn, cubeTime, hostTime);
       if (crossTrainer.isInTheDark) restTimer = window.setTimeout(openEyes, REST);
       if (crossTrainer.wish === 'skip') return skip();
-      if (crossTrainer.wish === 'again') return startOver();
+      if (crossTrainer.wish === 'again') {
+        signs.follow(turn);
+        return startOver();
+      }
       if (crossTrainer.isUntimed) {
         tell('The connection was gone during this cross, so its time is unknown. Try it once more.');
         crossTrainer.isUntimed = false;

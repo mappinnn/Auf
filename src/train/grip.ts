@@ -63,6 +63,16 @@ export function heldWays(turns: Turn[], algs: string[]): HeldWay[] {
   });
 }
 
+/**
+ * An algorithm that needs the right side only can be turned with the left hand as well, from behind. And whoever does it
+ * may already have held the cube like that, instead of turning it as the algorithm says.
+ */
+export function withEitherHand(way: HeldWay): HeldWay[] {
+  const { after } = way;
+  const behind = { up: after.up, front: OPPOSITE[after.front] };
+  return [way, ...[after, behind].filter((hold) => !sameHold(hold, way.before)).map((hold) => ({ ...way, before: hold, after: hold })), ...(sameHold(way.before, after) ? [] : [{ ...way, after: behind }])];
+}
+
 /** From the most to the least likely: turned to another side, upside down, then everything else. */
 function byLikelihood(guess: Hold): Hold[] {
   const doubt = ({ up, front }: Hold) =>

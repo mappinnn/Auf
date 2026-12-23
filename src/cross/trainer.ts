@@ -5,7 +5,7 @@ import { countTurns } from '../timer/breakdown';
 import { solveDuration, type TimedTurn } from '../timer/duration';
 import { recordTurns, type Recording } from '../timer/recording';
 import { asSeenBy } from '../train/setup';
-import { ALL_THE_WAY, Repeats } from '../train/signs';
+import { ALL_THE_WAY, IN_CASE, Repeats, type Meaning } from '../train/signs';
 import { CROSS_VIEWS, isEdgeSolved } from '../cube/pieces';
 import { bestCross, crossLength } from './table';
 
@@ -63,6 +63,7 @@ export class CrossTrainer {
     public hold: Hold,
     private readonly onDone: (result: CrossResult) => void,
     private readonly now: () => number = () => performance.now(),
+    private readonly seenByUser = (turn: Turn, hold: Hold, _meaning: Meaning) => asSeenBy(hold, turn).face,
   ) {}
 
   /** The cross is at the bottom. */
@@ -71,8 +72,8 @@ export class CrossTrainer {
   }
 
   /** What the user calls the layer that was turned. */
-  seen(turn: Turn): Face {
-    return asSeenBy(this.hold, turn).face;
+  seen(turn: Turn, meaning = IN_CASE): Face {
+    return this.seenByUser(turn, this.hold, meaning);
   }
 
   stop(): void {
