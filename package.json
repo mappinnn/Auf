@@ -1,0 +1,38 @@
+{
+  "name": "auf",
+  "version": "1.0.0",
+  "description": "Speedcubing timer and trainer for GAN smart cubes",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "start": "open -ga 'Google Chrome' && BROWSER='google chrome' vite --open",
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "dock-app": "sh mac/build.sh",
+    "find-setups": "node scripts/run.mjs scripts/findSetups.ts"
+  },
+  "dependencies": {
+    "@fontsource-variable/archivo": "^5.3.1",
+    "@preact/signals": "^2.12.0",
+    "aes-js": "^3.1.2",
+    "preact": "^11.3.0",
+    "rxjs": "^7.8.2",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/aes-js": "^3.1.4",
+    "@types/node": "^22.20.8",
+    "@types/three": "^0.188.0",
+    "@types/web-bluetooth": "^0.0.22",
+    "fake-indexeddb": "^6.2.9",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  }
+}

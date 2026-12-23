@@ -1,0 +1,71 @@
+import type { Recording } from './recording';
+
+export type Penalty = 'none' | '+2' | 'dnf';
+
+export interface Solve {
+  id: string;
+  /** ISO date. */
+  date: string;
+  /** Milliseconds without penalty. */
+  time: number;
+  penalty: Penalty;
+  /** Empty if the cube was scrambled by hand. */
+  scramble: string;
+  /** Number of turns; a half turn counts once. */
+  turns: number;
+  /** Missing in solves from before the app recorded turns. */
+  recording?: Recording;
+}
+
+/** Counted time in milliseconds. A DNF is slower than everything else. */
+export function finalTime({ time, penalty }: Solve): number {
+  if (penalty === 'dnf') return Infinity;
+  return Math.floor(time / 10) * 10 + (penalty === '+2' ? 2000 : 0);
+}
+
+/** Averages are rounded to hundredths, single times are cut off. */
+export const roundMean = (time: number): number => Math.round(time / 10) * 10;
+const meanOf = (times: number[]) => roundMean(times.reduce((a, b) => a + b, 0) / times.length);
+
+/**
+ * Mean without the best and the worst 5% of the times, as all cubing timers count it. That is one time at
+ * each end of an average of 5 or 12, and five at each end of an average of 100.
+ */
+export function average(solves: Solve[], size: number): number | null {
+  if (solves.length < size) return null;
+  const dropped = Math.ceil(size * 0.05);
+  const times = solves.slice(-size).map(finalTime).sort((a, b) => a - b);
+  return meanOf(times.slice(dropped, -dropped));
+}
+
+export function bestAverage(solves: Solve[], size: number): number | null {
+  let best: number | null = null;
+  for (let end = size; end <= solves.length; end++) {
+    const value = average(solves.slice(end - size, end), size)!;
+    if (best === null || value < best) best = value;
+  }
+  return best;
+}
+
+export function bestSingle(solves: Solve[]): number | null {
+  return solves.length ? Math.min(...solves.map(finalTime)) : null;
+}
+
+/** Mean of all finished solves. */
+export function mean(solves: Solve[]): number | null {
+  const times = solves.map(finalTime).filter(Number.isFinite);
+  return times.length ? meanOf(times) : null;
+}
+
+export function formatTime(ms: number | null): string {
+  if (ms === null) return '-';
+  if (!Number.isFinite(ms)) return 'DNF';
+  const hundredths = Math.floor(ms / 10 + 1e-6);
+  const minutes = Math.floor(hundredths / 6000);
+  const seconds = ((hundredths % 6000) / 100).toFixed(2);
+  return minutes ? `${minutes}:${seconds.padStart(5, '0')}` : seconds;
+}
+
+export function formatSolve(solve: Solve): string {
+  return formatTime(finalTime(solve)) + (solve.penalty === '+2' ? '+' : '');
+}

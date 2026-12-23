@@ -1,0 +1,358 @@
+import { caseById, solves as algSolves, type SetId } from '../algs/library';
+import { LEVELS } from '../cross/levels';
+import { FACES, type Face } from '../cube/geometry';
+import { isRealCube } from '../cube/validate';
+import { STEP_IDS, type GuideStepId } from '../guide/steps';
+import { THEME_IDS, THEMES, type Theme } from '../tactics/themes';
+import { cleanRecording, type Recording } from '../timer/recording';
+import type { Solve } from '../timer/stats';
+import type { Outcome } from '../train/drill';
+import type { LayerKind } from '../train/layer';
+import type { Card, Grade } from '../train/review';
+
+/** One case solved in training or review. */
+export interface Attempt {
+  id: string;
+  /** ISO date. */
+  date: string;
+  caseId: string;
+  mode: 'train' | 'review';
+  outcome: Outcome;
+  /** Milliseconds before the first turn. They only count between the cases of a whole last layer. */
+  recognition: number;
+  /** Milliseconds from the first to the last turn: the time of the case. */
+  execution: number;
+  turns: number;
+  /** Only in reviews. */
+  grade?: Grade;
+  /** Only in reviews: the card before this answer, to go back to when the answer is deleted. Null if it was the first. */
+  before?: Card | null;
+  /** Shared by everything trained in one go. Missing in attempts from before the app noted it. */
+  session?: string;
+  /** The case was only on the screen, not on the real cube. */
+  onScreen?: true;
+  /** Shared by the cases of one last layer that was solved as a whole. */
+  layer?: string;
+  /** For the last case of a whole last layer: milliseconds until the top was lined up and the cube solved. */
+  finish?: number;
+  /** Every turn, as it looked on the screen. Missing in attempts from before the app noted it. */
+  recording?: Recording;
+  /** The same for tries that the user broke off and started over, oldest first. */
+  earlier?: Recording[];
+}
+
+/** One cross in the cross trainer. */
+export interface CrossTry {
+  id: string;
+  /** ISO date. */
+  date: string;
+  /** Shared by everything trained in one go. */
+  session: string;
+  /** Colour of the cross. */
+  cross: Face;
+  /** Index of the level it belongs to. */
+  level: number;
+  /** Turns of the shortest way. */
+  best: number;
+  turns: number;
+  /** Milliseconds from the first to the last turn. */
+  time: number;
+  /** `helped` if the shortest way was on screen, `missed` if it wasn't solved when the eyes opened. */
+  outcome: 'solved' | 'helped' | 'missed';
+  /** The same cross once more, after its solution was shown. */
+  isRepeat?: true;
+  /** Solved with closed eyes. */
+  isBlind?: true;
+  /** Every turn, without those that asked the app for something. Missing in tries from before the app noted it. */
+  recording?: Recording;
+  /** The same for tries that the user started over, oldest first. */
+  earlier?: Recording[];
+}
+
+/** How one step of a guided solve went. */
+export interface GuidedStep {
+  step: GuideStepId;
+  /** What the app showed: nothing, where to look, or the turns. */
+  help: 0 | 1 | 2;
+  /** Zero if it was done already when its turn came. */
+  turns: number;
+  /** The case it was solved with, if it had one. */
+  caseId?: string;
+}
+
+/** A whole solve with help and without a clock. */
+export interface GuidedSolve {
+  id: string;
+  /** ISO date. */
+  date: string;
+  cross: Face;
+  steps: GuidedStep[];
+  /** Every turn from the scrambled to the solved cube. Missing if the app has missed a part of it. */
+  recording?: Recording;
+}
+
+/** A puzzle and how it went. Only the first try counts. */
+export interface TacticTry {
+  id: string;
+  /** ISO date. */
+  date: string;
+  theme: Theme;
+  /** Turns of the shortest way. */
+  turns: number;
+  /** How hard the puzzle is. */
+  level: number;
+  /** At the first try. */
+  solved: boolean;
+  /** The puzzle itself, to do it once more. */
+  start: string;
+  cross: Face;
+  /** The two sides of the slot, if it is about one. */
+  slot?: [Face, Face];
+}
+
+/** What the user decided about a case. */
+export interface Choice {
+  caseId: string;
+  /** The algorithm to learn. J Perm's first one if missing. */
+  alg?: string;
+  /** Algorithms added by the user. */
+  own?: string[];
+  /** Left out of reviews. */
+  paused?: boolean;
+}
+
+export interface Settings {
+  inspection: boolean;
+  /** Says out loud how much of the inspection is over. */
+  inspectionCalls: boolean;
+  followRotation: boolean;
+  /** Colour of the cross in training. */
+  cross: Face;
+  /** Shows the algorithm right away while training. */
+  showAlg: boolean;
+  /** Where cases appear: set up on the real cube, or only on the screen. */
+  setup: 'cube' | 'screen';
+  /** Which algorithms solve a whole last layer. */
+  layer: LayerKind;
+  /** Cases appear with the top layer turned at random. */
+  trainAnyAngle: boolean;
+  reviewAnyAngle: boolean;
+  /** Sets in the review deck. */
+  deck: SetId[];
+  newPerDay: number;
+  /** Level of the cross trainer. */
+  crossLevel: number;
+  /** When the user got to this level, as an ISO date. Only tries from then on lead to the next one. */
+  crossSince: string;
+  /** The same for crosses with closed eyes. */
+  blindLevel: number;
+  blindSince: string;
+  crossEyes: 'open' | 'closed';
+  /** How much a guided solve shows by itself: nothing, where to look, or every turn. */
+  guide: 'ask' | 'look' | 'turns';
+  /** Which puzzles come up. */
+  tactics: Theme | 'mix';
+  /** The time to reach, in milliseconds. */
+  goal: number;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  inspection: true,
+  inspectionCalls: false,
+  followRotation: true,
+  cross: 'U',
+  showAlg: false,
+  setup: 'cube',
+  layer: 'two',
+  trainAnyAngle: false,
+  reviewAnyAngle: true,
+  deck: ['f2l', 'oll2', 'pll2'],
+  newPerDay: 10,
+  crossLevel: 0,
+  crossSince: '',
+  blindLevel: 0,
+  blindSince: '',
+  crossEyes: 'open',
+  guide: 'look',
+  tactics: 'mix',
+  goal: 60_000,
+};
+
+/** Goals between 10 seconds and 10 minutes make sense. */
+export const LEAST_GOAL = 10_000;
+export const MOST_GOAL = 600_000;
+
+export interface Data {
+  solves: Solve[];
+  attempts: Attempt[];
+  cards: Card[];
+  choices: Choice[];
+  crosses: CrossTry[];
+  guided: GuidedSolve[];
+  tactics: TacticTry[];
+}
+
+export const noData = (): Data => ({ solves: [], attempts: [], cards: [], choices: [], crosses: [], guided: [], tactics: [] });
+
+// Checks for data from outside: backup files and the storage of earlier versions.
+
+const isText = (value: unknown): value is string => typeof value === 'string';
+const isAmount = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+/** Nobody turns for longer than a day. Such a time comes from a damaged file. */
+const LONGEST = 24 * 60 * 60 * 1000;
+const isTime = (value: unknown): value is number => isAmount(value) && value <= LONGEST;
+const isDate = (value: unknown) => isText(value) && !Number.isNaN(Date.parse(value));
+const isOneOf = <T>(value: unknown, options: readonly T[]) => options.includes(value as T);
+
+/** The recordings of a record, as far as they can be used. */
+function recordingsOf(value: unknown): { recording?: Recording; earlier?: Recording[] } {
+  const given = (value ?? {}) as { recording?: unknown; earlier?: unknown };
+  const recording = cleanRecording(given.recording);
+  const earlier = Array.isArray(given.earlier) ? given.earlier.map(cleanRecording).filter((item) => item !== null) : [];
+  return { ...(recording ? { recording } : {}), ...(earlier.length ? { earlier } : {}) };
+}
+
+/** Returns a clean copy with known fields only, or null if something essential is missing. */
+export function readSolve(value: unknown): Solve | null {
+  const { id, date, time, penalty, scramble, turns, recording: given } = (value ?? {}) as Solve;
+  if (!isText(id) || !id || !isDate(date) || !isTime(time) || !isAmount(turns)) return null;
+  const recording = cleanRecording(given);
+  return {
+    id,
+    date,
+    time,
+    penalty: isOneOf(penalty, ['+2', 'dnf']) ? penalty : 'none',
+    scramble: isText(scramble) ? scramble : '',
+    turns,
+    ...(recording ? { recording } : {}),
+  };
+}
+
+export function readAttempt(value: unknown): Attempt | null {
+  const { id, date, caseId, mode, outcome, recognition, execution, turns, grade, before, session, onScreen, layer, finish } =
+    (value ?? {}) as Attempt;
+  if (!isText(id) || !id || !isDate(date) || !isText(caseId) || !caseById(caseId)) return null;
+  if (!isOneOf(mode, ['train', 'review']) || !isOneOf(outcome, ['solved', 'detour', 'helped', 'guided'])) return null;
+  if (!isAmount(recognition) || !isTime(execution) || !isAmount(turns)) return null;
+  const card = readCard(before);
+  return {
+    id, date, caseId, mode, outcome, recognition, execution, turns,
+    ...(isOneOf(grade, ['again', 'hard', 'good', 'easy']) ? { grade } : {}),
+    ...(before === null || card?.caseId === caseId ? { before: card } : {}),
+    ...(isText(session) && session ? { session } : {}),
+    ...(onScreen === true ? { onScreen } : {}),
+    ...(isText(layer) && layer ? { layer } : {}),
+    ...(isAmount(finish) ? { finish } : {}),
+    ...recordingsOf(value),
+  };
+}
+
+export function readCard(value: unknown): Card | null {
+  const { caseId, state, due, interval, ease, step, reviews, lapses, firstDay } = (value ?? {}) as Card;
+  if (!isText(caseId) || !caseById(caseId) || !isOneOf(state, ['learning', 'review'])) return null;
+  if (![due, interval, ease, step, reviews, lapses, firstDay].every(isAmount) || ease < 1 || step > 1) return null;
+  return { caseId, state, due, interval, ease, step, reviews, lapses, firstDay };
+}
+
+export function readCross(value: unknown): CrossTry | null {
+  const { id, date, session, cross, level, best, turns, time, outcome, isRepeat, isBlind } = (value ?? {}) as CrossTry;
+  if (!isText(id) || !id || !isDate(date) || !isText(session) || !isOneOf(cross, FACES)) return null;
+  if (!Number.isInteger(level) || !LEVELS[level] || !isAmount(best) || !isAmount(turns) || !isTime(time)) return null;
+  if (!isOneOf(outcome, ['solved', 'helped', 'missed'])) return null;
+  return {
+    id, date, session, cross, level, best, turns, time, outcome,
+    ...(isRepeat === true ? { isRepeat } : {}),
+    ...(isBlind === true ? { isBlind } : {}),
+    ...recordingsOf(value),
+  };
+}
+
+export function readGuided(value: unknown): GuidedSolve | null {
+  const { id, date, cross, steps, recording: given } = (value ?? {}) as GuidedSolve;
+  if (!isText(id) || !id || !isDate(date) || !isOneOf(cross, FACES) || !Array.isArray(steps) || !steps.length) return null;
+  const read = (item: unknown): GuidedStep | null => {
+    const { step, help, turns, caseId } = (item ?? {}) as GuidedStep;
+    if (!isOneOf(step, STEP_IDS) || !isOneOf(help, [0, 1, 2]) || !isAmount(turns)) return null;
+    return { step, help, turns, ...(isText(caseId) && caseById(caseId) ? { caseId } : {}) };
+  };
+  const list = steps.map(read);
+  const recording = cleanRecording(given);
+  return list.every((item) => item !== null) ? { id, date, cross, steps: list, ...(recording ? { recording } : {}) } : null;
+}
+
+export function readTactic(value: unknown): TacticTry | null {
+  const { id, date, theme, turns, level, solved, start, cross, slot } = (value ?? {}) as TacticTry;
+  if (!isText(id) || !id || !isDate(date) || !isText(theme) || !Object.hasOwn(THEMES, theme) || !isOneOf(cross, FACES)) return null;
+  if (!isAmount(turns) || !isAmount(level) || typeof solved !== 'boolean' || !isText(start) || !isRealCube(start)) return null;
+  const hasSlot = Array.isArray(slot) && slot.length === 2 && slot.every((face) => isOneOf(face, FACES));
+  return { id, date, theme, turns, level, solved, start, cross, ...(hasSlot ? { slot: [slot[0], slot[1]] } : {}) };
+}
+
+export function readChoice(value: unknown): Choice | null {
+  const { caseId, alg, own, paused } = (value ?? {}) as Choice;
+  const item = isText(caseId) ? caseById(caseId) : undefined;
+  if (!item) return null;
+  const works = (text: unknown): text is string => {
+    try {
+      return isText(text) && algSolves(text, item);
+    } catch {
+      return false;
+    }
+  };
+  const ownAlgs = Array.isArray(own) ? own.filter(works) : [];
+  return {
+    caseId,
+    ...(isText(alg) && [...item.algs, ...ownAlgs].includes(alg) ? { alg } : {}),
+    ...(ownAlgs.length ? { own: ownAlgs } : {}),
+    ...(paused === true ? { paused } : {}),
+  };
+}
+
+/** Fills gaps with defaults and drops everything unknown. */
+export function readSettings(value: unknown): Settings {
+  const given = (typeof value === 'object' && value ? value : {}) as Partial<Settings>;
+  const defaults = DEFAULT_SETTINGS;
+  const flag = (key: 'inspection' | 'inspectionCalls' | 'followRotation' | 'showAlg' | 'trainAnyAngle' | 'reviewAnyAngle') =>
+    typeof given[key] === 'boolean' ? given[key] : defaults[key];
+  return {
+    inspection: flag('inspection'),
+    inspectionCalls: flag('inspectionCalls'),
+    followRotation: flag('followRotation'),
+    cross: isOneOf(given.cross, FACES) ? given.cross! : defaults.cross,
+    showAlg: flag('showAlg'),
+    setup: isOneOf(given.setup, ['cube', 'screen']) ? given.setup! : defaults.setup,
+    layer: isOneOf(given.layer, ['two', 'full']) ? given.layer! : defaults.layer,
+    trainAnyAngle: flag('trainAnyAngle'),
+    reviewAnyAngle: flag('reviewAnyAngle'),
+    deck: Array.isArray(given.deck)
+      ? given.deck.filter((id) => isOneOf(id, ['f2l', 'oll2', 'pll2', 'oll', 'pll']))
+      : defaults.deck,
+    crossLevel: LEVELS[given.crossLevel!] ? given.crossLevel! : defaults.crossLevel,
+    crossSince: isText(given.crossSince) ? given.crossSince : defaults.crossSince,
+    blindLevel: LEVELS[given.blindLevel!] ? given.blindLevel! : defaults.blindLevel,
+    blindSince: isText(given.blindSince) ? given.blindSince : defaults.blindSince,
+    crossEyes: isOneOf(given.crossEyes, ['open', 'closed']) ? given.crossEyes! : defaults.crossEyes,
+    guide: isOneOf(given.guide, ['ask', 'look', 'turns']) ? given.guide! : defaults.guide,
+    tactics: isOneOf(given.tactics, ['mix', ...THEME_IDS]) ? given.tactics! : defaults.tactics,
+    goal: isAmount(given.goal) ? Math.min(MOST_GOAL, Math.max(LEAST_GOAL, Math.round(given.goal / 1000) * 1000)) : defaults.goal,
+    newPerDay: isAmount(given.newPerDay) ? Math.min(200, Math.round(given.newPerDay)) : defaults.newPerDay,
+  };
+}
+
+const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+const keep = <T>(values: (T | null)[]): T[] => values.filter((value) => value !== null);
+
+export function readData(value: unknown): Data {
+  const data = (value ?? {}) as Partial<Record<keyof Data, unknown>>;
+  return {
+    solves: keep(list(data.solves).map(readSolve)),
+    attempts: keep(list(data.attempts).map(readAttempt)),
+    cards: keep(list(data.cards).map(readCard)),
+    choices: keep(list(data.choices).map(readChoice)),
+    crosses: keep(list(data.crosses).map(readCross)),
+    guided: keep(list(data.guided).map(readGuided)),
+    tactics: keep(list(data.tactics).map(readTactic)),
+  };
+}
+
+export const byDate = (a: { date: string }, b: { date: string }) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0);

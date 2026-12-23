@@ -1,0 +1,229 @@
+import type { AlgCase } from '../algs/library';
+import { wayOf, type Breakdown, type Step, type StepId } from './breakdown';
+import { totalOf, type Pause } from './pauses';
+
+/** Looks at a single solve like somebody who sits next to you: what went well, and the one thing to change. */
+
+export type Topic = 'cross' | 'flow' | 'last-layer' | 'case' | 'detour';
+
+export type Exercise =
+  | { kind: 'cross' }
+  | { kind: 'cases'; ids: string[] }
+  | { kind: 'set'; set: 'oll2' | 'pll2' }
+  | { kind: 'layers' }
+  /** Look at this moment of the solve again. */
+  | { kind: 'replay'; index: number };
+
+export interface Advice {
+  topic: Topic;
+  title: string;
+  text: string;
+  /** About so many milliseconds are in it. */
+  saves: number;
+  exercise: Exercise;
+}
+
+/** Everything about a solve that the coach looks at. */
+export interface SolveFacts {
+  time: number;
+  turns: number;
+  breakdown: Breakdown;
+  pauses: Pause[];
+  /** Turns of the shortest way to the cross. */
+  bestCross: number;
+}
+
+/** What the coach knows from training. */
+export interface Knowledge {
+  /** Usual time for a case in training, or null if it was never solved from memory. */
+  timeOf(item: AlgCase): number | null;
+  /** How many cases of the 2-look sets are solved from memory. */
+  known: { oll2: number; pll2: number };
+  /** How many there are. */
+  all: { oll2: number; pll2: number };
+}
+
+const seconds = (ms: number) => (ms / 1000).toFixed(1);
+const plural = (number: number, noun: string) => `${number} ${number === 1 ? noun : `${noun}s`}`;
+
+/** Finding the case and turning it, for somebody who has just learned the algorithms. */
+const LOOK = 1500;
+const FIRST_TIME = 5000;
+/** A last layer has so many cases on average with 2-look OLL and PLL. The others are solved by luck. */
+const LOOKS = 3.6;
+/** One or two turns more than the shortest way are fine. */
+const SPARE_TURNS = 2;
+/** Whoever looks ahead still stands still now and then, but about half as long. */
+const LESS_STANDING = 0.5;
+/** A pair rarely takes more turns, even with a detour. */
+const LONG_PAIR = 14;
+/** Less isn't worth a word. */
+const WORTH = 1000;
+
+const ahead: Partial<Record<StepId, string>> = {
+  f2l: 'Turn more slowly, but without stopping: while one pair goes in, your eyes look for the next.',
+  corners: 'Turn more slowly, but without stopping: while one corner goes in, your eyes look for the next.',
+  middle: 'Turn more slowly, but without stopping: while one edge goes in, your eyes look for the next.',
+  oll: 'Look at the top while the last pair goes in, and you will know your OLL sooner.',
+  pll: 'Watch the sides while you turn the OLL, and you will know your PLL sooner.',
+  last: 'The steps always come in the same order. Say the next one to yourself while you finish the one before.',
+};
+
+const NAMES: Partial<Record<StepId, string>> = {
+  f2l: 'your pairs',
+  corners: 'the corners of the first layer',
+  middle: 'the middle layer',
+  oll: 'the OLL',
+  pll: 'the PLL',
+  last: 'the last layer',
+};
+
+/** Everything that could have been faster, the most promising first. */
+export function adviceFor({ breakdown, pauses, bestCross }: SolveFacts, { timeOf, known, all }: Knowledge): Advice[] {
+  const list: Advice[] = [];
+  const { steps, cases, hasLooks } = breakdown;
+  const step = (id: StepId) => steps.find((item) => item.id === id);
+  const time = ({ start, end }: Pick<Step, 'start' | 'end'>) => end - start;
+  const standing = (id: StepId) => totalOf(pauses.filter((pause) => pause.step === id));
+
+  const cross = steps[0];
+  const standsInCross = standing('cross');
+  if (cross.turns > bestCross + SPARE_TURNS || standsInCross > 2 * WORTH) {
+    const detour = cross.turns > bestCross ? time(cross) * (1 - (bestCross + 1) / cross.turns) : 0;
+    const isLong = cross.turns > bestCross + SPARE_TURNS;
+    list.push({
+      topic: 'cross',
+      title: isLong ? 'Find a shorter cross' : 'Plan your cross before the first turn',
+      text: isLong
+        ? `Your cross took ${plural(cross.turns, 'turn')} in ${seconds(time(cross))} s, and ${bestCross} would have been enough. Find all four edges before you start.`
+        : `You stood still for ${seconds(standsInCross)} s during the cross. Find all four edges before you start, then turn without stopping.`,
+      saves: Math.max(detour, standsInCross * 0.7),
+      exercise: { kind: 'cross' },
+    });
+  }
+
+  const last = step('last');
+  if (last && !hasLooks) {
+    const training = ['oll2', 'pll2'] as const;
+    const learned = known.oll2 + known.pll2;
+    const next = training.find((set) => known[set] < all[set]);
+    const expected = LOOKS * (LOOK + FIRST_TIME);
+    list.push({
+      topic: 'last-layer',
+      title: 'Finish with OLL and PLL',
+      text:
+        `Your last layer took ${seconds(time(last))} s and ${plural(last.turns, 'turn')}. With 2-look OLL and PLL it is four short algorithms at most. ` +
+        (next === undefined
+          ? 'You know all of them, so use them in your next solve.'
+          : learned === 0
+            ? 'Start with the OLL cases.'
+            : next === 'pll2' && known.oll2 === all.oll2
+              ? `You know all ${all.oll2} OLL cases already. Next are the ${plural(all.pll2 - known.pll2, 'PLL case')} you don't know yet.`
+              : `You know ${known[next]} of ${all[next]} ${next === 'oll2' ? 'OLL' : 'PLL'} cases already.`),
+      saves: time(last) - expected,
+      exercise: next ? { kind: 'set', set: next } : { kind: 'layers' },
+    });
+  }
+
+  // Where the hands stood still the longest. Of the cross, the advice above has told already.
+  const restless = steps
+    .filter(({ id }) => id !== 'cross')
+    .map((item) => ({ item, stood: standing(item.id) }))
+    .reduce((a, b) => (b.stood > a.stood ? b : a));
+  if (restless.stood > 0) {
+    const { item, stood } = restless;
+    const longest = pauses.filter((pause) => pause.step === item.id).reduce((a, b) => (b.time > a.time ? b : a));
+    list.push({
+      topic: 'flow',
+      title: item.id === 'last' || item.id === 'oll' || item.id === 'pll' ? 'Know what comes next' : 'Look for the next one while you turn',
+      text: `In ${NAMES[item.id]} you stood still for ${seconds(stood)} of ${seconds(time(item))} s. ${ahead[item.id]}`,
+      saves: stood * LESS_STANDING,
+      exercise: { kind: 'replay', index: longest.index },
+    });
+  }
+
+  if (hasLooks) {
+    const slowest = cases
+      .map((look) => ({ look, late: time(look) - LOOK - (timeOf(look.algCase) ?? FIRST_TIME * 0.7) }))
+      .reduce<{ look: (typeof cases)[0]; late: number } | null>((a, b) => (!a || b.late > a.late ? b : a), null);
+    if (slowest && slowest.late > 0) {
+      const { algCase } = slowest.look;
+      const usual = timeOf(algCase);
+      list.push({
+        topic: 'case',
+        title: `Practise ${algCase.label}`,
+        text:
+          `It took you ${seconds(time(slowest.look))} s` +
+          (usual === null ? ', and you have never solved it from memory in training.' : `. In training you turn it in ${seconds(usual)} s.`),
+        saves: slowest.late,
+        exercise: { kind: 'cases', ids: [algCase.id] },
+      });
+    }
+  }
+
+  const pairs = step('f2l')?.parts ?? [];
+  const long = pairs.reduce<(typeof pairs)[0] | null>((a, b) => (!a || b.turns > a.turns ? b : a), null);
+  if (long && long.turns > LONG_PAIR) {
+    list.push({
+      topic: 'detour',
+      title: 'Keep your pairs short',
+      text: `${long.label} took ${plural(long.turns, 'turn')}. Most pairs need 7 to 9. Watch it again and look for the moment when the two pieces came apart.`,
+      saves: time(long) * (1 - 9 / long.turns),
+      exercise: { kind: 'replay', index: long.from },
+    });
+  }
+  return list.filter(({ saves }) => saves >= WORTH).sort((a, b) => b.saves - a.saves);
+}
+
+/** Something else is still worth hearing if it brings at least this share of the first. */
+const ALMOST = 0.35;
+
+/**
+ * The one thing to tell after a solve. The same words after every solve would soon go unheard, so the second advice
+ * takes turns with the first as long as the first stays the same.
+ *
+ * @param earlier the first advice of the solves before, latest last
+ */
+export function pickAdvice(list: Advice[], earlier: (Topic | null)[]): Advice | null {
+  const [first, second] = list;
+  if (!first) return null;
+  let repeated = 0;
+  while (repeated < earlier.length && earlier[earlier.length - 1 - repeated] === first.topic) repeated++;
+  return repeated % 2 === 1 && second && second.saves >= first.saves * ALMOST ? second : first;
+}
+
+/** Fewer solves than this make every step the best one so far. */
+const COMPARE_FROM = 3;
+
+/** What went well, compared with the solves before. Null if nothing stands out. */
+export function praiseFor(now: SolveFacts, earlier: SolveFacts[]): string | null {
+  const same = earlier.filter(({ breakdown }) => wayOf(breakdown) === wayOf(now.breakdown));
+  if (same.length < COMPARE_FROM) return null;
+  const found: { gain: number; text: string }[] = [];
+  now.breakdown.steps.forEach((step, i) => {
+    if (step.skipped) return;
+    const before = same.map(({ breakdown }) => breakdown.steps[i]).filter(({ skipped }) => !skipped).map(({ start, end }) => end - start);
+    const time = step.end - step.start;
+    const best = Math.min(...before);
+    if (before.length && time < best) found.push({ gain: (best - time) / best, text: `Your fastest ${WORDS[step.id]} so far: ${seconds(time)} s.` });
+  });
+  const share = ({ pauses, time }: SolveFacts) => totalOf(pauses) / time;
+  const calm = Math.min(...earlier.map(share));
+  if (share(now) < calm) found.push({ gain: calm - share(now), text: `You have never stood still so little: ${Math.round(share(now) * 100)}% of the time.` });
+  const fewest = Math.min(...earlier.map(({ turns }) => turns));
+  if (now.turns < fewest) found.push({ gain: (fewest - now.turns) / fewest, text: `Your fewest turns so far: ${now.turns}.` });
+  return found.length ? found.reduce((a, b) => (b.gain > a.gain ? b : a)).text : null;
+}
+
+const WORDS: Record<StepId, string> = {
+  cross: 'cross',
+  f2l: 'F2L',
+  corners: 'first layer corners',
+  middle: 'middle layer',
+  oll: 'OLL',
+  pll: 'PLL',
+  last: 'last layer',
+};
+
+/** The time without all the long pauses: how fast the hands are already. */
+export const turningTime = ({ time, pauses }: Pick<SolveFacts, 'time' | 'pauses'>): number => time - totalOf(pauses);
