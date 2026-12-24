@@ -117,7 +117,7 @@ describe('the goal', () => {
   it('fills the cube on the way, and the last sticker only at the goal', () => {
     expect(standingOf([], minute)).toBeNull();
     expect(standingOf([150_000], minute)).toMatchObject({ stickers: 0 });
-    expect(standingOf([80_000, 100_000], minute)).toMatchObject({ stickers: 13, first: null, best: 80_000, isReached: false });
+    expect(standingOf([90_500, 105_000], minute)).toMatchObject({ stickers: 13, first: null, best: 90_500, isReached: false });
     expect(standingOf([60_010], minute)).toMatchObject({ stickers: STICKERS - 1 });
     expect(standingOf([60_000], minute)).toMatchObject({ stickers: STICKERS, isReached: true, next: null });
     for (let time = 59_000; time < 130_000; time += 777) {
@@ -130,7 +130,15 @@ describe('the goal', () => {
 
   it('gives a longer way to somebody who started slower, and shows what has changed', () => {
     const times = [200, 190, 180, 170, 160, 110, 100, 100, 95, 95].map((seconds) => seconds * 1000);
-    expect(standingOf(times, minute)).toMatchObject({ from: 180_000, first: 180_000, now: 100_000, stickers: 18 });
+    expect(standingOf(times, minute)).toMatchObject({ from: 180_000, first: 180_000, best: 95_000, average: 100_000, stickers: 19 });
+  });
+
+  it('counts the best solve and not the average, because the goal is a single solve', () => {
+    const slow = Array(10).fill(90_000);
+    expect(standingOf([...slow, 59_990], minute)).toMatchObject({ isReached: true, stickers: STICKERS, next: null });
+    // Slower solves afterwards take nothing away.
+    expect(standingOf([59_990, ...slow], minute)).toMatchObject({ isReached: true, average: 90_000 });
+    expect(standingOf([70_000, ...slow], minute)!.stickers).toBe(standingOf([70_000], minute)!.stickers);
   });
 
   it('knows the milestones and which one is new', () => {
@@ -179,6 +187,9 @@ describe('the goal', () => {
     // 120 s times n to the power of -0.12 is a minute after 323 solves.
     expect(more).toBeGreaterThan(200);
     expect(more).toBeLessThan(320);
+    // With ups and downs, a good solve gets there earlier.
+    const uneven = learning.map((time, i) => time * (i % 2 ? 1.08 : 0.92));
+    expect(solvesToGo(uneven, minute)).toBeLessThan(more);
     expect(solvesToGo(learning.slice(0, 10), minute)).toBeNull();
     expect(solvesToGo(Array(40).fill(90_000), minute)).toBeNull();
     expect(solvesToGo([...learning].reverse(), minute)).toBeNull();

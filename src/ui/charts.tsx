@@ -496,13 +496,23 @@ export function Sparkline({ values, best, width = 96, height = 28 }: { values: n
   );
 }
 
-/** A single number with its name. */
-export function Tile({ label, value, note, tone }: { label: string; value: string; note?: ComponentChildren; tone?: 'good' | 'bad' }) {
-  return (
-    <div class="tile">
-      <span>{label}</span>
+/** A single number with its name. With `onOpen`, a click shows where it comes from. */
+export function Tile({ label, value, note, tone, onOpen }: { label: string; value: string; note?: ComponentChildren; tone?: 'good' | 'bad'; onOpen?: () => void }) {
+  const content = (
+    <>
+      <span>
+        {label}
+        {onOpen && <Icon name="open" />}
+      </span>
       <b>{value}</b>
       {note && <small class={tone}>{note}</small>}
-    </div>
+    </>
+  );
+  return onOpen ? (
+    <button type="button" class="tile" title="Open this solve" onClick={onOpen}>
+      {content}
+    </button>
+  ) : (
+    <div class="tile">{content}</div>
   );
 }

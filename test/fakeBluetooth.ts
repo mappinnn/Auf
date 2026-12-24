@@ -47,6 +47,9 @@ export class FakeGanDevice extends EventTarget {
   readonly command: FakeCharacteristic;
   readonly state: FakeCharacteristic;
   readonly gatt: any;
+  /** In percent, or null for a cube that doesn't answer. */
+  battery: number | null = 82;
+  batteryRequests = 0;
   private serial = 0;
   private clock = 5000;
   private readonly history = new Map<number, Turn>();
@@ -79,7 +82,11 @@ export class FakeGanDevice extends EventTarget {
       if (request[0] === 0xdd && request[3] === 0xed) setTimeout(() => this.sendSolvedState(), 5);
       if (request[0] === 0xd2) this.serial = 0;
       if (request[0] === 0xd1) setTimeout(() => this.sendHistory(request[2], request[4]), 5);
-      if (request[0] === 0xdd && request[3] === 0xef) setTimeout(() => this.send([0xef, 0x02, 0, 82]), 5);
+      if (request[0] === 0xdd && request[3] === 0xef) {
+        this.batteryRequests++;
+        const { battery } = this;
+        if (battery !== null) setTimeout(() => this.send([0xef, 0x02, 0, battery]), 5);
+      }
     };
   }
 

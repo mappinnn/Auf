@@ -21,7 +21,7 @@ import { axisTime, capital, count, formatDate, percent, shortDate } from './text
 /** "1:31" or "45 s". Nobody thinks about their goal in hundredths. */
 export const roundTime = (ms: number): string => axisTime(Math.round(ms / 1000) * 1000, 1000);
 /** Seconds that are still missing. */
-export const secondsLeft = (now: number, goal: number): number => Math.max(1, Math.round(now / 1000) - goal / 1000);
+export const secondsLeft = (time: number, goal: number): number => Math.max(1, Math.round(time / 1000) - goal / 1000);
 
 const finished = computed(() => solves.value.filter((solve) => Number.isFinite(finalTime(solve))));
 export const finishedTimes = computed(() => finished.value.map(finalTime));
@@ -110,7 +110,7 @@ function Hero({ now }: { now: Standing | null }) {
                 <>You made it to {roundTime(goal)}</>
               ) : (
                 <>
-                  <span class="goal-left">{secondsLeft(now.now, goal)}</span> {secondsLeft(now.now, goal) === 1 ? 'second' : 'seconds'} to go
+                  <span class="goal-left">{secondsLeft(now.best, goal)}</span> {secondsLeft(now.best, goal) === 1 ? 'second' : 'seconds'} to go
                 </>
               )}
             </h1>
@@ -121,7 +121,7 @@ function Hero({ now }: { now: Standing | null }) {
                 </>
               ) : (
                 <>
-                  You solve in <b>{roundTime(now.now)}</b> on average over your last {latest}, and your best is <b>{formatTime(now.best)}</b>.
+                  Your best solve took <b>{formatTime(now.best)}</b>. The average of your last {latest} is <b>{roundTime(now.average)}</b>.
                 </>
               )}
             </p>
@@ -141,10 +141,10 @@ function Encouragement({ now }: { now: Standing }) {
   const hands = last && last.facts.time > goal ? turningTime(last.facts) : null;
   const lines: string[] = [];
   if (now.isReached) {
-    const nextGoal = GOALS.find((option) => option < now.now - 1000);
+    const nextGoal = GOALS.find((option) => option < now.best - 1000);
     return (
       <p class="goal-cheer">
-        All {STICKERS} stickers have their colours, not only on one lucky solve but on average.{' '}
+        All {STICKERS} stickers have their colour.{' '}
         {nextGoal && (
           <button type="button" class="link" onClick={() => changeSettings({ goal: nextGoal })}>
             Go for {roundTime(nextGoal)} next
@@ -153,12 +153,11 @@ function Encouragement({ now }: { now: Standing }) {
       </p>
     );
   }
-  if (now.best <= goal) lines.push(`You have already done it once, in ${formatTime(now.best)}. Now make it a habit.`);
-  else if (hands !== null && hands <= goal) {
+  if (hands !== null && hands <= goal) {
     lines.push(`Your hands are fast enough already: without the long stops, your last solve would have taken ${roundTime(hands)}.`);
   }
-  if (now.first !== null && now.first - now.now >= 1000) {
-    lines.push(`You are ${count(Math.round((now.first - now.now) / 1000), 'second')} faster than in your first solves.`);
+  if (now.first !== null && now.first - now.average >= 1000) {
+    lines.push(`On average, you are ${count(Math.round((now.first - now.average) / 1000), 'second')} faster than in your first solves.`);
   }
   return (
     <>
@@ -168,7 +167,7 @@ function Encouragement({ now }: { now: Standing }) {
         </p>
       ))}
       <p class="muted">
-        {now.stickers} of {STICKERS} stickers have their colour. The next one comes with an average of {formatTime(now.next)}.
+        {now.stickers} of {STICKERS} stickers have their colour. The next one comes with a solve in {formatTime(now.next)}.
       </p>
     </>
   );
@@ -180,25 +179,24 @@ function Road({ now }: { now: Standing }) {
   const list = milestones(goal, now.from);
   const at = (time: number) => Math.max(0, Math.min(100, ((now.from - time) / (now.from - goal)) * 100));
   const every = Math.ceil(list.length / 7);
-  const you = at(now.now);
   const best = at(now.best);
+  const average = at(now.average);
   const side = (place: number) => (place > 85 ? 'left' : place < 12 ? 'right' : '');
-  // Close to each other, the label of the best time moves out of the way of the line. At the end there is no way out.
-  const isClose = best - you < 14;
-  const isSame = best - you < 2;
+  // Close to each other, the label of the average moves out of the way of the line. At the start there is no way out.
+  const isClose = best - average < 14;
+  const isSame = best - average < 2;
   return (
-    <div class="road" role="img" aria-label={`From ${roundTime(now.from)} to ${roundTime(goal)}: you are at ${roundTime(now.now)}, your best is ${roundTime(now.best)}`}>
-      {!isSame && !(isClose && best > 85) && (
-        <span class="road-mark best" data-side={isClose ? 'right' : side(best)} style={{ left: `${best}%` }}>
-          <span>Best {roundTime(now.best)}</span>
+    <div class="road" role="img" aria-label={`From ${roundTime(now.from)} to ${roundTime(goal)}: your best is ${roundTime(now.best)}, your average ${roundTime(now.average)}`}>
+      {!isSame && !(isClose && average < 12) && (
+        <span class="road-mark average" data-side={isClose ? 'left' : side(average)} style={{ left: `${average}%` }}>
+          <span>Average {roundTime(now.average)}</span>
         </span>
       )}
-      <span class="road-mark you" data-side={side(you)} style={{ left: `${you}%` }}>
-        <span>You {roundTime(now.now)}</span>
+      <span class="road-mark best" data-side={side(best)} style={{ left: `${best}%` }}>
+        <span>Best {roundTime(now.best)}</span>
       </span>
       <div class="road-track">
-        <i class="road-best" style={{ width: `${best}%` }} />
-        <i class="road-done" style={{ width: `${you}%` }} />
+        <i style={{ width: `${best}%` }} />
       </div>
       <ol class="road-steps">
         {list.map((time, i) => (
@@ -477,11 +475,11 @@ export function GoalLine({ last }: { last: Solve | null }) {
     <a class="goal-line" href="#goal">
       <GoalCube count={now?.stickers ?? 0} size={52} />
       <span>
-        <b>{now?.isReached ? `${roundTime(goal)} reached` : now ? `${secondsLeft(now.now, goal)} s to ${roundTime(goal)}` : `Goal ${roundTime(goal)}`}</b>
+        <b>{now?.isReached ? `${roundTime(goal)} reached` : now ? `${secondsLeft(now.best, goal)} s to ${roundTime(goal)}` : `Goal ${roundTime(goal)}`}</b>
         <small>
           {gained > 0 ? (
             <strong class="good">{count(gained, 'new sticker')} with this solve</strong>
-          ) : now && isLatest ? (
+          ) : now && isLatest && !now.isReached ? (
             `${now.stickers} of ${STICKERS} stickers`
           ) : plan.value[0] ? (
             `Next: ${plan.value[0].advice.title}`

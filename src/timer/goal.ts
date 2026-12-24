@@ -6,22 +6,23 @@ import { adviceFor, type Advice, type Knowledge, type SolveFacts } from './coach
 
 /** The way to the goal is a cube with so many visible stickers. */
 export const STICKERS = 27;
-/** So many solves tell how fast somebody is now. */
+/** So many solves tell how fast somebody usually is. */
 export const RECENT = 5;
 
 const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
 
 export interface Standing {
-  /** Mean of the latest solves. */
-  now: number;
+  /** The fastest solve. The goal is a single solve, so only this one counts for it. */
   best: number;
+  /** Mean of the latest solves. */
+  average: number;
   /** Mean of the first solves. Null while they are the latest as well. */
   first: number | null;
   /** The slowest time on the way, where no sticker has its colour yet. */
   from: number;
   /** Stickers that have their colour already. */
   stickers: number;
-  /** The mean that brings the next sticker. Null if all are there. */
+  /** The time that brings the next sticker. Null if all are there. */
   next: number | null;
   isReached: boolean;
 }
@@ -29,16 +30,16 @@ export interface Standing {
 /** @param times of all finished solves, oldest first */
 export function standingOf(times: number[], goal: number): Standing | null {
   if (times.length === 0) return null;
-  const now = mean(times.slice(-RECENT));
+  const best = Math.min(...times);
   const first = times.length >= 2 * RECENT ? mean(times.slice(0, RECENT)) : null;
   // Twice the goal is far away for anybody. Who started even slower gets a longer way.
   const from = Math.max(2 * goal, first ?? 0);
   const step = (from - goal) / STICKERS;
-  const isReached = now <= goal;
-  const stickers = isReached ? STICKERS : Math.max(0, Math.min(STICKERS - 1, Math.floor((from - now) / step)));
+  const isReached = best <= goal;
+  const stickers = isReached ? STICKERS : Math.max(0, Math.min(STICKERS - 1, Math.floor((from - best) / step)));
   return {
-    now,
-    best: Math.min(...times),
+    best,
+    average: mean(times.slice(-RECENT)),
     first,
     from,
     stickers,
@@ -118,10 +119,13 @@ function together(cases: PlanItem[]): PlanItem[] {
 const FORECAST_FROM = 20;
 /** Nobody can look further ahead than this many times what is behind. */
 const FURTHEST = 10;
+/** One in ten solves is faster than usual by more than so many standard deviations. */
+const GOOD_SOLVE = 1.28;
 
 /**
- * About how many more solves it takes, if things go on like this. Practice makes everybody faster by the same share
- * with every doubling, which is a straight line between the logarithms. Null if there is no such line yet.
+ * About how many more solves it takes until a good one reaches the goal, if things go on like this. Practice makes
+ * everybody faster by the same share with every doubling, which is a straight line between the logarithms. Null if
+ * there is no such line yet.
  */
 export function solvesToGo(times: number[], goal: number): number | null {
   const count = times.length;
@@ -131,7 +135,8 @@ export function solvesToGo(times: number[], goal: number): number | null {
   const [mx, my] = [mean(xs), mean(ys)];
   const slope = xs.reduce((sum, x, i) => sum + (x - mx) * (ys[i] - my), 0) / xs.reduce((sum, x) => sum + (x - mx) ** 2, 0);
   if (slope > -0.03) return null;
-  const more = Math.exp(mx + (Math.log(goal) - my) / slope) - count;
+  const spread = Math.sqrt(mean(xs.map((x, i) => (ys[i] - my - slope * (x - mx)) ** 2)));
+  const more = Math.exp(mx + (Math.log(goal) + GOOD_SOLVE * spread - my) / slope) - count;
   if (more <= 0 || more > FURTHEST * count) return null;
   const digits = 10 ** Math.max(0, Math.floor(Math.log10(more)));
   return Math.max(5, Math.round((more / digits) * 2) * (digits / 2));

@@ -46,6 +46,10 @@ const GENERATIONS = [
 
 const FIRST_STATE_TIMEOUT = 3000;
 
+/** The battery level is asked for again after five minutes, or after 30 seconds if there was no answer. */
+const BATTERY_CHECK = 5 * 60_000;
+const BATTERY_RETRY = 30_000;
+
 export interface ConnectOptions {
   onEvent(event: CubeEvent): void;
   onProgress(message: string): void;
@@ -146,6 +150,15 @@ async function tryAddress(
     { validateDecrypted: generation.isValid },
   )) as GanCubeClassicConnection;
 
+  let nextBatteryCheck = 0;
+  /** Only called when the cube is in use, so that it can fall asleep when nobody turns it. */
+  const checkBattery = () => {
+    const now = performance.now();
+    if (now < nextBatteryCheck) return;
+    nextBatteryCheck = now + BATTERY_RETRY;
+    connection.sendCubeCommand({ type: 'REQUEST_BATTERY' }).catch(() => {});
+  };
+
   const translator = createTranslator(onEvent);
   let subscription: Subscription | undefined;
   const facelets = await new Promise<Facelets | null>((resolve) => {
@@ -154,6 +167,8 @@ async function tryAddress(
     subscription = connection.events$.subscribe((event) => {
       if (accepted) {
         translator.translate(event);
+        if (event.type === 'MOVE') checkBattery();
+        if (event.type === 'BATTERY') nextBatteryCheck = performance.now() + BATTERY_CHECK;
       } else if (event.type === 'FACELETS' && isRealCube(event.facelets)) {
         accepted = true;
         clearTimeout(timer);
@@ -173,7 +188,7 @@ async function tryAddress(
   }
 
   saveAddress(name, address);
-  connection.sendCubeCommand({ type: 'REQUEST_BATTERY' }).catch(() => {});
+  checkBattery();
   return {
     name,
     isDemo: false,

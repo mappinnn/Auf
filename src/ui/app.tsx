@@ -2,9 +2,10 @@ import { useEffect } from 'preact/hooks';
 import { version } from '../../package.json';
 import { guest, place, storageProblem } from '../data/store';
 import { AddressDialog } from './addressDialog';
+import { Battery } from './battery';
 import { CaseDialog } from './caseDialog';
 import { isTraining } from './asides';
-import { battery, canConnect, connect, connecting, cube, disconnect, notice } from './cube';
+import { canConnect, connect, connecting, cube, disconnect, notice } from './cube';
 import { openReviews, run } from './drill';
 import { GoalPage } from './goalPage';
 import { GoodbyeDialog, GuestBar, GuestButton, guestName } from './guest';
@@ -60,7 +61,7 @@ export function App() {
           {cube.value ? (
             <>
               <span class="cube-name">{cube.value.name}</span>
-              {battery.value !== null && <span>{battery.value}%</span>}
+              <Battery />
               <button type="button" onClick={disconnect}>
                 Disconnect
               </button>

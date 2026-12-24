@@ -9,6 +9,7 @@ import { COLOR_NAMES } from '../view/colors';
 import { canConnect, connect, connecting, cube, disconnect, liveView, markSolved, resetView } from './cube';
 import { runs } from './drill';
 import { isTraining } from './asides';
+import { Battery } from './battery';
 import { canEnter, enter, guestName } from './guest';
 import { Dialog, noteNow, tell } from './parts';
 import { count, daysAgo, timeOfDay } from './text';
@@ -102,6 +103,7 @@ export function SettingsDialog() {
           <button type="button" class="narrow-only" disabled={connecting.value || (!cube.value && !canConnect)} onClick={cube.value ? disconnect : connectHere}>
             {cube.value ? 'Disconnect' : 'Connect cube'}
           </button>
+          <Battery />
           <button type="button" disabled={!cube.value} onClick={resetView}>
             Reset view
           </button>

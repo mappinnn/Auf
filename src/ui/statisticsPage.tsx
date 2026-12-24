@@ -172,7 +172,11 @@ function SolveTiles({ list }: { list: Solve[] }) {
   const turning = list.reduce((sum, { time }) => sum + time, 0);
   return (
     <div class="tiles">
-      <Tile label="Best time" value={formatTime(bestSingle(list))} note={Number.isFinite(finalTime(best)) ? shortDate(best.date) : undefined} />
+      <Tile
+        label="Best time"
+        value={formatTime(bestSingle(list))}
+        {...(Number.isFinite(finalTime(best)) && { note: shortDate(best.date), onOpen: () => showSolve(best.id) })}
+      />
       {[5, 12, 100].map((size) => {
         if (size === 100 && list.length < size) return null;
         const note = list.length < size ? `After ${size} solves` : `Now ${formatTime(average(list, size))}`;

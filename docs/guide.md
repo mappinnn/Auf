@@ -13,6 +13,8 @@
 2. Turn any side to wake up the cube.
 3. Click **Connect cube** and select it from the list.
 
+The header shows the battery level of the cube. It turns red at 20% or less.
+
 If the colours on the screen don't match your cube, solve the cube and click **Mark as solved** in the settings.
 
 ### Bluetooth address
@@ -68,7 +70,10 @@ turn of any side shows the algorithm.
 The app shows a random scramble and follows your turns. If you make a wrong turn, it shows the turns to get back. The
 time starts with your first turn and stops when the cube is solved. Press Esc to cancel a solve.
 
-Click on a solve to see its steps, the longest pauses and a replay.
+Click on a solve to see its steps, the longest pauses and a replay. In the statistics, you can also click on your best
+time.
+
+On the **Goal** page you choose a time you want to reach. Your best solve counts, not your average.
 
 ## Training
 

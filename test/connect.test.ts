@@ -157,6 +157,46 @@ describe('connecting', () => {
     expect(turnsOf(other.events)).toEqual(['L', 'B']);
   });
 
+  it('keeps the battery level up to date, but only while the cube is turned', async () => {
+    macKnows(mac);
+    let waited = 0;
+    const now = performance.now.bind(performance);
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now() + waited);
+    const { device, events, connect } = setUp(mac);
+    const levels = () => events.flatMap((e) => (e.type === 'battery' ? [e.level] : []));
+    const answer = () => new Promise((resolve) => setTimeout(resolve, 20));
+    await connect();
+    await answer();
+    expect(levels()).toEqual([82]);
+
+    device.battery = 81;
+    waited += 4 * 60_000;
+    device.turn('R');
+    await answer();
+    expect(device.batteryRequests).toBe(1);
+    waited += 2 * 60_000;
+    await answer();
+    expect(device.batteryRequests).toBe(1);
+    device.turn('R');
+    device.turn('U');
+    await answer();
+    expect(device.batteryRequests).toBe(2);
+    expect(levels()).toEqual([82, 81]);
+
+    // Without an answer, it asks again a little later, but not with every turn.
+    device.battery = null;
+    waited += 6 * 60_000;
+    for (let i = 0; i < 5; i++) device.turn('F');
+    await answer();
+    expect(device.batteryRequests).toBe(3);
+    waited += 31_000;
+    device.battery = 80;
+    device.turn('F');
+    await answer();
+    expect(levels()).toEqual([82, 81, 80]);
+    clock.mockRestore();
+  });
+
   it('tells a closed picker from missing Bluetooth access', async () => {
     const { connect } = setUp(mac);
     const failWith = (message: string) =>
