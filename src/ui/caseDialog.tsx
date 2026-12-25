@@ -3,7 +3,8 @@ import { Fragment } from 'preact';
 import { useLayoutEffect, useState } from 'preact/hooks';
 import { caseById, setById, solves, type AlgCase } from '../algs/library';
 import { NotationError, parseAlg, turnCount } from '../cube/notation';
-import { changeChoice, choices, settings } from '../data/store';
+import { isInDeck } from '../data/deck';
+import { changeChoice, choices } from '../data/store';
 import { formatTime } from '../timer/stats';
 import { attemptTime, bestOf, isFromMemory, isTest, meanOf, RECENT, turnSpeed } from '../train/insights';
 import { casesInSolves } from './breakdown';
@@ -12,6 +13,7 @@ import { Tile } from './charts';
 import { algsOf, attemptsByCase, chosenAlg, nextReview, trainCases } from './drill';
 import { Rank, TimeChart, Trend } from './insights';
 import { Dialog } from './parts';
+import { changeReviews } from './reviews';
 import { AttemptTable } from './sessionReport';
 import { count, daysAgo, percent } from './text';
 
@@ -153,12 +155,10 @@ function AlgChoice({ item }: { item: AlgCase }) {
         ))}
       </ul>
       <OwnAlgorithm item={item} />
-      {settings.value.deck.includes(item.set) && (
-        <label class="check">
-          <input type="checkbox" checked={!choice?.paused} onChange={() => void changeChoice(item.id, { paused: !choice?.paused })} />
-          Ask in reviews
-        </label>
-      )}
+      <label class="check">
+        <input type="checkbox" checked={isInDeck(item.id)} onChange={() => changeReviews([item.id], !isInDeck(item.id))} />
+        Ask in reviews
+      </label>
     </section>
   );
 }

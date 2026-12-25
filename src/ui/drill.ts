@@ -1,10 +1,11 @@
 import { batch, computed, signal } from '@preact/signals';
-import { caseById, crossOf, SETS, type AlgCase } from '../algs/library';
+import { caseById, crossOf, type AlgCase } from '../algs/library';
 import { sameHold, type Face, type Hold } from '../cube/geometry';
 import { applyTurn, applyTurns, SOLVED, type Facelets, type Turn } from '../cube/model';
 import { rather } from '../cube/holdSensor';
 import { isApart, type Quaternion } from '../cube/rotation';
 import { addAttempt, attempts, cards, changeAttempt, changeSettings, choices, place, settings } from '../data/store';
+import { deckSets, isInDeck } from '../data/deck';
 import type { Attempt, Settings } from '../data/records';
 import type { Recording } from '../timer/recording';
 import { Drill, type DrillResult, type DrillTask } from '../train/drill';
@@ -114,12 +115,6 @@ export const algsOf = (item: AlgCase): string[] => [...item.algs, ...(choices.va
 /** The algorithm the user wants to learn for a case. */
 export const chosenAlg = (item: AlgCase): string => choices.value.get(item.id)?.alg ?? item.algs[0];
 
-/** The cases in the review deck, set by set. */
-const deckSets = computed(() =>
-  SETS.filter((set) => settings.value.deck.includes(set.id)).map((set) => set.cases.filter((item) => !choices.value.get(item.id)?.paused)),
-);
-/** All cases in the review deck. */
-export const deck = computed(() => deckSets.value.flat());
 export const queue = computed(() => {
   const ids = mix(deckSets.value.map((cases) => cases.map((item) => item.id)));
   return buildQueue(ids, cards.value as Map<string, Card>, settings.value.newPerDay, clock.value);
@@ -707,8 +702,7 @@ export const bestLayers = computed(() => newBestLayers(layers.value));
 
 /** When a case comes up in reviews, or why it doesn't. Null if it was never reviewed. */
 export function nextReview(item: AlgCase): string | null {
-  if (!settings.value.deck.includes(item.set)) return cards.value.has(item.id) ? 'Not in your deck' : null;
-  if (choices.value.get(item.id)?.paused) return 'Paused';
   const card = cards.value.get(item.id);
-  return card ? describeDue(card, clock.value) : null;
+  if (!card) return null;
+  return isInDeck(item.id) ? describeDue(card, clock.value) : 'Not in your reviews';
 }

@@ -1,6 +1,7 @@
 import { signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { caseById, setById, SETS, type AlgCase, type SetId } from '../algs/library';
+import { isInDeck } from '../data/deck';
 import { attempts, changeSettings, settings } from '../data/store';
 import { formatTime } from '../timer/stats';
 import { attemptTime, bestOf, isFromMemory, isTest, recentTime } from '../train/insights';
@@ -17,7 +18,9 @@ import { CrossPage, CrossScreen } from './crossScreen';
 import { attemptsByCase, chosenAlg, finished, layers, run, trainAgain, trainCases, trainLayers } from './drill';
 import { DrillScreen } from './drillScreen';
 import { Choice, Icon } from './parts';
+import { changeReviews } from './reviews';
 import { SessionReport } from './sessionReport';
+import { count } from './text';
 
 const openSet = signal<SetId>('f2l');
 const selected = signal<ReadonlySet<string>>(new Set());
@@ -109,6 +112,13 @@ function Library() {
   const weak = weakest(set.cases);
   const ids = (cases: AlgCase[]) => cases.map((item) => item.id);
   const elsewhere = [...chosen].filter((id) => caseById(id)!.set !== set.id);
+  const reviewed = set.cases.filter((item) => isInDeck(item.id));
+  const notReviewed = [...chosen].filter((id) => !isInDeck(id));
+  const changeChosen = () => {
+    const isWanted = notReviewed.length > 0;
+    const changed = isWanted ? notReviewed : [...chosen];
+    changeReviews(changed, isWanted, `${count(changed.length, 'case')} ${isWanted ? 'added to' : 'removed from'} your reviews.`);
+  };
   /** Replaces what is chosen in this set only. */
   const selectHere = (cases: AlgCase[]) => select([...elsewhere, ...ids(cases)]);
 
@@ -132,6 +142,11 @@ function Library() {
           }}
         />
         <div class="toolbar-end">
+          {chosen.size > 0 && (
+            <button type="button" onClick={changeChosen}>
+              {notReviewed.length ? 'Add to reviews' : 'Remove from reviews'}
+            </button>
+          )}
           <button
             type="button"
             class={chosen.size ? '' : 'primary'}
@@ -159,6 +174,11 @@ function Library() {
           {untrained.length > 0 && untrained.length < set.cases.length && (
             <button type="button" class="link" onClick={() => selectHere(untrained)}>
               not trained yet ({untrained.length})
+            </button>
+          )}
+          {reviewed.length > 0 && reviewed.length < set.cases.length && (
+            <button type="button" class="link" onClick={() => selectHere(reviewed)}>
+              in your reviews ({reviewed.length})
             </button>
           )}
           <button type="button" class="link" disabled={!chosen.size} onClick={() => select([])}>
@@ -253,6 +273,12 @@ function CaseCard({ item, isSelected }: { item: AlgCase; isSelected: boolean }) 
     <li class="case" data-selected={isSelected}>
       <button type="button" class="case-select" aria-pressed={isSelected} onClick={() => toggle(item.id)}>
         <span class="case-check">{isSelected && <Icon name="check" />}</span>
+        {isInDeck(item.id) && (
+          <span class="case-reviewed" title="In your reviews">
+            <Icon name="review" />
+            <span class="hidden-text">In your reviews</span>
+          </span>
+        )}
         <CasePicture item={item} />
         <b>{item.name}</b>
         <span class="alg">{chosenAlg(item)}</span>

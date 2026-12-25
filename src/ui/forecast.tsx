@@ -1,9 +1,9 @@
 import { setById, type SetId } from '../algs/library';
+import { deck } from '../data/deck';
 import { cards } from '../data/store';
 import { dayOf, startOfDay } from '../train/review';
 import { BarChart, ChartCard } from './charts';
 import { practiceDay } from './clock';
-import { deck } from './drill';
 
 const DAYS = 14;
 

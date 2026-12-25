@@ -1,9 +1,14 @@
-import { SETS, type SetId } from '../algs/library';
+import { signal } from '@preact/signals';
+import { SETS, type AlgCase, type AlgSet, type SetId } from '../algs/library';
+import { deck, isInDeck } from '../data/deck';
 import { attempts, cards, changeSettings, settings } from '../data/store';
 import { dayOf, describeDue } from '../train/review';
-import { deck, finished, openReviews, queue, run, startReview } from './drill';
+import { CasePicture, groupName } from './casePicture';
+import { finished, nextReview, openReviews, queue, run, startReview } from './drill';
 import { DrillScreen, Grading } from './drillScreen';
 import { ReviewForecast } from './forecast';
+import { Icon } from './parts';
+import { changeReviews } from './reviews';
 import { SessionReport } from './sessionReport';
 import { clock } from './clock';
 import { count } from './text';
@@ -52,7 +57,7 @@ function Overview() {
         <h1>{total ? `${count(total, 'case')} to review` : size ? 'All done for today' : 'Your review deck is empty'}</h1>
         <p>
           {size === 0
-            ? 'Choose at least one set below.'
+            ? 'Choose what you want to learn below: whole sets or single cases.'
             : 'Solve a case from memory and it comes back after a longer break each time: 1 day, 3 days, 8 days and so on. Miss it and it comes back within minutes.'}
         </p>
       </div>
@@ -88,27 +93,66 @@ function Overview() {
   );
 }
 
+/** The set whose cases are listed. */
+const openSet = signal<SetId | null>(null);
+
+function DeckSet({ set }: { set: AlgSet }) {
+  const all = set.cases.length;
+  const asked = set.cases.filter((item) => isInDeck(item.id));
+  const started = asked.filter((item) => cards.value.has(item.id)).length;
+  const isOpen = openSet.value === set.id;
+  const isPart = asked.length > 0 && asked.length < all;
+  const toggle = () =>
+    changeReviews(set.cases.map((item) => item.id), asked.length < all, isPart ? `All ${all} cases of ${set.name} are in your reviews now.` : '');
+  return (
+    <li>
+      <div class="deck-set">
+        <label class="check">
+          <input type="checkbox" checked={asked.length === all} indeterminate={isPart} onChange={toggle} />
+          {set.name}
+        </label>
+        <small>{started > 0 && `${started} started`}</small>
+        <button type="button" class="quiet" aria-expanded={isOpen} aria-label={`Cases of ${set.name}, ${asked.length} of ${all} chosen`} onClick={() => void (openSet.value = isOpen ? null : set.id)}>
+          {asked.length ? `${asked.length} of ${all}` : count(all, 'case')}
+          <Icon name="open" />
+        </button>
+      </div>
+      {isOpen && set.groups.map((group) => (
+        <section class="deck-group" key={group.name}>
+          {set.groups.length > 1 && <h3>{groupName(group.name)}</h3>}
+          <div class="deck-cases">
+            {group.cases.map((item) => (
+              <DeckCase key={item.id} item={item} />
+            ))}
+          </div>
+        </section>
+      ))}
+    </li>
+  );
+}
+
+function DeckCase({ item }: { item: AlgCase }) {
+  const isAsked = isInDeck(item.id);
+  return (
+    <label class="deck-case">
+      <input type="checkbox" checked={isAsked} onChange={() => changeReviews([item.id], !isAsked)} />
+      <CasePicture item={item} size={56} />
+      <span>{item.name}</span>
+      <small>{isAsked && nextReview(item)}</small>
+    </label>
+  );
+}
+
 function DeckSettings() {
-  const { deck: sets, newPerDay, setup, reviewAnyAngle } = settings.value;
-  const toggle = (id: SetId) =>
-    changeSettings({ deck: SETS.map((set) => set.id).filter((other) => (other === id) !== sets.includes(other)) });
+  const { newPerDay, setup, reviewAnyAngle } = settings.value;
   return (
     <section class="panel deck">
       <h2>Your deck</h2>
-      <div class="checks column">
-        {SETS.map((set) => {
-          const started = set.cases.filter((item) => cards.value.has(item.id)).length;
-          return (
-            <label key={set.id}>
-              <input type="checkbox" checked={sets.includes(set.id)} onChange={() => toggle(set.id)} />
-              {set.name}
-              <small>
-                {started} of {set.cases.length} started
-              </small>
-            </label>
-          );
-        })}
-      </div>
+      <ul class="deck-sets">
+        {SETS.map((set) => (
+          <DeckSet key={set.id} set={set} />
+        ))}
+      </ul>
       <label class="number">
         New cases per day
         <input

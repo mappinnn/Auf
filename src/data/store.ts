@@ -1,4 +1,5 @@
 import { batch, computed, signal } from '@preact/signals';
+import type { SetId } from '../algs/library';
 import type { Solve } from '../timer/stats';
 import type { Card } from '../train/review';
 import { Database, isOutdated, KEYS, type Table } from './db';
@@ -102,11 +103,13 @@ function loadSettings(): Settings {
 }
 
 export function changeSettings(change: Partial<Settings>): void {
-  settings.value = { ...settings.value, ...change };
-  if (place.value === 'guest') saveGuest();
-  if (place.value !== 'own') return; // They last as long as the guest or the demo.
+  const next = { ...settingsNow(), ...change };
+  if (behind) behind.settings = next;
+  else settings.value = next;
+  if (place.value === 'guest' && !behind) saveGuest();
+  if ((behind?.kind ?? place.value) !== 'own') return; // They last as long as the guest or the demo.
   try {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings.value));
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
   } catch {
     // Settings last until the page closes. `openStore` tells about blocked storage.
   }
@@ -414,10 +417,30 @@ export function addTactic(item: TacticTry): Promise<void> {
   return persist({ put: { tactics: [item] } });
 }
 
-export function changeChoice(caseId: string, change: Partial<Choice>): Promise<void> {
-  const next = { ...choices.value.get(caseId), ...change, caseId };
-  choices.value = new Map(choices.value).set(caseId, next);
-  return persist({ put: { choices: [next] } });
+export const changeChoice = (caseId: string, change: Partial<Choice>): Promise<void> => changeChoices(new Map([[caseId, change]]));
+
+function changeChoices(changes: Map<string, Partial<Choice>>): Promise<void> {
+  const next = [...changes].map(([caseId, change]) => ({ ...choices.value.get(caseId), ...change, caseId }));
+  choices.value = new Map([...choices.value, ...next.map((choice) => [choice.caseId, choice] as const)]);
+  return persist({ put: { choices: next } });
+}
+
+/**
+ * Changes which sets are in the review deck, and which of their cases are left out.
+ *
+ * @returns a function that takes the change back
+ */
+export function changeDeck(sets: Map<SetId, boolean>, paused: Map<string, boolean>): () => void {
+  const setsBefore = new Map([...sets.keys()].map((id) => [id, settings.value.deck.includes(id)]));
+  const pausedBefore = new Map([...paused.keys()].map((id) => [id, !!choices.value.get(id)?.paused]));
+  const write = (sets: Map<SetId, boolean>, paused: Map<string, boolean>) =>
+    batch(() => {
+      const others = settingsNow().deck.filter((id) => !sets.has(id));
+      changeSettings({ deck: [...others, ...[...sets.keys()].filter((id) => sets.get(id))] });
+      if (paused.size) void changeChoices(new Map([...paused].map(([id, isPaused]) => [id, { paused: isPaused }])));
+    });
+  write(sets, paused);
+  return undoable(() => write(setsBefore, pausedBefore));
 }
 
 /** Everything on the page. */
@@ -463,15 +486,18 @@ export async function importData(data: Data): Promise<ImportResult> {
   const newGuided = missing(data.guided, guided.value);
   const newTactics = missing(data.tactics, tactics.value);
   const newCards = data.cards.filter((card) => card.reviews > (cards.value.get(card.caseId)?.reviews ?? -1));
+  // Which cases come up in reviews is a setting, and those only come back on a new computer.
+  const isNew = isEmpty.value;
   let algs = 0;
   const newChoices = data.choices.flatMap((choice): Choice[] => {
     const here = choices.value.get(choice.caseId);
     const added = (choice.own ?? []).filter((alg) => !here?.own?.includes(alg));
     algs += added.length;
-    if (!here) return [choice];
-    const own = [...(here.own ?? []), ...added];
-    const merged = { ...choice, ...here, ...(own.length ? { own } : {}) };
-    return added.length || (choice.alg && !here.alg) ? [merged] : [];
+    if (!here && isNew) return [choice];
+    const own = [...(here?.own ?? []), ...added];
+    const { paused: _, ...theirs } = choice;
+    const merged = { ...theirs, ...here, ...(own.length ? { own } : {}) };
+    return added.length || (choice.alg && !here?.alg) ? [merged] : [];
   });
 
   solves.value = [...solves.value, ...newSolves].sort(byDate);
@@ -498,6 +524,7 @@ export async function importData(data: Data): Promise<ImportResult> {
 
 /** Set while something is put back into a place that isn't on the page. */
 let behind: Place | null = null;
+const settingsNow = (): Settings => behind?.settings ?? settings.value;
 
 /** Makes sure that undoing works on the data it is about. Results of a guest or the demo are gone when they leave. */
 function undoable(undo: () => void): () => void {

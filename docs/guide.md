@@ -87,6 +87,13 @@ Select single cases or a whole set. There are two ways to train:
 
 The time runs from your first to your last turn.
 
+### Reviews
+
+Cases you know come back after longer and longer breaks. On the **Review** page, tick a whole set, or click on the
+number next to it to choose single cases. You can also select cases on the **Train** page and click **Add to reviews**.
+
+If you remove a case and add it again later, it continues where it was.
+
 ### Cross
 
 There are five levels, from crosses with 2 or 3 turns up to 8 turns. After each cross, the app compares your solution
