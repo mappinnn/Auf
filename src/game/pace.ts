@@ -1,7 +1,11 @@
-import type { GameRound } from '../data/records';
+import type { GameRound, RushSet } from '../data/records';
 
-/** Older rounds say little about how fast the hands are now. */
-const RECENT = 5;
+/** Rounds of the scramble game, and those of Case Rush with the same cases. */
+export const tunnelRounds = (rounds: GameRound[]): GameRound[] => rounds.filter(({ rush }) => !rush);
+export const rushRounds = (rounds: GameRound[], set: RushSet): GameRound[] => rounds.filter(({ rush }) => rush?.set === set);
+
+/** Older rounds say little about how fast somebody is now. */
+export const RECENT = 5;
 /** With fewer, a single hesitation would decide. */
 const ENOUGH = 3;
 /** Nobody notices less, in milliseconds. */

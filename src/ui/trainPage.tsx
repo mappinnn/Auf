@@ -13,8 +13,13 @@ import { crossRun } from './cross';
 import { GuidedPage, GuidedScreen } from './guidedScreen';
 import { guidedRun } from './guided';
 import { gameRun } from './game';
-import { GamePage, GameScreen } from './gameScreen';
+import { GamePage } from './gamePage';
+import { GameScreen } from './gameScreen';
+import { learnCases, lessonRun } from './lesson';
+import { LessonScreen } from './lessonScreen';
 import { trainArea } from './route';
+import { rushRun } from './rush';
+import { RushScreen } from './rushScreen';
 import { tacticRun } from './tactics';
 import { TacticsPage, TacticsScreen } from './tacticsScreen';
 import { CrossPage, CrossScreen } from './crossScreen';
@@ -38,10 +43,12 @@ function toggle(id: string): void {
 
 export function TrainPage() {
   if (run.value?.mode === 'train') return <DrillScreen />;
+  if (lessonRun.value) return <LessonScreen />;
   if (crossRun.value) return <CrossScreen />;
   if (guidedRun.value) return <GuidedScreen />;
   if (tacticRun.value) return <TacticsScreen />;
   if (gameRun.value) return <GameScreen />;
+  if (rushRun.value) return <RushScreen />;
   if (finished.value?.mode === 'train') return <Summary />;
   if (trainArea.value === 'cross') {
     return (
@@ -72,7 +79,7 @@ export function TrainPage() {
   if (trainArea.value === 'game') {
     return (
       <main class="page">
-        <PageHead title="Scramble game">Learn to read ahead and turn without stopping, so that scrambling takes less time.</PageHead>
+        <PageHead title="Games">Two games of a minute each: one for faster scrambles, one for the last layer.</PageHead>
         <GamePage />
       </main>
     );
@@ -90,7 +97,7 @@ function PageHead({ title, children }: { title: string; children: ComponentChild
       <Choice
         label="What to train"
         value={trainArea.value}
-        options={[['algorithms', 'Algorithms'], ['cross', 'Cross'], ['guided', 'Guided solve'], ['tactics', 'Tactics'], ['game', 'Game']]}
+        options={[['algorithms', 'Algorithms'], ['cross', 'Cross'], ['guided', 'Guided solve'], ['tactics', 'Tactics'], ['game', 'Games']]}
         onChange={(value) => void (trainArea.value = value)}
       />
     </div>
@@ -157,6 +164,11 @@ function Library() {
           {chosen.size > 0 && (
             <button type="button" onClick={changeChosen}>
               {notReviewed.length ? 'Add to reviews' : 'Remove from reviews'}
+            </button>
+          )}
+          {chosen.size > 0 && (
+            <button type="button" title="A few turns at a time, until the whole algorithm works from memory" onClick={() => learnCases([...chosen])}>
+              Learn in parts
             </button>
           )}
           <button

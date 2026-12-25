@@ -1,15 +1,13 @@
 import { batch, computed, signal } from '@preact/signals';
 import { caseById, crossOf, type AlgCase } from '../algs/library';
-import { sameHold, type Face, type Hold } from '../cube/geometry';
+import type { Face, Hold } from '../cube/geometry';
 import { applyTurn, applyTurns, SOLVED, type Facelets, type Turn } from '../cube/model';
-import { rather } from '../cube/holdSensor';
-import { isApart, type Quaternion } from '../cube/rotation';
 import { algsOf, chosenAlg, reviewCards } from '../data/cases';
 import { addAttempt, attempts, cards, changeAttempt, changeSettings, place, settings } from '../data/store';
 import { deckSets, isInDeck } from '../data/deck';
 import type { Attempt, Settings } from '../data/records';
 import type { Recording } from '../timer/recording';
-import { Drill, type DrillResult, type DrillTask } from '../train/drill';
+import type { DrillResult, DrillTask } from '../train/drill';
 import { layerAlgs, layerSetup, layersOf, newBestLayers, nextInLayer, randomLayer, type LayerKind } from '../train/layer';
 import { buildQueue, describeDue, mix, pickNext, schedule, type Card, type Grade } from '../train/review';
 import { Rounds, type RoundsState } from '../train/rounds';
@@ -17,8 +15,9 @@ import { asSeenBy, caseSetup, hiddenRoute, randomTarget, solverSetup, startWith,
 import { AFTERWARDS, ALL_THE_WAY, GRADING, HALF_WAY } from '../train/signs';
 import { keepApart, register, replaceOthers } from './asides';
 import { trainingHold } from '../train/hold';
-import { confirmHold, cube, expectHold, facelets, heldAt, heldDuring, heldNow, isReceiving, learnPicture, learnTurn, lastMoment, pretend, pretendTurn, rotationBefore, rotationsWithin, seenNow, settleHold, stopDemo, stopPretending, type TurnReceiver } from './cube';
 import { clock, updateClock } from './clock';
+import { confirmHold, cube, expectHold, facelets, isReceiving, rotationBefore, stopDemo, stopPretending, type TurnReceiver } from './cube';
+import { basicGrip, Hands } from './hands';
 import { tell } from './parts';
 import { goTo, page } from './route';
 import { SignListener } from './signs';
@@ -74,28 +73,8 @@ export const lastAnswer = computed((): { attempt: Attempt; before: Card | null; 
   const before = attempt.before ?? null;
   return card.reviews === (before?.reviews ?? 0) + 1 ? { attempt, before, card } : null;
 });
-/** The demo cube isn't in anybody's hands. It turns along with the picture. */
-function basicGrip(): Hold | null {
-  const { basicGrip: isOn, cross } = settings.value;
-  return isOn && !cube.value?.isDemo ? trainingHold(cross) : null;
-}
-
-export const drill = new Drill(trainingHold(settings.value.cross), {
-  onDone: finishCase,
-  onFinished: finishLayer,
-  basicGrip,
-  heldNow,
-  seenNow,
-  heldAtRest: (likely) => heldDuring(resting, likely),
-  wasHeld: (hold, now) =>
-    looking.some((_, i) => {
-      const moment = looking.slice(i, i + STEADY);
-      if (i % 2 || moment.length < STEADY) return false;
-      const [held] = heldDuring(moment, rather([hold, now]))!;
-      return held.certainty >= SURE && sameHold(held.hold, hold);
-    }),
-  settle: (ways, likely) => settleHold(ways, startedFrom(), likely),
-});
+const hands = new Hands({ onDone: finishCase, onFinished: finishLayer });
+export const { drill } = hands;
 /** Counts changes of the drill. */
 const updates = signal(0);
 const update = () => void updates.value++;
@@ -358,42 +337,6 @@ const signs = new SignListener(
   (face, count) => !!drill.grip && count === HALF_WAY && (face === 'U' || (face === 'D' && run.value?.mode === 'train')),
 );
 
-/** How the cube was turned as a whole during the moment before the current case began. */
-let resting: Quaternion[] = [];
-/** The same at every moment since the case came up, but not longer ago than `LOOKING`. */
-let looking: Quaternion[] = [];
-const LOOKING = 3000;
-const STEP = 100;
-/** So many steps are longer than a movement of the hand. */
-const STEADY = 6;
-/** After a last wide turn, the sensor needs a moment until it tells how the cube is held. */
-const SETTLED = 350;
-/** So long after the first turn, the sensor may still tell how the cube was held before it. */
-const LATE = 300;
-/** Turned by so many degrees, the cube wasn't still. */
-const STILL = 60;
-/** The sensor tells so much later how the cube was held at the first turn. */
-const DELAY = 200;
-/** So sure has it to be that the user turned the cube back. */
-const SURE = 0.7;
-/** When the first turn of the current case was noticed. */
-let begunAt = -Infinity;
-
-/** How the cube was turned as a whole at the first turn. Null if somebody turned it right before that or right then. */
-function startedFrom(): Quaternion | null {
-  const before = resting.at(-1);
-  const then = rotationBefore(Math.max(0, performance.now() - begunAt - DELAY));
-  return before && then && [...resting, then].every((one) => !isApart(before, one, STILL)) ? before : null;
-}
-
-function noteRest(): void {
-  const { waited, follows } = drill;
-  begunAt = performance.now();
-  // Only within a last layer, the turn before was one that can tip the cube over.
-  resting = lastMoment(follows ? waited - SETTLED : undefined);
-  looking = rotationsWithin(Math.min(LOOKING, waited - SETTLED), STEP);
-}
-
 /** Without a sensor, the last wide turn may have left the cube in the hands in another way than the algorithm says. */
 function isTipped(turn: Turn): boolean {
   const { heldAfter, heldIfTipped } = drill;
@@ -480,8 +423,7 @@ function showOnScreen(now: Run): void {
   const hold = trainingHold(settings.value.cross);
   const item = now.layer ? null : caseById(now.current!)!;
   const position = now.start ?? (item ? randomTarget(item, chosenAlg(item), hold, randomTop(now.mode)) : randomLayer(hold));
-  drill.show(item ? taskFor(item, now) : layerTask(position, now, now.isRetry)!, position, hold, cube.value!.isDemo || settings.value.basicGrip);
-  pretend(position, hold);
+  hands.show(item ? taskFor(item, now) : layerTask(position, now, now.isRetry)!, position);
   update();
 }
 
@@ -512,12 +454,8 @@ export const receiver: TurnReceiver = {
         extra.push(turn);
         if (signs.turn(turn)) return;
       }
-      const { phase, hold, facelets: before, isOnScreen } = drill;
-      if (phase === 'case' && !drill.started) noteRest();
-      if (phase === 'case') learnTurn(turn, hold);
-      else if (phase === 'setup' && !drill.setup?.current.fix.length) learnPicture(turn, hold);
-      drill.turn(turn, cubeTime, hostTime);
-      if (isOnScreen) showTurn(before);
+      const { phase, hold, isOnScreen } = drill;
+      hands.turn(turn, cubeTime, hostTime);
       if (drill.phase === 'setup' && drill.isLost) return void prepare();
       if (drill.wantsSkip || drill.wantsAgain) {
         if (drill.wantsSkip) skip();
@@ -531,19 +469,12 @@ export const receiver: TurnReceiver = {
         return void prepare();
       }
       if (phase === 'setup' && drill.phase === 'case') confirmHold(drill.hold);
-      else if (!sameHold(hold, drill.hold)) expectHold(drill.hold);
-      // Without a gyro, the picture turns along with the rotations of the algorithm.
-      else if (drill.guide && drill.revealed && !drill.guide.fix.length) expectHold(drill.guide.currentHold);
+      else hands.turnPicture(hold);
       update();
     });
   },
   rotated(rotation, at) {
-    if (at > begunAt + LATE || !drill.started) return;
-    const held = heldAt(rotation, rather([drill.grip ?? drill.hold]));
-    if (held.certainty < SURE || !drill.turnBack(held.hold)) return;
-    resting = [rotation];
-    pretend(drill.facelets, drill.hold);
-    update();
+    if (hands.rotated(rotation, at)) update();
   },
   moved() {
     interrupt();
@@ -557,13 +488,6 @@ export const receiver: TurnReceiver = {
   },
   handOver: () => receiver.moved(),
 };
-
-/** Moves the cube on the screen. Sometimes a turn tells that the ones before it meant something else. */
-function showTurn(before: Facelets): void {
-  const { lastTurn, facelets: after } = drill;
-  if (applyTurn(before, lastTurn!) === after) pretendTurn(lastTurn!, after);
-  else pretend(after, drill.hold);
-}
 
 /** Stops the current case. It starts over later, but whoever has seen the algorithm doesn't solve it from memory. */
 function interrupt(): void {

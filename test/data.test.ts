@@ -412,7 +412,7 @@ const gameRound: GameRound = {
   id: 'game-1', date: '2026-12-22T10:00:00.000Z', score: 40, streak: 12, mistakes: 3, time: 61_000, turns: { "B'": [3, 3600], R2: [2, 1500] },
 };
 
-describe('rounds of the scramble game', () => {
+describe('rounds of the games', () => {
   it('are kept, move to another browser, and damaged ones are left out', async () => {
     const page = await openPage();
     await page.addGame(gameRound);
@@ -426,6 +426,31 @@ describe('rounds of the scramble game', () => {
     const { data, damaged: count } = page.readBackup(JSON.stringify({ app: 'cube-timer', games: damaged }));
     expect(data.games).toEqual([gameRound]);
     expect(count).toBe(4);
+  });
+
+  it('of Case Rush keep their cases', async () => {
+    const page = await openPage(`rush-${run}`);
+    const rush = { set: 'two', cases: { 'pll-t': [2, 7000] }, missed: ['pll-h'] } as const;
+    const tried = { caseId: 'pll-t', outcome: 'solved', recognition: 1500, execution: 2000, lost: 0, turns: 12, mistakes: 0 };
+    const round = { ...gameRound, turns: {}, rush } as unknown as GameRound;
+    const detailed = { ...round, id: 'game-2', rush: { ...rush, tries: [tried, { ...tried, outcome: 'open' }] } } as unknown as GameRound;
+    await page.addGame(round);
+    await page.addGame(detailed);
+    expect((await openPage(`rush-${run}`)).games.value).toEqual([round, detailed]);
+    const { data, damaged } = page.readBackup(page.createBackup());
+    expect([data.games, damaged]).toEqual([[round, detailed], 0]);
+    const broken = [
+      { ...round, rush: { set: 'two', cases: { 'pll-t': [2, 7000], nothing: [1, 2], 'pll-h': 'x' }, missed: ['pll-h', 'nothing', 4] } },
+      { ...round, rush: { set: 'two' } },
+      // Without one of its cases, the others would tell something wrong.
+      { ...round, rush: { ...rush, tries: [tried, { ...tried, caseId: 'nothing' }] } },
+      { ...round, rush: { ...rush, tries: [{ ...tried, lost: -1 }] } },
+      { ...round, rush: { ...rush, set: 'some' } },
+      { ...round, rush: null },
+    ];
+    const read = page.readBackup(JSON.stringify({ app: 'cube-timer', games: broken }));
+    expect(read.data.games).toEqual([round, { ...round, rush: { set: 'two', cases: {}, missed: [] } }, round, round]);
+    expect(read.damaged).toBe(2);
   });
 
   it('leave the time of a normal scramble with its solve', async () => {

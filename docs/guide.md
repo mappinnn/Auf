@@ -56,7 +56,7 @@ If you train on your cube and the top layer still has to be lined up, the app co
 
 The cube only tells the app which colour was turned. The app always counts yellow as the top and green as the front if
 your cross is white. Hold the cube like this when you start a case and when you use a command. If an algorithm ends with
-the cube turned, turn it back first. In a guided solve and in the game, hold the cube as shown.
+the cube turned, turn it back first. In a guided solve and in the games, hold the cube as shown.
 
 If your algorithm needs another angle, turn the top first or turn the whole cube, just like in a solve. If you forget it,
 the app tells you.
@@ -98,6 +98,22 @@ Select single cases or a whole set. There are two ways to train:
 
 The time runs from your first to your last turn.
 
+### Learning an algorithm in parts
+
+Long algorithms are easier to learn in parts. Select cases and click **Learn in parts**, or use the same button in the
+window of a case.
+
+1. The app shows the first few turns. Turn along.
+2. Then the turns are hidden, and you do them from memory. Every correct turn shows up. If you hesitate after a wrong
+   turn, the app helps.
+3. After two correct tries in a row, U2 adds the next part. You always start from the beginning, so the parts grow
+   together.
+4. The whole algorithm needs three correct tries. Then U2 goes to the next case. After the last one, the training of
+   these cases starts.
+
+L4 shows the turns again, D4 starts the try again and R4 goes to the next part right away. Nothing of this counts in
+your statistics.
+
 ### Reviews
 
 Cases you know come back after longer and longer breaks. On the **Review** page, tick a whole set, or click on the
@@ -124,20 +140,36 @@ Tactics are short puzzles. You have to reach a goal in a given number of turns, 
 There are five puzzles a day. Your rating decides how hard they are, and only the first try changes it. Press R on the
 keyboard to start a puzzle again.
 
-### Game
+### Games
+
+Both games take 60 seconds, and good streaks give you more time. The better you get, the further you fly through the
+tunnel, and it changes on the way: it becomes a checkerboard, a Pyraminx, a Megaminx and more.
 
 **Scramble Tunnel** is a game for faster scrambles. The app shows one turn after the other, and you do as many as you
-can in 60 seconds. Hold the cube with white on top and green in front. Your first turn starts the clock.
+can. Hold the cube with white on top and green in front. Your first turn starts the clock.
 
 - The next four turns are always visible, so you can read ahead.
-- Every 9 correct turns in a row give you one more second. The longer your streak, the faster you fly through the
-  tunnel.
+- Every 9 correct turns in a row give you one more second. The longer your streak, the faster you fly.
 - If you make a wrong turn, you have to turn it back first, and your streak starts again.
 - Turns that take you long come up more often in the next round.
 
-After a round, U2 starts the next one, F2 opens the timer so that you can solve the scrambled cube, and B4 ends the
-game. Commands work as soon as your hands were still for a moment, so your last turns can't start anything. If you leave
-the page or the cube disconnects during a round, the round isn't saved.
+**Case Rush** is a game for the last layer. The app shows one case after the other, and you solve as many as you can.
+Choose 2-look or full, and OLL, PLL or both. Your cube doesn't have to match the screen: hold it with yellow on top and
+green in front for every case and turn as if it looked the same. U2 starts the countdown.
+
+- Every 3 cases in a row without help give you 3 more seconds.
+- Cases come up from any angle, like in a solve. You don't have to line up the top at the end.
+- If your algorithm didn't solve the case, stop for a moment. The app shows the case again, and your streak starts
+  again.
+- L4 shows the algorithm, but then the case doesn't count. R4 skips it and D4 starts it again.
+- Cases that take you long or that you skipped come up more often.
+- If you are in the middle of a case when the time is up, you can still finish it.
+- After a round, F2 opens its details: how long you took to find and to turn each case, what wrong tries and skipped
+  cases cost you, and which cases were the slowest. For earlier rounds, click your best round or a point in the chart.
+
+After a round, U2 starts the next one and B4 ends the game. In Scramble Tunnel, F2 opens the timer so that you can solve
+the scrambled cube. Commands work as soon as your hands were still for a moment, so your last turns can't start
+anything. If you leave the page or the cube disconnects during a round, the round isn't saved.
 
 ## Guest mode
 

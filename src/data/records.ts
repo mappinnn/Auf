@@ -110,20 +110,54 @@ export interface TacticTry {
   slot?: [Face, Face];
 }
 
-/** A round of the scramble game. */
+/** Which last layer cases come up in Case Rush. */
+export const RUSH_SETS = ['two', 'two-oll', 'two-pll', 'full', 'full-oll', 'full-pll'] as const;
+export type RushSet = (typeof RUSH_SETS)[number];
+const RUSH_OUTCOMES = ['solved', 'helped', 'skipped', 'open'] as const;
+
+/** For everything that was done in a round, how often that was and how many milliseconds it took in total. */
+export type Sums = Record<string, [count: number, total: number]>;
+
+/** One case of a round of Case Rush. */
+export interface RushTry {
+  caseId: string;
+  /** Open is the last one, if it wasn't solved when the time was up. */
+  outcome: (typeof RUSH_OUTCOMES)[number];
+  /** Milliseconds from the case before to the first turn, */
+  recognition: number;
+  /** of the turns that solved it, */
+  execution: number;
+  /** and what all the others have cost. */
+  lost: number;
+  turns: number;
+  /** Tries that didn't solve it. */
+  mistakes: number;
+}
+
+/** A round of one of the games. */
 export interface GameRound {
   id: string;
   /** ISO date. */
   date: string;
-  /** Right turns. */
+  /** Right turns, or solved cases. */
   score: number;
   /** The most of them in a row. */
   streak: number;
   mistakes: number;
   /** Milliseconds, with everything won on the way. */
   time: number;
-  /** For every kind of turn, how often it was done and how many milliseconds that took in total. */
-  turns: Record<string, [count: number, total: number]>;
+  /** For every kind of turn. Empty in Case Rush. */
+  turns: Sums;
+  /** Only in Case Rush. */
+  rush?: {
+    set: RushSet;
+    /** For every solved case, with the time to find it. */
+    cases: Sums;
+    /** Cases that were skipped or needed help, the same one maybe several times. */
+    missed: string[];
+    /** Every case in the order they came up. */
+    tries?: RushTry[];
+  };
 }
 
 /** What the user decided about a case. */
@@ -172,8 +206,12 @@ export interface Settings {
   tactics: Theme | 'mix';
   /** The time to reach, in milliseconds. */
   goal: number;
-  /** Tones in the scramble game. */
+  /** Tones in the games. */
   gameSound: boolean;
+  /** Which cases come up in Case Rush. */
+  rush: RushSet;
+  /** Only cases that were solved from memory before. */
+  rushKnown: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -198,6 +236,8 @@ export const DEFAULT_SETTINGS: Settings = {
   tactics: 'mix',
   goal: 60_000,
   gameSound: false,
+  rush: 'two',
+  rushKnown: false,
 };
 
 /** Goals between 10 seconds and 10 minutes make sense. */
@@ -312,11 +352,35 @@ export function readTactic(value: unknown): TacticTry | null {
   return { id, date, theme, turns, level, solved, start, cross, ...(hasSlot ? { slot: [slot[0], slot[1]] } : {}) };
 }
 
+const readSums = (value: unknown, isKnown: (name: string) => boolean): Sums =>
+  Object.fromEntries(Object.entries((value ?? {}) as Sums).filter(([name, sums]) => isKnown(name) && Array.isArray(sums) && sums.length === 2 && sums.every(isAmount)));
+
+function readRushTry(value: unknown): RushTry | null {
+  const { caseId, outcome, recognition, execution, lost, turns, mistakes } = (value ?? {}) as RushTry;
+  if (!isText(caseId) || !caseById(caseId) || !isOneOf(outcome, RUSH_OUTCOMES)) return null;
+  if (![recognition, execution, lost].every(isTime) || !isAmount(turns) || !isAmount(mistakes)) return null;
+  return { caseId, outcome, recognition, execution, lost, turns, mistakes };
+}
+
 export function readGame(value: unknown): GameRound | null {
-  const { id, date, score, streak, mistakes, time, turns } = (value ?? {}) as GameRound;
+  const { id, date, score, streak, mistakes, time, turns, rush } = (value ?? {}) as GameRound;
   if (!isText(id) || !id || !isDate(date) || !isAmount(score) || score < 1 || !isAmount(streak) || !isAmount(mistakes) || !isTime(time)) return null;
-  const known = Object.entries(turns ?? {}).filter(([turn, sums]) => /^[URFDLB][2']?$/.test(turn) && Array.isArray(sums) && sums.length === 2 && sums.every(isAmount));
-  return { id, date, score, streak, mistakes, time, turns: Object.fromEntries(known) };
+  const round = { id, date, score, streak, mistakes, time, turns: readSums(turns, (turn) => /^[URFDLB][2']?$/.test(turn)) };
+  if (rush === undefined) return round;
+  // Without knowing which cases came up, its score can't be compared with others.
+  if (!isOneOf(rush?.set, RUSH_SETS)) return null;
+  const missed = Array.isArray(rush.missed) ? rush.missed.filter((caseId) => isText(caseId) && caseById(caseId)) : [];
+  const tries = Array.isArray(rush.tries) ? rush.tries.map(readRushTry) : [];
+  return {
+    ...round,
+    rush: {
+      set: rush.set,
+      cases: readSums(rush.cases, (caseId) => !!caseById(caseId)),
+      missed,
+      // With one of them missing, the others would tell something wrong.
+      ...(tries.length && tries.every((item) => item !== null) ? { tries } : {}),
+    },
+  };
 }
 
 export function readChoice(value: unknown): Choice | null {
@@ -343,7 +407,7 @@ export function readChoice(value: unknown): Choice | null {
 export function readSettings(value: unknown): Settings {
   const given = (typeof value === 'object' && value ? value : {}) as Partial<Settings>;
   const defaults = DEFAULT_SETTINGS;
-  const flag = (key: 'inspection' | 'inspectionCalls' | 'followRotation' | 'basicGrip' | 'showAlg' | 'trainAnyAngle' | 'reviewAnyAngle' | 'gameSound') =>
+  const flag = (key: 'inspection' | 'inspectionCalls' | 'followRotation' | 'basicGrip' | 'showAlg' | 'trainAnyAngle' | 'reviewAnyAngle' | 'gameSound' | 'rushKnown') =>
     typeof given[key] === 'boolean' ? given[key] : defaults[key];
   return {
     inspection: flag('inspection'),
@@ -368,6 +432,8 @@ export function readSettings(value: unknown): Settings {
     tactics: isOneOf(given.tactics, ['mix', ...THEME_IDS]) ? given.tactics! : defaults.tactics,
     goal: isAmount(given.goal) ? Math.min(MOST_GOAL, Math.max(LEAST_GOAL, Math.round(given.goal / 1000) * 1000)) : defaults.goal,
     gameSound: flag('gameSound'),
+    rush: isOneOf(given.rush, RUSH_SETS) ? given.rush! : defaults.rush,
+    rushKnown: flag('rushKnown'),
     newPerDay: isAmount(given.newPerDay) ? Math.min(200, Math.round(given.newPerDay)) : defaults.newPerDay,
   };
 }

@@ -2,7 +2,7 @@ import { crossOf, topTurnsBefore } from '../algs/library';
 import { holdMap, HOLDS, OPPOSITE, sameHold, type Face, type Hold } from '../cube/geometry';
 import { applyTurn, invert, simplify, type Facelets, type Turn } from '../cube/model';
 import { holdIfTipped, parseAlg, resolve } from '../cube/notation';
-import { holdsWithTop, isReached, type Stage } from '../cube/stages';
+import { holdsWithTop, isReached, type Goal } from '../cube/stages';
 
 export type Trust = 'guess' | 'earlier' | 'sensed' | 'fixed';
 
@@ -105,7 +105,7 @@ export class GripFinder {
   constructor(
     private readonly start: Facelets,
     readonly hold: Hold,
-    private readonly stage: Stage,
+    private readonly stage: Goal,
     algs: string[],
     private guess: Hold,
     public trust: Trust,

@@ -1,7 +1,7 @@
 import type { Hold } from '../cube/geometry';
 import type { Facelets, Turn } from '../cube/model';
 import { formatMove, holdIfTipped, isRotation, parseAlg, resolve, type Move } from '../cube/notation';
-import type { Stage } from '../cube/stages';
+import type { Goal } from '../cube/stages';
 import { topTurnsBefore } from '../algs/library';
 import { ScrambleTracker } from '../scramble/tracker';
 
@@ -28,7 +28,7 @@ export class AlgGuide {
     start: Facelets,
     readonly alg: string,
     readonly hold: Hold,
-    stage: Stage | number,
+    stage: Goal | number,
   ) {
     const moves = parseAlg(alg);
     this.moves = turnTopFirst(moves, typeof stage === 'number' ? stage : (topTurnsBefore(start, moves, hold, stage) ?? 0));

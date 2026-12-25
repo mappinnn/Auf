@@ -121,6 +121,8 @@ describe('the cross trainer', () => {
   it('shows the way, starts over and skips with the cube alone', async () => {
     const app = await openCross('cross-help');
     const { crossTrainer: trainer } = app.cross;
+    // On the first level, the commands could solve the cross by chance.
+    app.cross.setLevel(1);
     setUp(app);
     const { start } = trainer;
     sign(app, 'L', 4);
@@ -132,7 +134,6 @@ describe('the cross trainer', () => {
     if (trainer.phase === 'setup') setUp(app);
     expect(isSameCross(trainer.start, start, 'U')).toBe(true);
     expect(app.cross.crossRun.value!.isRepeat).toBe(true);
-    // The top never helps a cross that needs two turns or more.
     sign(app, 'U', 1);
     sign(app, 'R', 4);
     expect(trainer.phase).toBe('setup');

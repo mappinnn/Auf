@@ -23,10 +23,10 @@
 | `src/timer` | Timer, steps of a solve and averages |
 | `src/algs` | Algorithms and setup moves |
 | `src/train` | Algorithm training and spaced repetition |
-| `src/cross`, `src/guide`, `src/tactics`, `src/game` | Cross training, guided solve, puzzles and the scramble game |
+| `src/cross`, `src/guide`, `src/tactics`, `src/game` | Cross training, guided solve, puzzles and games |
 | `src/data` | Database and backups |
 | `src/ui` | Pages and components (Preact) |
-| `src/view` | 3D cube and the tunnel of the game (three.js) |
+| `src/view` | 3D cube and the tunnel of the games (three.js) |
 | `src/vendor` | Code from other projects |
 | `server` | Vite plugins for backups and the Bluetooth address |
 | `mac` | Mac app (Swift) |

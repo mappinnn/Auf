@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FACES, type Face } from '../src/cube/geometry';
 import { FACE, LENGTH } from '../src/game/round';
-import type { Scenery } from '../src/ui/game';
+import type { Scenery } from '../src/ui/scenery';
 import { openTraining } from './trainingApp';
 
 vi.mock('../src/view/cubeView', async () => (await import('./trainingApp')).fakeView);
@@ -65,19 +65,30 @@ describe('the scramble game on the page', () => {
   it('shows what happens in the tunnel', async () => {
     const { game, round, play, turn } = await open('tunnel');
     const seen: string[] = [];
-    const scenery: Scenery = { phase: 'ready', streak: 0, isOff: false, hit: (face) => seen.push(face), full: () => seen.push('full'), miss: () => seen.push('miss') };
-    game.playIn(scenery);
+    const scenery: Scenery = {
+      phase: 'ready',
+      heat: 0,
+      points: 0,
+      isOff: false,
+      isAway: false,
+      hit: (face) => seen.push(face),
+      full: () => seen.push('full'),
+      miss: () => seen.push('miss'),
+      arrive: () => seen.push('arrive'),
+    };
+    const { playIn } = await import('../src/ui/scenery');
+    playIn(scenery);
     const faces = [];
     for (let i = 0; i < FACE; i++) {
       faces.push(round().queue[0].face);
       await play(1);
     }
     expect(seen).toEqual([...faces, 'full']);
-    expect(scenery).toMatchObject({ phase: 'play', streak: FACE, isOff: false });
+    expect(scenery).toMatchObject({ phase: 'play', heat: FACE / 30, points: FACE, isOff: false });
     const wrong = FACES.find((face) => round().queue.slice(0, 2).every((next) => next.face !== face))!;
     turn(wrong);
     expect(seen.at(-1)).toBe('miss');
-    expect(scenery).toMatchObject({ streak: 0, isOff: true });
+    expect(scenery).toMatchObject({ heat: 0, isOff: true });
     turn(wrong, 3);
     expect(scenery.isOff).toBe(false);
   });

@@ -2,7 +2,7 @@ import { algTurns, crossOf, type AlgCase } from '../algs/library';
 import { holdMap, sameHold, type Face, type Hold } from '../cube/geometry';
 import { rather, type Held, type Likely } from '../cube/holdSensor';
 import { applyTurn, applyTurns, SOLVED, type Facelets, type Turn } from '../cube/model';
-import { isReached } from '../cube/stages';
+import { isReached, type Goal } from '../cube/stages';
 import { solveDuration, type TimedTurn } from '../timer/duration';
 import { countTurns } from '../timer/breakdown';
 import { recordTurns, type Recording } from '../timer/recording';
@@ -45,6 +45,8 @@ export interface DrillTask {
   showAlg: boolean;
   /** The first try went wrong, so even a perfect solution isn't from memory any more. */
   isRetry: boolean;
+  /** For somebody who learns a part of an algorithm: how the cube looks after it. */
+  goal?: Goal;
   /**
    * For a whole last layer: finds the case that comes next on the same cube. Null if there is none and
    * only the top has to be lined up.
@@ -351,7 +353,7 @@ export class Drill {
     this.facelets = applyTurn(this.facelets, turn);
     this.turns.push(turn);
     this.guide!.turn(turn, this.facelets);
-    if (isReached(this.facelets, this.task!.item.stage, crossOf(this.hold))) {
+    if (isReached(this.facelets, this.goal, crossOf(this.hold))) {
       this.isUntimed = this.timed.every(({ cubeTime, hostTime }) => cubeTime === null && hostTime === null);
       if (!this.isUntimed) this.finish();
       return;
@@ -415,10 +417,10 @@ export class Drill {
    */
   get rightTop(): TopTurns | null {
     if (!this.started || !this.basicGrip) return null;
-    const { stage } = this.task!.item;
+    const { goal } = this;
     const { up } = this.hold;
     const missing = ([1, 3, 2] as const).find((amount) =>
-      isReached(applyTurns(this.caseStart, [...topTurn(this.hold, amount), ...this.turns]), stage, crossOf(this.hold)),
+      isReached(applyTurns(this.caseStart, [...topTurn(this.hold, amount), ...this.turns]), goal, crossOf(this.hold)),
     );
     if (!missing) return null;
     const first = this.turns.findIndex(({ face }) => face !== up);
@@ -481,16 +483,20 @@ export class Drill {
     this.caseStart = this.facelets;
     this.guide = this.createGuide();
     const algs = [task.alg, ...task.known.filter((alg) => alg !== task.alg)];
-    this.finder = screen && new GripFinder(this.facelets, this.hold, task.item.stage, algs, screen.grip, screen.trust);
-    this.held = new HeldGuess(this.facelets, this.hold, task.item.stage, algs);
+    this.finder = screen && new GripFinder(this.facelets, this.hold, this.goal, algs, screen.grip, screen.trust);
+    this.held = new HeldGuess(this.facelets, this.hold, this.goal, algs);
     this.grip = this.gripAtFirst = screen?.grip ?? null;
     this.readySince = this.now();
     this.follows = follows;
     if (!follows) this.clockSince = null;
   }
 
+  private get goal(): Goal {
+    return this.task!.goal ?? this.task!.item.stage;
+  }
+
   private createGuide(): AlgGuide {
-    return new AlgGuide(this.caseStart, this.task!.alg, this.hold, this.task!.item.stage);
+    return new AlgGuide(this.caseStart, this.task!.alg, this.hold, this.goal);
   }
 
   private finish(): void {

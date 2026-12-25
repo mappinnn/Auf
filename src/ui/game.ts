@@ -1,27 +1,20 @@
 import { batch, signal } from '@preact/signals';
-import type { Face } from '../cube/geometry';
 import type { GameRound } from '../data/records';
 import { addGame, games, place, settings } from '../data/store';
-import { bestScore, slowTurns } from '../game/pace';
+import { bestScore, slowTurns, tunnelRounds } from '../game/pace';
 import { FACE, Round } from '../game/round';
 import { ALL_THE_WAY, HALF_WAY, type Meaning } from '../train/signs';
 import { register, replaceOthers } from './asides';
 import { confirmHold, cube, expectHold, isReceiving, learnPicture, notice, seenByUser, stopDemo, stopPretending, type TurnReceiver } from './cube';
 import { tell } from './parts';
 import { goTo, trainArea } from './route';
-import { SignListener } from './signs';
+import { scenery, showState } from './scenery';
+import { BREATH, Breather, SignListener, STILL } from './signs';
 import { play, playStreak } from './sound';
 import { SCRAMBLE_HOLD, solveAsItIs } from './timer';
 
-/** What happens behind the numbers. */
-export interface Scenery {
-  phase: Round['phase'];
-  streak: number;
-  isOff: boolean;
-  hit(face: Face): void;
-  full(): void;
-  miss(): void;
-}
+/** With so many right turns in a row, the tunnel is at its height. */
+const FULL_STREAK = 30;
 
 export interface GameRun {
   round: Round;
@@ -44,16 +37,10 @@ export function watchGame(): GameRun {
   return gameRun.value!;
 }
 
-let scenery: Scenery | null = null;
-export function playIn(next: Scenery | null): void {
-  scenery = next;
-  update();
-}
-
 function update(): void {
   updates.value++;
-  const { phase, streak, isOff } = gameRun.value?.round ?? { phase: 'ready', streak: 0, isOff: false };
-  if (scenery) Object.assign(scenery, { phase, streak, isOff });
+  const round = gameRun.value?.round;
+  if (round) showState({ phase: round.phase, heat: round.streak / FULL_STREAK, points: round.score, isOff: round.isOff });
 }
 
 const training = register({
@@ -87,11 +74,10 @@ export function leaveGame(): void {
 }
 
 let endTimer = 0;
-let calmTimer = 0;
 
 function halt(): void {
   clearTimeout(endTimer);
-  clearTimeout(calmTimer);
+  breather.stop();
   signs.stop();
   stopDemo();
 }
@@ -99,8 +85,8 @@ function halt(): void {
 /** Gets a new round ready, which starts with its first turn. */
 function begin(): void {
   halt();
-  const slow = slowTurns(games.value).map(({ turn }) => turn);
-  gameRun.value = { round: new Round(new Set(slow)), best: bestScore(games.value), place: place.value, result: null, isListening: true };
+  const slow = slowTurns(tunnelRounds(games.value)).map(({ turn }) => turn);
+  gameRun.value = { round: new Round(new Set(slow)), best: bestScore(tunnelRounds(games.value)), place: place.value, result: null, isListening: true };
   if (cube.value && isReceiving(gameReceiver)) {
     stopPretending();
     expectHold(SCRAMBLE_HOLD);
@@ -141,26 +127,15 @@ function finish(): void {
   batch(() => {
     void addGame(result);
     gameRun.value = { ...run, result, isListening: false };
-    waitForCalm(BREATH);
+    breather.wait(BREATH);
     update();
   });
 }
 
-/** The time is up in the middle of a turn, and the next ones are on their way. So long, they mean nothing. */
-export const BREATH = 1200;
-/** After that, the hands have to be still for a moment. */
-const STILL = 500;
-let calmAt = 0;
-
-function waitForCalm(milliseconds: number): void {
-  const now = performance.now();
-  calmAt = Math.max(calmAt, now + milliseconds);
-  clearTimeout(calmTimer);
-  calmTimer = window.setTimeout(() => {
-    gameRun.value = { ...gameRun.value!, isListening: true };
-    signs.start();
-  }, calmAt - now);
-}
+const breather = new Breather(() => {
+  gameRun.value = { ...gameRun.value!, isListening: true };
+  signs.start();
+});
 
 /** Mostly another round, sometimes a solve. */
 const AFTER_A_ROUND: Meaning = { U: 0.5, F: 0.25, B: 0.1, D: 0.05, R: 0.05, L: 0.05 };
@@ -183,7 +158,7 @@ export const gameReceiver: TurnReceiver = {
     batch(() => {
       if (run.result) {
         if (run.isListening) signs.turn(turn);
-        else waitForCalm(STILL);
+        else breather.wait(STILL);
         return;
       }
       const isStart = round.phase === 'ready';
@@ -221,7 +196,7 @@ export const gameReceiver: TurnReceiver = {
       // A result can stay, unless it belongs to somebody else.
       if (run.result && run.place === place.value) {
         signs.stop();
-        if (cube.value) waitForCalm(STILL);
+        if (cube.value) breather.wait(STILL);
         return;
       }
       if (run.round.phase === 'play') {

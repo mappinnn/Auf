@@ -13,8 +13,12 @@ import {
 /** What an algorithm achieves. Every stage includes a solved first two layers. */
 export type Stage = 'f2l' | 'oll-edges' | 'oll' | 'pll-corners' | 'pll';
 
+/** What somebody is after: a stage, or one certain position, such as the one after a part of an algorithm. */
+export type Goal = Stage | { facelets: Facelets };
+
 /** Whether a stage is done. The last layer may still need a final turn. */
-export function isReached(facelets: Facelets, stage: Stage, cross: Face): boolean {
+export function isReached(facelets: Facelets, stage: Goal, cross: Face): boolean {
+  if (typeof stage === 'object') return facelets === stage.facelets;
   const view = CROSS_VIEWS[cross];
   if (!isF2lSolved(facelets, view)) return false;
   switch (stage) {

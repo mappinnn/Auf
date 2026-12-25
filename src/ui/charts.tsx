@@ -151,7 +151,7 @@ function Readout({ value, name, mark, detail, detailMark, isNarrow }: Reading & 
 }
 
 /** A position that follows the pointer or the arrow keys, or null. */
-function usePointing(count: number, first: number) {
+function usePointing(count: number, first: number, onPick?: (index: number) => void) {
   const [pointed, setPointed] = useState<number | null>(null);
   const active = pointed !== null && pointed < count ? pointed : null;
   const inside = (index: number) => Math.max(0, Math.min(count - 1, index));
@@ -165,6 +165,7 @@ function usePointing(count: number, first: number) {
       onFocus: () => setPointed((now) => now ?? first),
       onBlur: () => setPointed(null),
       onKeyDown: (event: KeyboardEvent) => {
+        if (event.key === 'Enter') onPick?.(active ?? first);
         const step = { ArrowLeft: -1, ArrowRight: 1, PageUp: -10, PageDown: 10 }[event.key];
         if (!step) return;
         event.preventDefault();
@@ -194,6 +195,8 @@ export interface LineChartProps {
   /** Text below the graph for a position. */
   axisLabel: (index: number) => string;
   height?: number;
+  /** Opens what is behind the result that is pointed at. */
+  onPick?: (index: number) => void;
   /** The best result, with its text. */
   best?: { index: number; text: string };
   /** A line across the graph to aim for. */
@@ -201,11 +204,11 @@ export interface LineChartProps {
 }
 
 /** A soft curve over time with every single result as a point, and a row above that tells the numbers. */
-export function LineChart({ label, line, dots, hollow = [], read, end, axisLabel, height = 220, best, goal }: LineChartProps) {
+export function LineChart({ label, line, dots, hollow = [], read, end, axisLabel, height = 220, onPick, best, goal }: LineChartProps) {
   const { ref, width } = useWidth();
   const id = useId();
   const count = line.length;
-  const { active, point, handlers } = usePointing(count, count - 1);
+  const { active, point, handlers } = usePointing(count, count - 1, onPick);
   const values = [...line, ...dots, ...hollow, goal?.value ?? null].filter((value) => value !== null);
   if (values.length === 0) return null;
   if ([...dots, ...hollow].filter((value) => value !== null).length < 2) {
@@ -255,6 +258,8 @@ export function LineChart({ label, line, dots, hollow = [], read, end, axisLabel
           const from = event.currentTarget.getBoundingClientRect().left + left;
           point(Math.round(((event.clientX - from) / Math.max(1, width - left - right)) * last));
         }}
+        data-picks={!!onPick}
+        onClick={() => active !== null && onPick?.(active)}
       >
         {width > 0 && (
           <svg width={width} height={height} aria-hidden="true">

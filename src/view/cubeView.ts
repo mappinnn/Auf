@@ -159,6 +159,7 @@ export class CubeView {
       camera.clearViewOffset();
       cube.position.set(0, 0, 0);
       cube.scale.setScalar(1);
+      cube.visible = true;
       this.resize();
     }
     this.draw();

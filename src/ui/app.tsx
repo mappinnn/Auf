@@ -13,6 +13,7 @@ import { Logo } from './logo';
 import { Icon, Toast } from './parts';
 import { ReviewPage } from './reviewPage';
 import { page, type Page } from './route';
+import { RoundDialog } from './roundDialog';
 import { SettingsDialog, settingsOpen } from './settingsDialog';
 import { SolveDialog } from './solveDialog';
 import { StatisticsPage } from './statisticsPage';
@@ -94,6 +95,7 @@ export function App() {
         {CONTENT[page.value]()}
       </div>
       <SolveDialog />
+      <RoundDialog />
       <CaseDialog />
       <SettingsDialog />
       <AddressDialog />

@@ -1,7 +1,7 @@
 import { OPPOSITE, type Face, type Hold } from '../cube/geometry';
 import { applyTurn, applyTurns, seenFrom, SOLVED, type Facelets, type Turn } from '../cube/model';
 import { inverseOf, parseAlg, performAlg, resolve, type Move } from '../cube/notation';
-import { holdsWithTop, isReached, relevant, variants, type Stage } from '../cube/stages';
+import { holdsWithTop, isReached, relevant, variants, type Goal, type Stage } from '../cube/stages';
 import { F2L, FULL_OLL, FULL_PLL, TWO_LOOK_OLL, TWO_LOOK_PLL, type GroupSource } from './jperm';
 
 export type SetId = 'f2l' | 'oll2' | 'pll2' | 'oll' | 'pll';
@@ -72,7 +72,7 @@ export const crossOf = (hold: Hold): Face => OPPOSITE[hold.up];
  * How often the top layer has to be turned before the algorithm fits, from 0 to 3 clockwise quarter
  * turns. Null if it doesn't solve the case from any angle.
  */
-export function topTurnsBefore(facelets: Facelets, moves: Move[], hold: Hold, stage: Stage): 0 | 1 | 2 | 3 | null {
+export function topTurnsBefore(facelets: Facelets, moves: Move[], hold: Hold, stage: Goal): 0 | 1 | 2 | 3 | null {
   for (const amount of [0, 1, 3, 2] as const) {
     const turned = amount ? applyTurn(facelets, { face: hold.up, amount }) : facelets;
     if (isReached(performAlg(turned, moves, hold), stage, crossOf(hold))) return amount;

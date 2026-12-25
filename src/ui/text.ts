@@ -4,7 +4,7 @@ import { clock } from './clock';
 export const listOf = (items: string[]): string => (items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items.at(-1)}` : (items[0] ?? ''));
 
 /** "1 solve", "12 solves". */
-export const count = (number: number, noun: string): string => `${number} ${number === 1 ? noun : noun === 'try' ? 'tries' : `${noun}s`}`;
+export const count = (number: number, noun: string): string => `${number} ${number === 1 ? noun : noun.endsWith('try') ? `${noun.slice(0, -1)}ies` : `${noun}s`}`;
 
 export const percent = (part: number, whole: number): string => (whole ? `${Math.round((part / whole) * 100)}%` : '-');
 

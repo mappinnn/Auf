@@ -15,7 +15,9 @@ Chrome.
 - Shows the time for each step of a solve, for layer by layer and CFOP
 - Replays every solve in 3D and shows long pauses, wrong turns and shorter ways
 - Trains F2L, OLL and PLL (full and 2-look), with reviews based on spaced repetition
-- Has extra modes for the cross, guided solves and short puzzles, and a game for faster scrambles
+- Teaches long algorithms in parts
+- Has extra modes for the cross, guided solves and short puzzles
+- Has two games, one for faster scrambles and one for the last layer
 - Keeps statistics for solves and for every algorithm
 
 During training, the app can be controlled with the cube. For example, U2 goes to the next case.

@@ -2,7 +2,7 @@ import { topTurnsBefore } from '../algs/library';
 import { HOLDS, holdMap, OPPOSITE, sameHold, type Face, type Hold } from '../cube/geometry';
 import { applyTurn, type Facelets, type Turn } from '../cube/model';
 import { isRotation, parseAlg, resolve, type Move } from '../cube/notation';
-import type { Stage } from '../cube/stages';
+import type { Goal } from '../cube/stages';
 import type { Trust } from './grip';
 import { asSeenBy, everySide } from './setup';
 
@@ -42,7 +42,7 @@ export class HeldGuess {
   constructor(
     private readonly start: Facelets,
     private readonly hold: Hold,
-    stage: Stage,
+    stage: Goal,
     algs: string[],
   ) {
     this.seen = HOLDS.map(() => [start]);

@@ -1,0 +1,210 @@
+import { useEffect } from 'preact/hooks';
+import { games } from '../data/store';
+import { slowCases, type SlowCase } from '../game/cases';
+import { rushRounds } from '../game/pace';
+import { BONUS, LENGTH, ROW } from '../game/rush';
+import { COLOR_NAMES } from '../view/colors';
+import { showCase } from './caseDialog';
+import { CasePicture } from './casePicture';
+import { cube, notice } from './cube';
+import { GOALS, NoCube, SignButton } from './drillScreen';
+import { Clock, describeScore, FaceMeter, Flashes, LookName, Reach, Score, useTunnel } from './gameParts';
+import { leaveButton, LiveCube } from './parts';
+import { drill, endRush, go, leaveRush, POINTS, restart, reveal, rushReceiver, skip, toggleDetails, watchRush } from './rush';
+import { inSeconds } from './text';
+import { AlgSteps } from './turns';
+
+/** The cases have to be easy to see, and nothing else is as important. */
+const SIZE = 1.24;
+
+/** Last layer cases come flying through the tunnel, one after the other. */
+export function RushScreen() {
+  const { round, countdown } = watchRush();
+  useTunnel(rushReceiver, leaveRush, go, SIZE);
+  const isOver = round.phase === 'over';
+  // A new round can start with the cube while a window is open.
+  useEffect(() => {
+    if (countdown !== null) showCase('');
+  }, [countdown]);
+  return (
+    <main class="game rush" onClick={leaveButton} data-phase={countdown === null ? round.phase : 'play'}>
+      <LiveCube />
+      {!isOver && <div class="shade" />}
+      <Flashes full={round.score} miss={round.mistakes + round.missed.length} />
+      {round.phase === 'play' && <Numbers />}
+      {countdown !== null && (
+        <p class="countdown" role="status" key={countdown}>
+          {countdown}
+        </p>
+      )}
+      {!isOver && round.phase === 'ready' && countdown === null && <Welcome />}
+      {isOver ? <Result /> : <Below />}
+    </main>
+  );
+}
+
+function Welcome() {
+  if (!cube.value) {
+    return (
+      <div class="game-title">
+        <NoCube />
+      </div>
+    );
+  }
+  const { up, front } = drill.hold;
+  return (
+    <div class="game-title">
+      <h1>Case Rush</h1>
+      <p>
+        As many last layer cases as you can in {LENGTH / 1000} seconds. Pretend that your cube looks like the one on the screen.
+        <br />
+        Hold it with {COLOR_NAMES[up]} on top and {COLOR_NAMES[front]} in front for every case.
+      </p>
+    </div>
+  );
+}
+
+function Numbers() {
+  const { round, best } = watchRush();
+  return (
+    <>
+      <Score score={round.score} best={best} one="case" many="cases" />
+      <LookName points={round.score * POINTS} />
+      <FaceMeter streak={round.streak} invitation="Fill the face" />
+      <Clock left={(now) => round.left(now)} length={LENGTH} bonuses={round.rows} bonus={BONUS} />
+    </>
+  );
+}
+
+/** What to do, and how to ask for something without letting go of the cube. */
+function Below() {
+  const { round, countdown, note } = watchRush();
+  const { phase, revealed, guide, started, knowsSides, isLost, asking } = drill;
+  const isCase = round.phase === 'play' && phase === 'case' && !!round.current;
+  return (
+    <footer>
+      <div class="rush-task" role="status">
+        {isCase && revealed ? (
+          <AlgSteps steps={guide!.steps} fix={isLost || asking ? [] : guide!.fix} hold={guide!.currentHold} />
+        ) : (
+          isCase && <h2>{round.isOvertime(performance.now()) ? 'Time is up. Finish this one!' : GOALS[round.current!.stage]}</h2>
+        )}
+        {/* It keeps its place, so that nothing jumps. */}
+        {round.phase === 'play' ? <p>{note}</p> : <p>{notice.value}</p>}
+      </div>
+      <div class="actions">
+        {isCase ? (
+          <>
+            {!revealed && (
+              <SignButton sign="L4" onClick={reveal}>
+                Show algorithm
+              </SignButton>
+            )}
+            {started && (
+              <SignButton sign="D4" onClick={() => restart()}>
+                Start again
+              </SignButton>
+            )}
+            <SignButton sign={knowsSides ? 'R4' : null} onClick={skip}>
+              Skip
+            </SignButton>
+          </>
+        ) : (
+          round.phase === 'ready' &&
+          countdown === null &&
+          cube.value && (
+            <SignButton sign="U2" isMain onClick={go}>
+              Start
+            </SignButton>
+          )
+        )}
+        {round.phase === 'ready' ? (
+          countdown === null && (
+            <SignButton sign={cube.value ? 'B4' : null} onClick={endRush}>
+              Done
+            </SignButton>
+          )
+        ) : (
+          <button type="button" onClick={endRush}>
+            End
+          </button>
+        )}
+      </div>
+    </footer>
+  );
+}
+
+function Result() {
+  const { round, best, set, result, isListening } = watchRush();
+  const { score, longest, missed, times } = round;
+  const total = Object.values(times).reduce((sum, [, time]) => sum + time, 0);
+  const slow = slowCases(rushRounds(games.value, set));
+  return (
+    <section class="game-result">
+      <h1>
+        <b>{score}</b> <span class="hidden-text">{score === 1 ? 'case' : 'cases'}</span>
+      </h1>
+      <p class={best !== null && score > best ? 'verdict good' : 'verdict'}>{score ? describeScore(score, best) : 'No case solved, so this round is not saved'}</p>
+      <dl>
+        <div>
+          <dt>Longest streak</dt>
+          <dd>{longest}</dd>
+        </div>
+        <div>
+          <dt>Time per case</dt>
+          <dd>{score ? inSeconds(total / score) : '-'}</dd>
+        </div>
+        <div>
+          <dt>Skipped or helped</dt>
+          <dd>{missed.length}</dd>
+        </div>
+      </dl>
+      {score > 0 && <Reach score={score} worth={POINTS} many="cases" />}
+      {slow.length > 0 && (
+        <div class="worst">
+          <SlowCases list={slow} />
+          <p>The next round has more of {slow.length === 1 ? 'it' : 'them'}.</p>
+        </div>
+      )}
+      {/* While the hands are still turning, commands don't count yet. */}
+      <div class="game-buttons" data-listening={isListening}>
+        {cube.value && (
+          <SignButton sign="U2" isMain onClick={go}>
+            Play again
+          </SignButton>
+        )}
+        {result && (
+          <SignButton sign={cube.value ? 'F2' : null} onClick={toggleDetails}>
+            Details
+          </SignButton>
+        )}
+        <SignButton sign="B4" onClick={endRush}>
+          Done
+        </SignButton>
+      </div>
+    </section>
+  );
+}
+
+/** Cases that hold the player up. A click shows everything about one of them. */
+export function SlowCases({ list }: { list: SlowCase[] }) {
+  return (
+    <>
+      <h2>Your slowest {list.length === 1 ? 'case' : 'cases'}</h2>
+      <ol class="worst-cases">
+        {list.map(({ item, time, missed }) => (
+          <li key={item.id}>
+            <button type="button" onClick={() => showCase(item.id)} title={`Details of ${item.label}`}>
+              <CasePicture item={item} size={44} />
+              <b>{item.label}</b>
+              <small>
+                {time !== null && inSeconds(time)}
+                {missed > 0 && <span>{missed === 1 ? 'missed once' : `missed ${missed} times`}</span>}
+              </small>
+            </button>
+          </li>
+        ))}
+      </ol>
+    </>
+  );
+}

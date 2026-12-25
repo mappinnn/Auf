@@ -42,7 +42,8 @@ import { Choice, Icon, leaveButton, LiveCube, RunningText, useKeys } from './par
 import { count, describeChange } from './text';
 import { AlgSteps, describeTurn, TurnStrip, UndoHint } from './turns';
 
-const GOALS: Record<Stage, string> = {
+/** What a case asks for. */
+export const GOALS: Record<Stage, string> = {
   f2l: 'Put the pair into the slot at the front right',
   'oll-edges': 'Make a cross on top',
   oll: 'Get the whole top in one colour',

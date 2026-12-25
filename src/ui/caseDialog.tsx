@@ -11,6 +11,7 @@ import { attemptTime, bestOf, isFromMemory, isTest, meanOf, RECENT, turnSpeed } 
 import { CasePicture, groupName } from './casePicture';
 import { Tile } from './charts';
 import { nextReview, trainCases } from './drill';
+import { learnCases } from './lesson';
 import { Rank, TimeChart, Trend } from './insights';
 import { Dialog } from './parts';
 import { changeReviews } from './reviews';
@@ -45,7 +46,18 @@ export function CaseDialog() {
         </button>
         <button
           type="button"
-          class="primary push"
+          class="push"
+          title="A few turns at a time, until the whole algorithm works from memory"
+          onClick={() => {
+            close();
+            learnCases([item.id]);
+          }}
+        >
+          Learn in parts
+        </button>
+        <button
+          type="button"
+          class="primary"
           onClick={() => {
             close();
             trainCases([item.id]);

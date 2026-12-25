@@ -827,6 +827,103 @@ dialog {
   margin-block: 0;
 }
 
+/* Learning an algorithm in parts */
+
+.workspace.lesson {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.lesson-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  text-align: left;
+}
+
+.lesson-parts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.lesson-parts > li {
+  padding: 8px;
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.lesson-parts > li[data-state='now'] {
+  box-shadow: 0 0 0 2px var(--ink);
+}
+
+.lesson-parts > li[data-state='later'] {
+  opacity: 0.45;
+}
+
+.lesson-parts ol {
+  display: flex;
+  gap: 4px;
+}
+
+.lesson-parts ol li {
+  display: grid;
+  place-items: center;
+  min-width: 38px;
+  height: 38px;
+  padding-inline: 7px;
+  border-radius: 7px;
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+.lesson-parts .dot::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.lesson-parts[data-right='true'] .done {
+  color: var(--go);
+}
+
+.lesson-parts .next {
+  background: var(--ink);
+  color: var(--ground);
+}
+
+.lesson-parts .next.dot::before {
+  background: var(--ground);
+}
+
+/* One for each run from memory */
+.runs {
+  display: flex;
+  gap: 8px;
+}
+
+.runs li {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 2px solid var(--line);
+  border-radius: 50%;
+}
+
+.runs .on {
+  border-color: transparent;
+  background: var(--go);
+  color: var(--ground);
+}
+
+.runs svg {
+  width: 14px;
+  height: 14px;
+}
+
 .cube {
   flex: 1;
   width: 100%;
@@ -2097,6 +2194,10 @@ button.tile:hover b {
   display: block;
 }
 
+.chart[data-picks='true'] {
+  cursor: pointer;
+}
+
 .chart text {
   fill: var(--muted);
   font-size: 13px;
@@ -2459,7 +2560,7 @@ dialog::backdrop {
 }
 
 /* Stays in reach on the way from case to case */
-.case-dialog footer {
+:is(.case-dialog, .round-dialog) footer {
   position: sticky;
   bottom: 0;
   margin: 0 -24px -24px;
@@ -3660,7 +3761,36 @@ button.rung[aria-pressed='true']:not(.quiet, .case-select) {
   }
 }
 
-/* A face fills up with the turns in a row. */
+/* What the tunnel turns into, for a moment */
+.look-name {
+  position: absolute;
+  top: 108px;
+  left: 34px;
+  font-size: 1.125rem;
+  font-weight: 650;
+  opacity: 0;
+  pointer-events: none;
+  animation: look-name 2.6s ease-out;
+}
+
+@keyframes look-name {
+  from {
+    opacity: 0;
+    transform: translateX(-16px);
+  }
+
+  8%,
+  75% {
+    opacity: 1;
+    transform: none;
+  }
+
+  to {
+    opacity: 0;
+  }
+}
+
+/* A face fills up with everything done in a row. */
 .face-meter {
   position: absolute;
   top: 24px;
@@ -3832,6 +3962,116 @@ button.rung[aria-pressed='true']:not(.quiet, .case-select) {
   left: 0;
 }
 
+/* The next case is there right after the light, so it must not last. */
+.rush .flash.full {
+  animation-duration: 0.3s;
+}
+
+/* Case Rush: the case takes the room of the turns. */
+
+.game.rush > footer {
+  display: grid;
+  gap: 14px;
+  justify-items: center;
+  padding-inline: 0;
+}
+
+.rush-task {
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+}
+
+.rush-task h2 {
+  color: var(--ink);
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+.rush-task p {
+  min-height: 1.5em;
+  color: var(--ink);
+  font-size: 1.0625rem;
+}
+
+.rush-task .alg-steps {
+  justify-content: center;
+}
+
+.game > footer .actions button {
+  position: static;
+}
+
+.countdown {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: clamp(7rem, 26vh, 15rem);
+  font-weight: 850;
+  font-stretch: 122%;
+  line-height: 1;
+  pointer-events: none;
+  animation: count 0.7s ease-out;
+}
+
+@keyframes count {
+  from {
+    opacity: 0;
+    transform: scale(1.7);
+  }
+
+  30% {
+    opacity: 1;
+    transform: none;
+  }
+
+  to {
+    opacity: 0.4;
+    transform: scale(0.86);
+  }
+}
+
+.worst-cases {
+  display: grid;
+  gap: 2px;
+  margin: 8px -8px;
+}
+
+.worst-cases button {
+  display: grid;
+  grid-template-columns: 44px 1fr auto;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 0;
+  padding: 5px 8px;
+  border-color: transparent;
+  background: transparent;
+  text-align: left;
+}
+
+.worst-cases button:hover {
+  background: var(--raised);
+}
+
+.worst-cases small {
+  font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.worst-cases small span {
+  display: block;
+  color: var(--low);
+}
+
+.rush-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
 .game-result {
   position: absolute;
   top: 50%;
@@ -3927,17 +4167,18 @@ button.rung[aria-pressed='true']:not(.quiet, .case-select) {
 }
 
 .game-buttons {
-  display: grid;
-  grid-template-columns: 1fr auto;
+  display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
 .game-buttons button {
+  flex: 1 1 auto;
   min-height: 46px;
 }
 
 .game-buttons .primary {
-  grid-column: 1 / -1;
+  flex-basis: 100%;
 }
 
 .game-buttons kbd {
@@ -3955,6 +4196,123 @@ button.rung[aria-pressed='true']:not(.quiet, .case-select) {
 
 .game-start .muted {
   max-width: 48rem;
+}
+
+/* The details of a round */
+
+[data-share='recognition'] {
+  --step: var(--cross);
+}
+
+[data-share='execution'] {
+  --step: var(--data);
+}
+
+[data-share='mistakes'] {
+  --step: var(--low);
+}
+
+[data-share='missed'] {
+  --step: color-mix(in srgb, var(--low) 45%, var(--surface));
+}
+
+[data-share='open'] {
+  --step: var(--line);
+}
+
+.round-figures {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px 12px;
+}
+
+/* A round without its single cases has four of them. */
+.round-figures:has(> :nth-child(4):last-child) {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.share-bar {
+  height: 22px;
+  border-radius: 6px;
+}
+
+.shares {
+  display: grid;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.shares li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto 3rem;
+  align-items: center;
+}
+
+.shares :is(b, small) {
+  text-align: right;
+}
+
+.shares small {
+  color: var(--muted);
+  font-size: inherit;
+}
+
+.tries-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.tries {
+  display: grid;
+  gap: 2px;
+  margin-inline: -8px;
+}
+
+.tries button {
+  display: grid;
+  grid-template-columns: 1.5rem 40px minmax(0, 9.5rem) minmax(0, 1fr) 6.5rem;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 5px 8px;
+  border-color: transparent;
+  background: transparent;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+
+.tries button:hover {
+  background: var(--raised);
+}
+
+.try-number {
+  color: var(--muted);
+  text-align: right;
+}
+
+.try-name {
+  display: grid;
+}
+
+.try-name small {
+  color: var(--muted);
+}
+
+.try-name .bad,
+.round-dialog .difference.bad {
+  color: var(--low);
+}
+
+.try-name .good {
+  color: var(--go);
+}
+
+.try-time {
+  display: grid;
+  justify-items: end;
 }
 
 /* Smaller turns and numbers, so that the cube stays in sight */
@@ -3991,6 +4349,16 @@ button.rung[aria-pressed='true']:not(.quiet, .case-select) {
   .game :is(.score, .time) small {
     padding-bottom: 0;
     font-size: 0.8125rem;
+  }
+
+  .look-name {
+    top: 84px;
+    left: 18px;
+    font-size: 1rem;
+  }
+
+  .rush-task h2 {
+    font-size: 1.25rem;
   }
 
   .next-turns .undo {
@@ -4032,6 +4400,11 @@ button.rung[aria-pressed='true']:not(.quiet, .case-select) {
 
   .game-result h1 b {
     font-size: 5.5rem;
+  }
+
+  /* They are on the page of the games as well. */
+  .game-result .worst {
+    display: none;
   }
 
   .game-buttons button {
@@ -4828,7 +5201,7 @@ button.rung[aria-pressed='true']:not(.quiet, .case-select) {
     padding: 18px 16px;
   }
 
-  .case-dialog footer {
+  :is(.case-dialog, .round-dialog) footer {
     margin: 0 -16px -18px;
     padding-inline: 16px;
   }
@@ -4854,6 +5227,49 @@ button.rung[aria-pressed='true']:not(.quiet, .case-select) {
 }
 
 @media (max-width: 520px) {
+  /* The bar gets a line of its own. */
+  .tries button {
+    grid-template-columns: 1.25rem 40px minmax(0, 1fr) auto;
+  }
+
+  .tries .step-bar {
+    grid-row: 2;
+    grid-column: 2 / -1;
+    height: 10px;
+  }
+
+  .round-dialog footer button {
+    flex: 1 1 auto;
+  }
+
+  /* Everybody knows what a clock shows, and there is no room for more. */
+  .game .time small {
+    display: none;
+  }
+
+  .look-name {
+    top: 92px;
+  }
+
+  .lesson-parts {
+    gap: 4px;
+  }
+
+  .lesson-parts > li {
+    padding: 5px;
+  }
+
+  .lesson-parts ol {
+    gap: 2px;
+  }
+
+  .lesson-parts ol li {
+    min-width: 31px;
+    height: 32px;
+    padding-inline: 5px;
+    font-size: 1.0625rem;
+  }
+
   .connection button:not(.quiet),
   .connection .guest-button {
     display: none;
@@ -4913,10 +5329,6 @@ button.rung[aria-pressed='true']:not(.quiet, .case-select) {
 
   .game-result dt {
     font-size: 0.8125rem;
-  }
-
-  .game-buttons {
-    grid-template-columns: minmax(0, 1fr);
   }
 
   .game > footer {
@@ -5001,5 +5413,9 @@ button.rung[aria-pressed='true']:not(.quiet, .case-select) {
   * {
     animation: none !important;
     transition: none !important;
+  }
+
+  .look-name {
+    opacity: 1;
   }
 }

@@ -98,3 +98,28 @@ export class SignListener {
     return false;
   }
 }
+
+/** After a game, the hands go on turning for a while. That means nothing until they were still for a moment. */
+export class Breather {
+  private timer = 0;
+  private until = 0;
+
+  constructor(private readonly onCalm: () => void) {}
+
+  /** Waits at least so many milliseconds from now on. */
+  wait(milliseconds: number): void {
+    const now = performance.now();
+    this.until = Math.max(this.until, now + milliseconds);
+    this.stop();
+    this.timer = window.setTimeout(this.onCalm, this.until - now);
+  }
+
+  stop(): void {
+    clearTimeout(this.timer);
+  }
+}
+
+/** The time is up in the middle of a turn, and the next ones are on their way. So long, they mean nothing. */
+export const BREATH = 1200;
+/** After that, the hands have to be still for a moment. */
+export const STILL = 500;
