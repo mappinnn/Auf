@@ -1,6 +1,7 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect } from 'preact/hooks';
 import { caseById, type SetId } from '../algs/library';
+import { attemptsByCase } from '../data/cases';
 import type { Attempt } from '../data/records';
 import { settings } from '../data/store';
 import type { Face } from '../cube/geometry';
@@ -16,7 +17,6 @@ import { CasePicture } from './casePicture';
 import { clock } from './clock';
 import { connect, connecting, cube, notice, receiveTurns, startDemo, canConnect, playDemo } from './cube';
 import {
-  attemptsByCase,
   changeDrill,
   endRun,
   GRADE_SIGNS,
@@ -110,6 +110,7 @@ export const SIGNS = {
   U2: 'Turn the top halfway round, or press the space bar',
   D2: 'Turn the bottom halfway round, or press R',
   L2: 'Turn the left side halfway round',
+  F2: 'Turn the front halfway round',
   B4: 'Turn the back all the way round',
 };
 

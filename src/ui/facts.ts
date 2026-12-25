@@ -1,14 +1,15 @@
 import { computed } from '@preact/signals';
 import { setById } from '../algs/library';
 import { crossLength } from '../cross/table';
+import { algsOf, attemptsByCase, breakdownOf } from '../data/cases';
 import { solves } from '../data/store';
+import { analyse, type Analysis } from '../timer/analysis';
+import type { Breakdown } from '../timer/breakdown';
 import { adviceFor, pickAdvice, praiseFor, type Advice, type Knowledge, type SolveFacts, type Topic } from '../timer/coach';
 import { pausesOf } from '../timer/pauses';
 import { readRecording, type Recording } from '../timer/recording';
 import type { Solve } from '../timer/stats';
 import { isFromMemory, recentTime } from '../train/insights';
-import { breakdownOf } from './breakdown';
-import { attemptsByCase } from './drill';
 
 /** What the coach knows about your solves and your training. */
 
@@ -31,6 +32,17 @@ export function factsOf(solve: Solve): SolveFacts | null {
     known.set(recording, facts);
   }
   return facts;
+}
+
+const analysed = new WeakMap<Breakdown, Analysis>();
+
+/** What was longer than it had to be. Takes the computer a moment, so only for a solve that somebody looks at. */
+export function analysisOf(solve: Solve): Analysis | null {
+  const facts = factsOf(solve);
+  if (!facts) return null;
+  let analysis = analysed.get(facts.breakdown);
+  if (!analysis) analysed.set(facts.breakdown, (analysis = analyse(solve.recording!, facts.breakdown, facts.pauses, algsOf)));
+  return analysis;
 }
 
 /** Whether the last try of a case was from memory. */

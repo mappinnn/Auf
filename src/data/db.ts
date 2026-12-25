@@ -1,6 +1,6 @@
 /** A thin layer over IndexedDB: a few tables with one record per solve, attempt, card and so on. */
 
-export type Table = 'solves' | 'attempts' | 'cards' | 'choices' | 'crosses' | 'guided' | 'tactics' | 'meta';
+export type Table = 'solves' | 'attempts' | 'cards' | 'choices' | 'crosses' | 'guided' | 'tactics' | 'games' | 'meta';
 
 /** The field that identifies a record. */
 export const KEYS: Record<Table, string> = {
@@ -11,11 +11,12 @@ export const KEYS: Record<Table, string> = {
   crosses: 'id',
   guided: 'id',
   tactics: 'id',
+  games: 'id',
   meta: 'key',
 };
 
 /** Goes up when a table is added. */
-const VERSION = 3;
+const VERSION = 4;
 
 /** Whether a newer version of the app has changed the storage, so that this one can't use it any more. */
 export const isOutdated = (error: unknown): boolean => (error as DOMException | null)?.name === 'VersionError';

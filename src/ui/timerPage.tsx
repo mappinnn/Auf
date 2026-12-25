@@ -8,10 +8,12 @@ import { calendarDay } from './clock';
 import { CoachNote } from './coach';
 import { GoalLine, roundTime } from './goalPage';
 import { leaveButton, LiveCube, RunningText, useKeys } from './parts';
+import { SlowCases } from './slowCases';
 import { showSolve, turnsPerSecond } from './solveDialog';
-import { count, listOf } from './text';
+import { count, inSeconds, listOf } from './text';
 import {
   backOnTrack,
+  fastest,
   lastSolve,
   leaveTimer,
   milestone,
@@ -61,6 +63,7 @@ export function TimerPage() {
       <aside>
         <Results />
         {showsLast && <CoachNote solve={last} />}
+        {showsLast && <SlowCases solve={last} />}
         <GoalLine last={last} />
         <SolveList />
       </aside>
@@ -160,6 +163,16 @@ function Welcome() {
   );
 }
 
+/** How long the scramble took, if anybody knows. */
+function describeScramble(): string {
+  const { scrambleTime: time } = session;
+  const best = fastest.value;
+  if (time === null) return 'Scrambled.';
+  const now = `Scrambled in ${inSeconds(time)}`;
+  if (best === null) return `${now}.`;
+  return time < best ? `${now}, your best so far.` : `${now}, your best is ${inSeconds(best)}.`;
+}
+
 function Hint({ isOverdue }: { isOverdue: boolean }) {
   const { phase, turnCount } = watchSession();
   if (notice.value) return <>{notice.value}</>;
@@ -169,7 +182,7 @@ function Hint({ isOverdue }: { isOverdue: boolean }) {
     case 'solving':
       return <>{count(turnCount, 'turn')}</>;
     case 'ready':
-      return isOverdue ? <>Inspection is over. Start now.</> : <>Scrambled. The clock starts with your next turn.</>;
+      return isOverdue ? <>Inspection is over. Start now.</> : <>{describeScramble()} The clock starts with your next turn.</>;
     default:
       if (last) {
         const records = newRecords.value;
@@ -183,7 +196,7 @@ function Hint({ isOverdue }: { isOverdue: boolean }) {
             )}
             {count(last.turns, 'turn')}, {turnsPerSecond(last)} per second.{' '}
             <button type="button" class="link" onClick={() => showSolve(last.id)}>
-              Details and replay
+              Analysis and replay
             </button>
           </>
         );

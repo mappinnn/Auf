@@ -179,12 +179,13 @@ function Comparison({ theirs, own }: { theirs: Solve[]; own: Solve[] }) {
 
 /** Everything besides solves goes with the guest. */
 function Others({ left }: { left: number }) {
-  const { attempts, crosses, guided, tactics } = guestData();
+  const { attempts, crosses, guided, tactics, games } = guestData();
   const parts = [
     ...(attempts.length ? [count(attempts.length, 'trained case')] : []),
     ...(crosses.length ? [`${crosses.length} ${crosses.length === 1 ? 'cross' : 'crosses'}`] : []),
     ...(guided.length ? [count(guided.length, 'guided solve')] : []),
     ...(tactics.length ? [count(tactics.length, 'puzzle')] : []),
+    ...(games.length ? [count(games.length, 'round')] : []),
   ];
   const all = [...(left ? [`${left === solves.value.length ? (left === 1 ? 'this' : 'these') : 'the other'} ${left === 1 ? 'solve' : 'solves'}`] : []), ...parts, 'the settings from this time'];
   return <p class="muted">Gone when you are back: {listOf(all)}.</p>;

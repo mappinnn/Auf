@@ -1,14 +1,14 @@
 import { setById, type AlgCase } from '../algs/library';
+import { attemptsByCase, casesInSolves } from '../data/cases';
 import type { Attempt } from '../data/records';
 import type { Outcome } from '../train/drill';
 import { attemptTime, bestOf, bestsIn, isFromMemory, isTest, meanOf, RECENT, recentTime, trendOf, turnSpeed } from '../train/insights';
 import { shortTime } from '../timer/curve';
 import { meanName, rollingMean, windowFor } from '../timer/progress';
 import { formatTime } from '../timer/stats';
-import { casesInSolves } from './breakdown';
 import { CasePicture } from './casePicture';
 import { LineChart } from './charts';
-import { attemptsByCase, nextReview } from './drill';
+import { nextReview } from './drill';
 import { count, daysAgo, describeChange, formatDate, shortDate } from './text';
 
 export const OUTCOMES: Record<Outcome, string> = {

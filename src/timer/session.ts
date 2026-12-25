@@ -18,6 +18,8 @@ export interface SolveResult {
   time: number;
   penalty: Penalty;
   scramble: string;
+  /** Milliseconds that the scramble took. */
+  scrambled?: number;
   /** Number of turns; a half turn counts once. */
   turns: number;
   recording: Recording;
@@ -30,6 +32,8 @@ export interface SessionEvents {
 }
 
 const LOST_AFTER = 6;
+/** With fewer turns, it was only the rest of a scramble, and its time says nothing. */
+const WHOLE_SCRAMBLE = 15;
 /** Up to so many quarter turns that lead back to the start were a slip: half a turn too far, and back. */
 export const SLIP_TURNS = 4;
 const INSPECTION = 15_000;
@@ -41,8 +45,11 @@ export class SolveSession {
   facelets: Facelets = SOLVED;
   tracker: ScrambleTracker | null = null;
   inspection = true;
+  /** Milliseconds from the first to the last turn of the scramble. Null if nobody knows. */
+  scrambleTime: number | null = null;
 
   private scramble = '';
+  private scrambleSince: number | null = null;
   private readySince = 0;
   private startedAt = 0;
   private startedFrom: Facelets = SOLVED;
@@ -73,12 +80,15 @@ export class SolveSession {
   useCurrentPosition(): void {
     if (this.facelets === SOLVED || this.phase === 'solving') return;
     this.scramble = '';
+    this.scrambleTime = null;
     this.getReady();
   }
 
   reset(): void {
     this.phase = 'idle';
     this.tracker = null;
+    this.scrambleSince = null;
+    this.scrambleTime = null;
     this.motion.forget();
   }
 
@@ -87,8 +97,13 @@ export class SolveSession {
     this.facelets = applyTurn(before, turn);
 
     if (this.phase === 'scrambling') {
+      const at = hostTime ?? this.now();
+      if (this.tracker!.turns.length >= WHOLE_SCRAMBLE) this.scrambleSince ??= at;
       this.tracker!.turn(turn, this.facelets);
-      if (this.tracker!.complete) this.getReady();
+      if (this.tracker!.complete) {
+        this.scrambleTime = this.scrambleSince === null ? null : Math.round(at - this.scrambleSince);
+        this.getReady();
+      }
       else if (this.tracker!.fix.length > LOST_AFTER) this.events.onLost();
       return;
     }
@@ -147,6 +162,7 @@ export class SolveSession {
       time: Math.round(times.at(-1)!), // like in the recording, so that the steps add up to it
       penalty: this.penalty(),
       scramble: this.scramble,
+      ...(this.scrambleTime === null ? {} : { scrambled: this.scrambleTime }),
       turns: this.solution.length,
       recording: { ...createRecording(this.startedFrom, this.turns, times), ...(motion ? { motion } : {}) },
     };

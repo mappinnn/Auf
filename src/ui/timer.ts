@@ -6,8 +6,9 @@ import { Scrambler } from '../scramble/scrambler';
 import type { Scramble } from '../scramble/solver';
 import { newMilestone } from '../timer/goal';
 import { SolveSession, type SolveResult } from '../timer/session';
-import { average, bestAverage, bestSingle, finalTime, type Solve } from '../timer/stats';
+import { average, bestAverage, bestSingle, fastestScramble, finalTime, type Solve } from '../timer/stats';
 import { tell } from './parts';
+import { goTo } from './route';
 import { confirmHold, cube, expectHold, facelets, learnPicture, learnTurn, notice, playDemo, type TurnReceiver } from './cube';
 
 /** Scrambles are written for white on top and green in front. */
@@ -57,12 +58,23 @@ export const milestone = computed(() => {
 });
 // The clock never shows a solve of the demo or a guest among the user's, or the other way round.
 place.subscribe(() => void (lastSolveId.value = ''));
+/** The least time for a scramble so far, or null. */
+export const fastest = computed(() => fastestScramble(solves.value));
 /** The scramble was replaced by another way to the same position. */
 export const rerouted = signal(false);
 /** The last turn completed the way back to the scramble. */
 export const backOnTrack = signal(false);
 
 let scramble: Scramble | null = null;
+/** The cube is mixed already, so the timer begins with that. */
+let isMixed = false;
+
+/** Goes to the timer and solves the cube as it is now. */
+export function solveAsItIs(): void {
+  isMixed = facelets.value !== SOLVED;
+  goTo('timer');
+}
+
 /** Counts requests, so that an outdated answer from the solver can be ignored. */
 let request = 0;
 
@@ -83,6 +95,8 @@ export const receiver: TurnReceiver = {
   rotated: (rotation, at) => session.rotate(rotation, at),
   moved() {
     const wasSolving = session.phase === 'solving';
+    const wasMixed = isMixed;
+    isMixed = false;
     session.setFacelets(facelets.value);
     if (wasSolving && cube.value) {
       // A running solve just continues from the corrected position.
@@ -99,6 +113,11 @@ export const receiver: TurnReceiver = {
       scramble = null;
       session.reset();
       return update();
+    }
+    if (wasMixed) {
+      scramble = null;
+      session.reset();
+      return useOwnScramble();
     }
     void (scramble ? routeToScramble() : newScramble());
   },

@@ -1,13 +1,18 @@
 import { signal } from '@preact/signals';
+import { reviewCards, usualTime } from '../data/cases';
+import { isInDeck } from '../data/deck';
 import { changeSolve, removeSolve, solves } from '../data/store';
 import { methodName, type Breakdown } from '../timer/breakdown';
 import { formatSolve, formatTime, type Penalty, type Solve } from '../timer/stats';
+import { describeDue } from '../train/review';
 import { BreakdownTable, duration } from './breakdown';
+import { clock } from './clock';
 import { CoachNote } from './coach';
 import { trainCases } from './drill';
-import { factsOf } from './facts';
+import { analysisOf, factsOf } from './facts';
 import { Dialog, tell } from './parts';
 import { Replay } from './replay';
+import { SlowCases } from './slowCases';
 import { count, formatDate } from './text';
 
 const open = signal<{ id: string; at: number | null }>({ id: '', at: null });
@@ -37,9 +42,9 @@ export function SolveDialog() {
         <>
           <CoachNote solve={solve} onStart={({ kind }) => kind !== 'replay' && close()} />
           {/* Another moment to look at starts the replay anew. */}
-          <Replay key={at ?? ''} recording={solve.recording!} breakdown={facts.breakdown} pauses={facts.pauses} startAt={at} />
+          <Replay key={at ?? ''} recording={solve.recording!} breakdown={facts.breakdown} pauses={facts.pauses} analysis={analysisOf(solve)!} startAt={at} />
           <BreakdownTable breakdown={facts.breakdown} pauses={facts.pauses} bestCross={facts.bestCross} />
-          <LastLayerCases breakdown={facts.breakdown} onTrain={close} />
+          <LastLayerCases solve={solve} breakdown={facts.breakdown} onTrain={close} />
         </>
       ) : (
         <p class="muted">
@@ -74,13 +79,42 @@ export function SolveDialog() {
   );
 }
 
-function LastLayerCases({ breakdown, onTrain }: { breakdown: Breakdown; onTrain: () => void }) {
+/** The cases of the last layer next to what training says about them. */
+function LastLayerCases({ solve, breakdown, onTrain }: { solve: Solve; breakdown: Breakdown; onTrain: () => void }) {
   if (breakdown.cases.length === 0) return null;
   const ids = [...new Set(breakdown.cases.map(({ algCase }) => algCase.id))];
+  const nextReview = (id: string) => {
+    const card = isInDeck(id) && reviewCards.value.get(id);
+    return card ? describeDue(card, clock.value) : '-';
+  };
   return (
     <section class="last-layer">
       <h3>Last layer cases</h3>
-      <p>{breakdown.cases.map((look) => `${look.algCase.label} (${formatTime(duration(look))})`).join(', ')}</p>
+      <div class="table-scroll">
+        <table class="numbers">
+          <thead>
+            <tr>
+              <th scope="col">Case</th>
+              <th scope="col">Looking</th>
+              <th scope="col">Turning</th>
+              <th scope="col">In training</th>
+              <th scope="col">Review</th>
+            </tr>
+          </thead>
+          <tbody>
+            {breakdown.cases.map((look) => (
+              <tr key={look.from}>
+                <th scope="row">{look.algCase.label}</th>
+                <td>{formatTime(look.recognition)}</td>
+                <td>{formatTime(duration(look) - look.recognition)}</td>
+                <td>{formatTime(usualTime(look.algCase.id, solve.date))}</td>
+                <td>{nextReview(look.algCase.id)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <SlowCases solve={solve} />
       <button
         type="button"
         onClick={() => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildQueue, dayOf, describeDue, mix, pickNext, schedule, startOfDay, type Card, type Grade } from '../src/train/review';
+import { bringBack, buildQueue, dayOf, describeDue, isSlow, mix, pickNext, schedule, startOfDay, type Card, type Grade } from '../src/train/review';
 
 const MINUTE = 60_000;
 const NOON = new Date(2026, 2, 10, 12).getTime();
@@ -133,5 +133,34 @@ describe('queue', () => {
     expect(pickNext(queue, 'a', NOON + 2 * MINUTE)).not.toBe('a');
     expect(pickNext(queue, 'b', NOON + 2 * MINUTE)).toBe('a');
     expect(pickNext(queue, 'x', NOON)).not.toBe('a'); // not yet
+  });
+});
+
+describe('a case that was slow in a solve', () => {
+  const known: Card = { ...answer(['good', 'good', 'good', 'good']).card, due: startOfDay(dayOf(NOON) + 20) };
+
+  it('comes back on the next day, and soon after that', () => {
+    const back = bringBack(known, NOON);
+    expect(describeDue(back, NOON)).toBe('tomorrow');
+    expect(back).toEqual({ ...known, due: startOfDay(dayOf(NOON) + 1), interval: 5 });
+    // It wasn't a review, so it isn't counted as one.
+    expect(back.reviews).toBe(known.reviews);
+    const next = schedule(back, 'x', 'good', back.due, middle);
+    expect(next.interval).toBeLessThan(schedule(known, 'x', 'good', known.due, middle).interval);
+  });
+
+  it('stays as it is if it comes up by then anyway', () => {
+    for (const days of [-3, 0, 1]) {
+      const card = { ...known, due: startOfDay(dayOf(NOON) + days) };
+      expect(bringBack(card, NOON)).toBe(card);
+    }
+    const missed = schedule(known, 'x', 'again', NOON, middle);
+    expect(bringBack(missed, NOON)).toBe(missed);
+  });
+
+  it('needs a time from training to compare with', () => {
+    expect(isSlow(60_000, null)).toBe(false);
+    expect(isSlow(6950, 2000)).toBe(false);
+    expect(isSlow(7000, 2000)).toBe(true);
   });
 });

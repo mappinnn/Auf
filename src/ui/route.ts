@@ -15,5 +15,5 @@ export function goTo(next: Page): void {
 window.addEventListener('hashchange', () => void (page.value = read()));
 
 /** What the train page shows. */
-export type TrainArea = 'algorithms' | 'cross' | 'guided' | 'tactics';
+export type TrainArea = 'algorithms' | 'cross' | 'guided' | 'tactics' | 'game';
 export const trainArea = signal<TrainArea>('algorithms');

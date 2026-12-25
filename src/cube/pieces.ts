@@ -21,7 +21,8 @@ const PIECES: Piece[] = [];
 export const EDGES = PIECES.filter(({ faces }) => faces.length === 2);
 export const CORNERS = PIECES.filter(({ faces }) => faces.length === 3);
 
-const isHome = (facelets: Facelets, { faces, stickers }: Piece) =>
+/** For a corner or an edge. */
+export const isPieceHome = (facelets: Facelets, { faces, stickers }: Piece): boolean =>
   stickers.every((sticker, i) => facelets[sticker] === faces[i]);
 
 export interface Slot {
@@ -97,14 +98,12 @@ export const CROSS_VIEWS = Object.fromEntries(
 ) as Record<Face, CrossView>;
 
 export const isSlotSolved = (facelets: Facelets, { corner, edge }: Slot) =>
-  isHome(facelets, corner) && isHome(facelets, edge);
+  isPieceHome(facelets, corner) && isPieceHome(facelets, edge);
 
-export const isCornerSolved = (facelets: Facelets, { corner }: Slot) => isHome(facelets, corner);
-
-export const isEdgeSolved = (facelets: Facelets, edge: Piece) => isHome(facelets, edge);
+export const isCornerSolved = (facelets: Facelets, { corner }: Slot) => isPieceHome(facelets, corner);
 
 export const isCrossSolved = (facelets: Facelets, { crossEdges }: CrossView) =>
-  crossEdges.every((edge) => isHome(facelets, edge));
+  crossEdges.every((edge) => isPieceHome(facelets, edge));
 
 /** Cross and all four slots. */
 export const isF2lSolved = (facelets: Facelets, view: CrossView) =>

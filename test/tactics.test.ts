@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { ALL_TURNS } from '../src/cross/table';
 import { setById } from '../src/algs/library';
-import { FACES, type Face } from '../src/cube/geometry';
+import { FACES, HOLDS, type Face } from '../src/cube/geometry';
 import { applyTurn, applyTurns, invert, SOLVED, type Facelets } from '../src/cube/model';
 import { parseAlg, resolve } from '../src/cube/notation';
-import { CROSS_VIEWS } from '../src/cube/pieces';
+import { CROSS_VIEWS, isPieceHome } from '../src/cube/pieces';
 import { isRealCube } from '../src/cube/validate';
 import { holdFor, isJoined } from '../src/guide/pairs';
 import { turnTopFirst } from '../src/train/guide';
@@ -12,6 +12,7 @@ import { isGoal, makePuzzle, puzzleFrom, type Puzzle } from '../src/tactics/puzz
 import type { TacticTry } from '../src/data/records';
 import { FIRST_RATING, nextRating, nextWish, ratingOf, ratingsOf, streakOf, triesOn } from '../src/tactics/rating';
 import { dayOf } from '../src/train/review';
+import { homeWays } from '../src/tactics/search';
 import { TacticTrainer } from '../src/tactics/trainer';
 import { THEME_IDS, THEMES, type Theme } from '../src/tactics/themes';
 
@@ -157,5 +158,39 @@ describe('the rating', () => {
     const late = [...Array(3).fill('2026-12-21T23:40:00'), ...Array(2).fill('2026-12-22T00:20:00')].map((date) => attempt({ date }));
     expect(triesOn(late, day('2026-12-21'))).toHaveLength(5);
     expect(streakOf(late, day('2026-12-21'))).toBe(1);
+  });
+});
+
+describe('the way home for single pieces', () => {
+  const { slots } = CROSS_VIEWS.D;
+  const cross = CROSS_VIEWS.D.crossEdges;
+
+  it('is the shortest one and leaves everything else in', () => {
+    // A corner and an edge of different slots, a whole slot, and only corners.
+    const wishes = [[slots[0].corner, slots[1].edge], [slots[2].corner, slots[2].edge, slots[0].corner], slots.map(({ corner }) => corner)];
+    for (const wanted of wishes) {
+      for (let i = 0; i < 5; i++) {
+        const mixed = Array.from({ length: 4 }, () => ALL_TURNS[Math.floor(Math.random() * ALL_TURNS.length)]);
+        const start = applyTurns(SOLVED, mixed);
+        const isDone = (position: Facelets) => [...cross, ...wanted].every((piece) => isPieceHome(position, piece));
+        const ways = homeWays(start, 'D', wanted, 6);
+        expect(ways.length).toBeGreaterThan(0);
+        for (const way of ways) expect(isDone(applyTurns(start, way))).toBe(true);
+        // One turn less isn't enough, whatever the turns are.
+        let layer = new Set<Facelets>([start]);
+        for (let n = 0; n < ways[0].length; n++) {
+          expect([...layer].some(isDone)).toBe(false);
+          if (n < ways[0].length - 1) layer = new Set([...layer].flatMap((position) => ALL_TURNS.map((turn) => applyTurn(position, turn))));
+        }
+      }
+    }
+  });
+
+  it('gives up if it would take too long', () => {
+    // An edge that is in the wrong way round.
+    const flipped = applyTurns(SOLVED, resolve(parseAlg("U R U' R' U' F' U F U2 U R U' R' U' F' U F"), HOLDS[0]).turns);
+    const wanted = slots.flatMap(({ corner, edge }) => [corner, edge]);
+    const ways = homeWays(flipped, 'D', wanted, 4);
+    expect(ways).toEqual([]);
   });
 });

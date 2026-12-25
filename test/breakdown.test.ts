@@ -1,46 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { caseById, crossOf } from '../src/algs/library';
-import { HOLDS, type Hold } from '../src/cube/geometry';
-import { applyTurns, invert, SOLVED, type Turn } from '../src/cube/model';
-import { parseAlg, resolve } from '../src/cube/notation';
+import { HOLDS } from '../src/cube/geometry';
+import { invert } from '../src/cube/model';
 import { randomScramble } from '../src/scramble/solver';
 import { breakDown, type Learned } from '../src/timer/breakdown';
 import { cleanRecording, createRecording, readRecording } from '../src/timer/recording';
-
-const quarters = (turns: Turn[]): Turn[] =>
-  turns.flatMap(({ face, amount }): Turn[] =>
-    amount === 2 ? [{ face, amount: 1 }, { face, amount: 1 }] : [{ face, amount }],
-  );
-
-/** Plays a solve in which every part takes one second to recognise and 100 ms per turn. */
-function solveWith(parts: string[], hold: Hold) {
-  const turns: Turn[] = [];
-  const times: number[] = [];
-  const ends: number[] = [];
-  let time = -1000;
-  let held = hold;
-  for (const part of parts) {
-    const played = resolve(parseAlg(part), held);
-    held = played.hold;
-    time += 900;
-    for (const turn of quarters(played.turns)) {
-      turns.push(turn);
-      times.push((time += 100));
-    }
-    ends.push(turns.length);
-  }
-  const start = applyTurns(SOLVED, invert(turns));
-  return { recording: createRecording(start, turns, times), ends };
-}
-
-/** After every y another slot is at the front right. */
-const PAIRS = ["U (R U' R')", "y U' (R U R') U (R U R')", "y (R U R')", "y U' (R U' R') U (R U R')"];
-const CROSS = "D F' R2 B L'";
-const F_SUNE = "R U R' U R U2 R'";
-const LINE = "F R U R' U' F'";
-const T_PERM = "R U R' U' R' F R2 U' R' U' R U R' F'";
-const HEADLIGHTS = caseById('pll2-headlights')!.algs[0];
-const UA = caseById('pll2-ua')!.algs[0];
+import { CROSS, F_SUNE, HEADLIGHTS, LINE, PAIRS, quarters, solveWith, T_PERM, UA } from './solveWith';
 
 describe('breakdown', () => {
   it('finds cross, pairs, OLL and PLL on every cross colour', () => {

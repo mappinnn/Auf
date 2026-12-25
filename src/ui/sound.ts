@@ -2,6 +2,8 @@
 
 let audio: AudioContext | null = null;
 let quiet = 0;
+/** When the last tone is over, in seconds of the audio clock. */
+let end = 0;
 
 interface Tone {
   /** Hertz. */
@@ -27,15 +29,29 @@ const SOUNDS = {
 
 export type Sound = keyof typeof SOUNDS;
 
+export const play = (sound: Sound): Promise<void> => playTones(SOUNDS[sound]);
+
+/** Semitones of a scale in which any two tones sound well together. */
+const SCALE = [0, 2, 4, 7, 9, 12, 14, 16, 19];
+const CHORD = [12, 16, 19, 24];
+const semitones = (steps: number) => 293.66 * 2 ** (steps / 12);
+
+/** One tone for each right turn in a row. They climb until `full` of them are there, which gets a chord. */
+export function playStreak(streak: number, full: number): Promise<void> {
+  const at = (streak - 1) % full;
+  const tone = { pitch: semitones(SCALE[at % SCALE.length]), at: 0, length: 0.22, volume: 0.13 };
+  const chord = CHORD.map((steps, i) => ({ pitch: semitones(steps), at: 0.05 + i * 0.06, length: 0.6, volume: 0.1 }));
+  return playTones(at === full - 1 ? [tone, ...chord] : [tone]);
+}
+
 /** Needs a click or a key somewhere on the page before, which connecting the cube always is. */
-export async function play(sound: Sound): Promise<void> {
+async function playTones(tones: Tone[]): Promise<void> {
   try {
     audio ??= new AudioContext();
     clearTimeout(quiet);
     await audio.resume();
     const start = audio.currentTime + 0.01;
-    let end = start;
-    for (const { pitch, at, length, volume } of SOUNDS[sound]) {
+    for (const { pitch, at, length, volume } of tones) {
       const [tone, gain] = [audio.createOscillator(), audio.createGain()];
       tone.type = 'triangle';
       tone.frequency.value = pitch;

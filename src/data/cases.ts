@@ -1,0 +1,93 @@
+import { computed } from '@preact/signals';
+import { caseById, type AlgCase } from '../algs/library';
+import { breakDown, type Breakdown, type Learned } from '../timer/breakdown';
+import type { Recording } from '../timer/recording';
+import type { Solve } from '../timer/stats';
+import { byCase, recentTime } from '../train/insights';
+import { bringBack, isSlow, type Card } from '../train/review';
+import { attempts, cards, choices, solves } from './store';
+
+/** What training and solves together tell about every case. */
+
+export const algsOf = (item: AlgCase): string[] => [...item.algs, ...(choices.value.get(item.id)?.own ?? [])];
+/** The algorithm the user wants to learn for a case. */
+export const chosenAlg = (item: AlgCase): string => choices.value.get(item.id)?.alg ?? item.algs[0];
+
+export const attemptsByCase = computed(() => byCase(attempts.value));
+
+/** Changes only when cases may get another name: with the first training of a full case and with own algorithms. */
+const learnedNames = computed(() =>
+  [
+    ...[...attemptsByCase.value.keys()].filter((id) => ['oll', 'pll'].includes(caseById(id)?.set ?? '')),
+    ...[...choices.value.values()].flatMap(({ caseId, own = [] }) => own.map((alg) => `${caseId}: ${alg}`)),
+  ].join('\n'),
+);
+const learned: Learned = { algsOf, hasTrained: ({ id }) => attemptsByCase.value.has(id) };
+
+const known = new WeakMap<Recording, { names: string; breakdown: Breakdown | null }>();
+
+/** Null for solves without a complete recording. */
+export function breakdownOf({ recording }: Solve): Breakdown | null {
+  if (!recording) return null;
+  const names = learnedNames.value;
+  let entry = known.get(recording);
+  if (entry?.names !== names) known.set(recording, (entry = { names, breakdown: breakDown(recording, learned) }));
+  return entry.breakdown;
+}
+
+export interface SeenCase {
+  /** When the solve was finished, as an ISO date. */
+  date: string;
+  /** Milliseconds before the first turn of the case. */
+  looking: number;
+  /** Only the turning, like in training. */
+  time: number;
+}
+
+/** Older solves say little about how fast somebody is now, and there may be thousands of them. */
+const LATEST = 300;
+
+/** Last layer cases in the latest solves, oldest first. */
+export const casesInSolves = computed(() => {
+  const found = new Map<string, SeenCase[]>();
+  for (const solve of solves.value.slice(-LATEST)) {
+    for (const { algCase, recognition, start, end } of breakdownOf(solve)?.cases ?? []) {
+      const seen = { date: solve.date, looking: recognition, time: end - start - recognition };
+      const list = found.get(algCase.id);
+      if (list) list.push(seen);
+      else found.set(algCase.id, [seen]);
+    }
+  }
+  return found;
+});
+
+/** Usual time in training up to a moment. Later training doesn't make an earlier solve slow. */
+export const usualTime = (caseId: string, until: string): number | null =>
+  recentTime(attemptsByCase.value.get(caseId)?.filter(({ date }) => date < until));
+
+/** The first solve since the last review in which a case was slow. */
+function slowSolveOf(caseId: string): SeenCase | undefined {
+  const list = casesInSolves.value.get(caseId);
+  if (!list) return undefined;
+  const reviewed = attemptsByCase.value.get(caseId)?.findLast(({ grade }) => grade)?.date ?? '';
+  return list.find(({ date, looking, time }) => date > reviewed && isSlow(looking + time, usualTime(caseId, date)));
+}
+
+/** Cards that come back sooner because their case was slow in a solve, with that solve. */
+export const broughtBack = computed(() => {
+  const list = new Map<string, { card: Card; seen: SeenCase }>();
+  for (const [id, stored] of cards.value) {
+    const seen = slowSolveOf(id);
+    const card = seen && bringBack(stored, Date.parse(seen.date));
+    if (card && card !== stored) list.set(id, { card, seen });
+  }
+  return list;
+});
+
+/**
+ * The review cards as they come up. The stored ones only know about reviews. What the solves add is worked out anew
+ * each time, so a deleted solve doesn't leave anything behind.
+ */
+export const reviewCards = computed(
+  (): ReadonlyMap<string, Card> => new Map([...cards.value].map(([id, card]) => [id, broughtBack.value.get(id)?.card ?? card])),
+);

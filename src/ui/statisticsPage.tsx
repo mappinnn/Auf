@@ -2,8 +2,9 @@ import { computed, signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { useMemo, useState } from 'preact/hooks';
 import { caseById, setById, SETS, type AlgCase, type SetId } from '../algs/library';
+import { breakdownOf, reviewCards } from '../data/cases';
 import type { Attempt } from '../data/records';
-import { attempts, cards, isDemo, place, solves } from '../data/store';
+import { attempts, isDemo, place, solves } from '../data/store';
 import { methodName, STAGE_NAMES, STAGE_OF, STAGES, STEP_NAMES, wayOf, type Breakdown, type StageId, type StepId } from '../timer/breakdown';
 import type { SolveFacts } from '../timer/coach';
 import { stillIn, totalOf } from '../timer/pauses';
@@ -13,7 +14,7 @@ import { average, bestAverage, bestSingle, finalTime, formatSolve, formatTime, m
 import { attemptTime, bestOf, byCase, clockTime, isFromMemory, isTest, meanOf, RECENT, trendOf, turnSpeed } from '../train/insights';
 import { kindOf, layersOf, type Layer, type LayerKind } from '../train/layer';
 import { sessionsOf, type Session } from '../train/sessions';
-import { breakdownOf, duration, StepBar } from './breakdown';
+import { duration, StepBar } from './breakdown';
 import { showCase } from './caseDialog';
 import { CasePicture } from './casePicture';
 import { BarChart, ChartCard, LineChart, Sparkline, Tile } from './charts';
@@ -779,7 +780,7 @@ function rowsOf(list: Attempt[], { by, down }: { by: Column; down: boolean }): C
         total: meanOf(recent),
         best: best && attemptTime(best),
         trend: trendOf(items),
-        due: cards.value.get(id)?.due ?? null,
+        due: reviewCards.value.get(id)?.due ?? null,
       },
     };
   });

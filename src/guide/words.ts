@@ -1,7 +1,7 @@
 import type { AlgCase } from '../algs/library';
 import { OPPOSITE, type Face } from '../cube/geometry';
 import { applyTurn, type Facelets } from '../cube/model';
-import { CROSS_VIEWS, isEdgeSolved, type Slot } from '../cube/pieces';
+import { CROSS_VIEWS, isPieceHome, type Slot } from '../cube/pieces';
 import { COLOR_NAMES } from '../view/colors';
 import type { Plan } from './course';
 import { isJoined, whereIs, type PairParts, type PairPlan } from './pairs';
@@ -66,7 +66,7 @@ export function edgesTogether(facelets: Facelets, cross: Face): number {
   return Math.max(
     ...([0, 1, 2, 3] as const).map((amount) => {
       const turned = amount ? applyTurn(facelets, { face: cross, amount }) : facelets;
-      return crossEdges.filter((edge) => isEdgeSolved(turned, edge)).length;
+      return crossEdges.filter((edge) => isPieceHome(turned, edge)).length;
     }),
   );
 }

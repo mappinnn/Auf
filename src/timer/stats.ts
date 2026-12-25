@@ -11,6 +11,8 @@ export interface Solve {
   penalty: Penalty;
   /** Empty if the cube was scrambled by hand. */
   scramble: string;
+  /** Milliseconds from the first to the last turn of the scramble. Missing if it was done by hand, or only in part. */
+  scrambled?: number;
   /** Number of turns; a half turn counts once. */
   turns: number;
   /** Missing in solves from before the app recorded turns. */
@@ -21,6 +23,12 @@ export interface Solve {
 export function finalTime({ time, penalty }: Solve): number {
   if (penalty === 'dnf') return Infinity;
   return Math.floor(time / 10) * 10 + (penalty === '+2' ? 2000 : 0);
+}
+
+/** The least time that a scramble took, or null. */
+export function fastestScramble(solves: Solve[]): number | null {
+  const times = solves.flatMap(({ scrambled }) => scrambled ?? []);
+  return times.length ? times.reduce((a, b) => Math.min(a, b)) : null;
 }
 
 /** Averages are rounded to hundredths, single times are cut off. */

@@ -1,6 +1,7 @@
 import type { ComponentChildren } from 'preact';
 import { useMemo, useState } from 'preact/hooks';
 import { caseById, setById } from '../algs/library';
+import { attemptsByCase } from '../data/cases';
 import type { Attempt } from '../data/records';
 import { attempts, removeAttempt } from '../data/store';
 import { formatTime } from '../timer/stats';
@@ -11,7 +12,7 @@ import { Difference } from './breakdown';
 import { CasePicture } from './casePicture';
 import { showCase } from './caseDialog';
 import { ChartCard, Sparkline, StackChart, Tile } from './charts';
-import { attemptsByCase, bestLayers, LAYER_NAMES, trainCases } from './drill';
+import { bestLayers, LAYER_NAMES, trainCases } from './drill';
 import { OUTCOMES } from './insights';
 import { Icon, tell } from './parts';
 import { axisTime, count, describeChange, formatDate, isSameDay, percent, period, practiceTime, shortDate, timeOfDay } from './text';

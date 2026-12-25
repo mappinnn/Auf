@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { storeBackup } from '../server/backup';
 import { SOLVED } from '../src/cube/model';
-import type { Attempt, CrossTry } from '../src/data/records';
+import type { Attempt, CrossTry, GameRound } from '../src/data/records';
 import type { Solve } from '../src/timer/stats';
 import { schedule } from '../src/train/review';
 
@@ -408,6 +408,35 @@ describe('crosses', () => {
   });
 });
 
+const gameRound: GameRound = {
+  id: 'game-1', date: '2026-12-22T10:00:00.000Z', score: 40, streak: 12, mistakes: 3, time: 61_000, turns: { "B'": [3, 3600], R2: [2, 1500] },
+};
+
+describe('rounds of the scramble game', () => {
+  it('are kept, move to another browser, and damaged ones are left out', async () => {
+    const page = await openPage();
+    await page.addGame(gameRound);
+    expect((await openPage()).games.value).toEqual([gameRound]);
+    const text = page.createBackup();
+    const other = await openPage(`games-${run}`);
+    expect(await other.importData(other.readBackup(text).data)).toMatchObject({ solves: 0, games: 1, isSaved: true });
+    expect(await other.importData(other.readBackup(text).data)).toMatchObject({ games: 0 });
+    expect(other.games.value).toEqual([gameRound]);
+    const damaged = [{ ...gameRound, score: 0 }, { ...gameRound, time: 'long' }, { ...gameRound, date: 'never' }, null, { ...gameRound, turns: { ...gameRound.turns, X: [1, 2], R: [1], U: ['a', 2] } }];
+    const { data, damaged: count } = page.readBackup(JSON.stringify({ app: 'cube-timer', games: damaged }));
+    expect(data.games).toEqual([gameRound]);
+    expect(count).toBe(4);
+  });
+
+  it('leave the time of a normal scramble with its solve', async () => {
+    const page = await openPage();
+    await page.addSolve({ ...(oldSolves[0] as Solve), scrambled: 21_000 });
+    expect((await openPage()).solves.value[0].scrambled).toBe(21_000);
+    const { data } = page.readBackup(JSON.stringify({ app: 'cube-timer', solves: [page.solves.value[0], { ...oldSolves[1], scrambled: -4 }] }));
+    expect(data.solves.map(({ scrambled }) => scrambled)).toEqual([21_000, undefined]);
+  });
+});
+
 describe('backup', () => {
   it('restores everything into an empty browser and adds only what is missing elsewhere', async () => {
     storage.set('cube-timer.solves', JSON.stringify(oldSolves));
@@ -418,9 +447,9 @@ describe('backup', () => {
 
     storage.clear();
     const other = await openPage(`other-${run}`);
-    expect(await other.importData(other.readBackup(text).data)).toEqual({ solves: 2, attempts: 1, cards: 1, crosses: 1, guided: 0, tactics: 0, algs: 0, isSaved: true });
+    expect(await other.importData(other.readBackup(text).data)).toEqual({ solves: 2, attempts: 1, cards: 1, crosses: 1, guided: 0, tactics: 0, games: 0, algs: 0, isSaved: true });
     expect(other.ownData()).toEqual(page.ownData());
-    expect(await other.importData(other.readBackup(text).data)).toEqual({ solves: 0, attempts: 0, cards: 0, crosses: 0, guided: 0, tactics: 0, algs: 0, isSaved: true });
+    expect(await other.importData(other.readBackup(text).data)).toEqual({ solves: 0, attempts: 0, cards: 0, crosses: 0, guided: 0, tactics: 0, games: 0, algs: 0, isSaved: true });
     expect((await openPage(`other-${run}`)).ownData()).toEqual(page.ownData());
   });
 
@@ -477,7 +506,7 @@ describe('backup files', () => {
   it('keeps an older copy that knows more of anything', async () => {
     const day = new Date(2026, 0, 5);
     const full = {
-      solves: [{ id: 'a' }], attempts: [{ id: 'b' }], crosses: [{ id: 'c' }], guided: [{ id: 'd' }], tactics: [{ id: 'e' }],
+      solves: [{ id: 'a' }], attempts: [{ id: 'b' }], crosses: [{ id: 'c' }], guided: [{ id: 'd' }], tactics: [{ id: 'e' }], games: [{ id: 'f' }],
       cards: [{ caseId: 'pll-h', reviews: 4 }], choices: [{ caseId: 'pll-h', own: ['M2 U M2 U2 M2 U M2'] }],
     };
     const less: object[] = [

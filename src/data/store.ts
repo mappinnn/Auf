@@ -10,6 +10,7 @@ import {
   readChoice,
   readCross,
   readData,
+  readGame,
   readGuided,
   readSettings,
   readSolve,
@@ -18,6 +19,7 @@ import {
   type Choice,
   type CrossTry,
   type Data,
+  type GameRound,
   type GuidedSolve,
   type Settings,
   type TacticTry,
@@ -36,6 +38,7 @@ export const choices = signal<ReadonlyMap<string, Choice>>(new Map());
 export const crosses = signal<CrossTry[]>([]);
 export const guided = signal<GuidedSolve[]>([]);
 export const tactics = signal<TacticTry[]>([]);
+export const games = signal<GameRound[]>([]);
 export const settings = signal<Settings>(loadSettings());
 
 /**
@@ -72,7 +75,7 @@ export const storageProblem = signal('');
 export const changes = signal(0);
 export const isEmpty = computed(
   () =>
-    solves.value.length + attempts.value.length + cards.value.size + choices.value.size + crosses.value.length + guided.value.length + tactics.value.length === 0,
+    solves.value.length + attempts.value.length + cards.value.size + choices.value.size + crosses.value.length + guided.value.length + tactics.value.length + games.value.length === 0,
 );
 
 type Change = Parameters<Database['change']>[0];
@@ -171,6 +174,7 @@ async function load(db: Database): Promise<{ data: Data; failed: Set<Table> }> {
     crosses: keep((await read('crosses')).map(readCross)).sort(byDate),
     guided: keep((await read('guided')).map(readGuided)).sort(byDate),
     tactics: keep((await read('tactics')).map(readTactic)).sort(byDate),
+    games: keep((await read('games')).map(readGame)).sort(byDate),
   };
   return { data, failed };
 }
@@ -200,6 +204,7 @@ async function refresh(): Promise<void> {
     crosses: overlay(data.crosses, 'crosses', ({ id }) => id).sort(byDate),
     guided: overlay(data.guided, 'guided', ({ id }) => id).sort(byDate),
     tactics: overlay(data.tactics, 'tactics', ({ id }) => id).sort(byDate),
+    games: overlay(data.games, 'games', ({ id }) => id).sort(byDate),
   };
   if (place.value === 'own') show(current);
   else places[0].data = current;
@@ -417,6 +422,11 @@ export function addTactic(item: TacticTry): Promise<void> {
   return persist({ put: { tactics: [item] } });
 }
 
+export function addGame(item: GameRound): Promise<void> {
+  games.value = [...games.value, item];
+  return persist({ put: { games: [item] } });
+}
+
 export const changeChoice = (caseId: string, change: Partial<Choice>): Promise<void> => changeChoices(new Map([[caseId, change]]));
 
 function changeChoices(changes: Map<string, Partial<Choice>>): Promise<void> {
@@ -452,6 +462,7 @@ const exportData = (): Data => ({
   crosses: crosses.value,
   guided: guided.value,
   tactics: tactics.value,
+  games: games.value,
 });
 
 /** The user's own data and settings, whoever is solving at the moment. For backups and comparisons. */
@@ -470,6 +481,7 @@ export interface ImportResult {
   crosses: number;
   guided: number;
   tactics: number;
+  games: number;
   /** False if the browser couldn't store them yet. */
   isSaved: boolean;
 }
@@ -485,6 +497,7 @@ export async function importData(data: Data): Promise<ImportResult> {
   const newCrosses = missing(data.crosses, crosses.value);
   const newGuided = missing(data.guided, guided.value);
   const newTactics = missing(data.tactics, tactics.value);
+  const newGames = missing(data.games, games.value);
   const newCards = data.cards.filter((card) => card.reviews > (cards.value.get(card.caseId)?.reviews ?? -1));
   // Which cases come up in reviews is a setting, and those only come back on a new computer.
   const isNew = isEmpty.value;
@@ -505,10 +518,11 @@ export async function importData(data: Data): Promise<ImportResult> {
   crosses.value = [...crosses.value, ...newCrosses].sort(byDate);
   guided.value = [...guided.value, ...newGuided].sort(byDate);
   tactics.value = [...tactics.value, ...newTactics].sort(byDate);
+  games.value = [...games.value, ...newGames].sort(byDate);
   cards.value = new Map([...cards.value, ...newCards.map((card) => [card.caseId, card] as const)]);
   choices.value = new Map([...choices.value, ...newChoices.map((choice) => [choice.caseId, choice] as const)]);
   await persist({
-    put: { solves: newSolves, attempts: newAttempts, cards: newCards, choices: newChoices, crosses: newCrosses, guided: newGuided, tactics: newTactics },
+    put: { solves: newSolves, attempts: newAttempts, cards: newCards, choices: newChoices, crosses: newCrosses, guided: newGuided, tactics: newTactics, games: newGames },
   });
   return {
     solves: newSolves.length,
@@ -517,6 +531,7 @@ export async function importData(data: Data): Promise<ImportResult> {
     crosses: newCrosses.length,
     guided: newGuided.length,
     tactics: newTactics.length,
+    games: newGames.length,
     algs,
     isSaved: unsaved.size === 0,
   };
@@ -650,5 +665,6 @@ function show(data: Data): void {
     crosses.value = data.crosses;
     guided.value = data.guided;
     tactics.value = data.tactics;
+    games.value = data.games;
   });
 }

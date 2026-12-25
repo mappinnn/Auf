@@ -6,7 +6,7 @@ import { solveDuration, type TimedTurn } from '../timer/duration';
 import { recordTurns, type Recording } from '../timer/recording';
 import { asSeenBy } from '../train/setup';
 import { ALL_THE_WAY, IN_CASE, Repeats, type Meaning } from '../train/signs';
-import { CROSS_VIEWS, isEdgeSolved } from '../cube/pieces';
+import { CROSS_VIEWS, isPieceHome } from '../cube/pieces';
 import { bestCross, crossLength } from './table';
 
 /**
@@ -197,7 +197,7 @@ export class CrossTrainer {
     this.tracker = null;
     this.missing = {
       turns: crossLength(this.facelets, this.cross),
-      edges: CROSS_VIEWS[this.cross].crossEdges.filter((edge) => isEdgeSolved(this.facelets, edge)).length,
+      edges: CROSS_VIEWS[this.cross].crossEdges.filter((edge) => isPieceHome(this.facelets, edge)).length,
     };
     this.onDone({
       best: this.best.length,

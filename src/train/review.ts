@@ -45,6 +45,9 @@ export function startOfDay(day: number): number {
   return new Date(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), DAY_STARTS_AT).getTime();
 }
 
+/** Days between reviews when a card starts again. It was known once, so not from the very beginning. */
+const afterMiss = (interval: number): number => Math.max(1, Math.round(interval * 0.25));
+
 /** Schedules a card after an answer. `card` is null the first time. `random` spreads cards over days. */
 export function schedule(card: Card | null, caseId: string, grade: Grade, now: number, random = Math.random): Card {
   const base: Card = card ?? {
@@ -95,7 +98,7 @@ export function schedule(card: Card | null, caseId: string, grade: Grade, now: n
     case 'again':
       next.lapses++;
       next.ease = Math.max(MIN_EASE, base.ease - 0.2);
-      next.interval = Math.max(1, Math.round(base.interval * 0.25));
+      next.interval = afterMiss(base.interval);
       return wait(LEARNING_STEPS.length - 1);
     case 'hard':
       next.ease = Math.max(MIN_EASE, base.ease - 0.15);
@@ -106,6 +109,22 @@ export function schedule(card: Card | null, caseId: string, grade: Grade, now: n
       next.ease = base.ease + 0.15;
       return comeBackIn(spread(Math.max(good + 1, (base.interval + late) * base.ease * 1.3)));
   }
+}
+
+/** So many milliseconds longer than in training, and somebody had to think or went wrong. */
+const SLOWER = 5000;
+
+/** Whether a case took somebody much longer in a real solve than usual in training. Unknown without a time from there. */
+export const isSlow = (time: number, usual: number | null): boolean => usual !== null && time >= usual + SLOWER;
+
+/**
+ * A card after its case was slow in a solve: it comes back on the next day, and the breaks after that are short again,
+ * like after a miss. Cards that come up by then anyway stay as they are.
+ */
+export function bringBack(card: Card, now: number): Card {
+  const due = startOfDay(dayOf(now) + 1);
+  if (card.state === 'learning' || card.due <= due) return card;
+  return { ...card, due, interval: afterMiss(card.interval) };
 }
 
 export interface Queue {
@@ -124,7 +143,7 @@ export function mix(sets: string[][]): string[] {
 }
 
 /** `caseIds` are the cases of the deck, in the order in which new ones come up. */
-export function buildQueue(caseIds: string[], cards: Map<string, Card>, newPerDay: number, now: number): Queue {
+export function buildQueue(caseIds: string[], cards: ReadonlyMap<string, Card>, newPerDay: number, now: number): Queue {
   const today = dayOf(now);
   const known = caseIds.flatMap((id) => cards.get(id) ?? []);
   // Those that have left the deck since then count as well.

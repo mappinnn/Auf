@@ -1,42 +1,33 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { applyTurn, formatTurn, type Facelets } from '../cube/model';
-import { countTurns, STEP_NAMES, type Breakdown, type StepId } from '../timer/breakdown';
+import { applyTurn, applyTurns, formatTurn, type Facelets } from '../cube/model';
+import { nameOf, type Analysis, type Detour } from '../timer/analysis';
+import { countTurns, STEP_NAMES, type Breakdown } from '../timer/breakdown';
 import { totalOf, type Pause } from '../timer/pauses';
 import { readRecording, type Recording } from '../timer/recording';
 import { formatTime } from '../timer/stats';
+import { trainingHold } from '../train/hold';
 import { asSeenBy } from '../train/setup';
 import { CubeView } from '../view/cubeView';
+import { describeDetour, describePause, EveryTurn, explainDetour, type Way } from './analysis';
 import { duration } from './breakdown';
-import { trainingHold } from '../train/hold';
-import { Icon } from './parts';
+import { Choice, Icon } from './parts';
 import { count, percent } from './text';
-
-const PARTS: Record<string, string> = {
-  'Top cross': 'the top cross',
-  'Place edges': 'placing the edges',
-  'Place corners': 'placing the corners',
-  'Turn corners': 'turning the corners',
-};
-const STEPS: Partial<Record<StepId, string>> = { cross: 'the cross', oll: 'the OLL', pll: 'the PLL' };
-
-/** "Before pair 2", "During the cross". */
-export function describePause({ step, part, isBefore }: Pause): string {
-  const what =
-    part === null
-      ? (STEPS[step] ?? STEP_NAMES[step].toLowerCase())
-      : (PARTS[part] ?? (step === 'oll' || step === 'pll' ? `the ${STEP_NAMES[step]} ${part.toLowerCase()}` : part.toLowerCase()));
-  return `${isBefore ? 'Before' : 'During'} ${what}`;
-}
+import { TurnList } from './turns';
 
 /** Without pauses, nothing in the replay takes longer than this. */
 const SHORT = 300;
 const SHOWN = 6;
+/** Slow enough to follow a way that somebody sees for the first time. */
+const TURN_EVERY = 750;
+
+/** Something that took time: a stop or a detour. */
+type Loss = { time: number; start: number; index: number } & ({ pause: Pause; detour?: undefined } | { detour: Detour; pause?: undefined });
 
 /**
- * Plays the solve again in 3D, at the speed it happened. The bar shows the whole solve: full where the cube turned,
- * pale where the hands stood still.
+ * Plays the solve again in 3D, at the speed it happened, and tells what took time. The bar shows the whole solve: full
+ * where the cube turned, pale where the hands stood still.
  */
-export function Replay({ recording, breakdown, pauses, startAt }: { recording: Recording; breakdown: Breakdown; pauses: Pause[]; startAt: number | null }) {
+export function Replay({ recording, breakdown, pauses, analysis, startAt }: { recording: Recording; breakdown: Breakdown; pauses: Pause[]; analysis: Analysis; startAt: number | null }) {
   const { turns, states, hold } = useMemo(() => {
     const list = readRecording(recording);
     const positions: Facelets[] = [recording.start];
@@ -47,6 +38,11 @@ export function Replay({ recording, breakdown, pauses, startAt }: { recording: R
   const [playing, setPlaying] = useState(false);
   const [isBrisk, setBrisk] = useState(false);
   const [showsAll, setShowsAll] = useState(false);
+  const [list, setList] = useState<'losses' | 'turns'>('losses');
+  const [detour, setDetour] = useState<Detour | null>(null);
+  const [way, setWay] = useState<Way | null>(null);
+  /** Turns of the better way that the picture has shown. */
+  const [done, setDone] = useState(0);
   const section = useRef<HTMLElement>(null);
   const place = useRef<HTMLDivElement>(null);
   const view = useRef<CubeView | null>(null);
@@ -61,6 +57,7 @@ export function Replay({ recording, breakdown, pauses, startAt }: { recording: R
   }, []);
 
   useEffect(() => {
+    if (way) return;
     if (index === shown.current + 1) view.current!.turn(turns[index - 1].turn, states[index]);
     else if (index !== shown.current) view.current!.show(states[index]);
     shown.current = index;
@@ -69,7 +66,19 @@ export function Replay({ recording, breakdown, pauses, startAt }: { recording: R
     const wait = turns[index].time - (index ? turns[index - 1].time : 0);
     const timer = setTimeout(() => setIndex(index + 1), index ? (isBrisk ? Math.min(wait, SHORT) : wait) : 400);
     return () => clearTimeout(timer);
-  }, [index, playing, isBrisk]);
+  }, [index, playing, isBrisk, way]);
+
+  useEffect(() => {
+    if (!way) return;
+    const position = applyTurns(states[way.index], way.turns.slice(0, done));
+    if (done) view.current!.turn(way.turns[done - 1], position);
+    else view.current!.show(position);
+    // The picture isn't at any point of the solve now.
+    shown.current = -1;
+    if (done === way.turns.length) return;
+    const timer = setTimeout(() => setDone(done + 1), TURN_EVERY);
+    return () => clearTimeout(timer);
+  }, [way, done]);
 
   const turnCount = useMemo(() => countTurns(turns.map(({ turn }) => turn)), [turns]);
   const total = turns.at(-1)!.time;
@@ -77,48 +86,106 @@ export function Replay({ recording, breakdown, pauses, startAt }: { recording: R
   const time = index ? turns[index - 1].time : 0;
   const pause = pauses.find((item) => item.index === index);
   const stood = totalOf(pauses);
-  const longest = [...pauses].sort((a, b) => b.time - a.time).slice(0, showsAll ? pauses.length : SHOWN);
-  const jump = (next: number) => {
+  const losses = [
+    ...pauses.map((item): Loss => ({ time: item.time, start: item.start, index: item.index, pause: item })),
+    ...analysis.detours.map((item): Loss => ({ time: item.time, start: item.start, index: item.index, detour: item })),
+  ].sort((a, b) => b.time - a.time);
+
+  const jump = (next: number, to: Detour | null = null) => {
     setPlaying(false);
+    setWay(null);
+    setDetour(to);
     setIndex(next);
+  };
+  const show = (next: Way) => {
+    setPlaying(false);
+    setIndex(next.index);
+    setDone(0);
+    setWay({ ...next });
+    // On a phone, the list is below the cube.
+    place.current!.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   };
   const at = (ms: number) => `${total ? (ms / total) * 100 : 0}%`;
 
   return (
     <section class="replay" ref={section}>
-      <h3>Replay</h3>
       <div class="replay-stage">
-        <div class="cube" ref={place} role="img" aria-label="3D replay of the solve" />
-        <div class="pauses">
-          {pauses.length === 0 ? (
-            <p>
-              <b>No stop longer than a second.</b> You kept turning from start to end.
-            </p>
+        <div class="cube" ref={place} role="img" aria-label={way ? 'A shorter way in 3D' : '3D replay of the solve'} />
+        <div class="replay-side">
+          <Choice
+            label="Analysis"
+            value={list}
+            options={[
+              ['losses', 'What took time'],
+              ['turns', 'Every turn'],
+            ]}
+            onChange={setList}
+          />
+          {list === 'turns' ? (
+            <EveryTurn analysis={analysis} hold={hold} index={way ? null : index} onJump={jump} onShow={show} />
           ) : (
-            <>
+            <div class="losses">
               <p>
-                You stood still for <b>{formatTime(stood)}</b>, {percent(stood, total)} of the time.
+                {pauses.length === 0 ? (
+                  <>
+                    <b>No stop longer than a second.</b> You kept turning from start to end.
+                  </>
+                ) : (
+                  <>
+                    You stood still for <b>{formatTime(stood)}</b>, {percent(stood, total)} of the time.
+                  </>
+                )}
               </p>
               <ol>
-                {longest.map((item) => (
-                  <li key={item.index}>
-                    <button type="button" class="pause" aria-pressed={item.index === index} onClick={() => jump(item.index)}>
+                {losses.slice(0, showsAll ? losses.length : SHOWN).map((item) => (
+                  <li key={`${item.index} ${item.detour ? 'detour' : 'stop'}`}>
+                    <button
+                      type="button"
+                      class="loss"
+                      aria-pressed={item.detour ? item.detour === detour : !detour && !way && item.index === index}
+                      onClick={() => jump(item.index, item.detour ?? null)}
+                    >
                       <b>{(item.time / 1000).toFixed(1)} s</b>
-                      <span>{describePause(item)}</span>
+                      <span>{item.detour ? describeDetour(item.detour) : describePause(item.pause)}</span>
                       <small>at {formatTime(item.start)}</small>
                     </button>
                   </li>
                 ))}
               </ol>
-              {pauses.length > SHOWN && (
+              {losses.length > SHOWN && (
                 <button type="button" class="link" onClick={() => setShowsAll(!showsAll)}>
-                  {showsAll ? 'Only the longest' : `All ${pauses.length} stops`}
+                  {showsAll ? 'Only the longest' : `All ${losses.length}`}
                 </button>
               )}
-            </>
+            </div>
           )}
         </div>
       </div>
+      {way ? (
+        <div class="way" role="status">
+          <p>
+            <b>{way.name}</b> in {count(way.turns.length, 'turn')}
+          </p>
+          <TurnList turns={way.turns} hold={hold} done={done} label={`${way.name}, a shorter way`} />
+          <div class="way-actions">
+            <button type="button" onClick={() => show(way)}>
+              Play again
+            </button>
+            <button type="button" onClick={() => jump(way.index, detour)}>
+              Back to your solve
+            </button>
+          </div>
+        </div>
+      ) : (
+        detour && (
+          <div class="way" role="status">
+            <p>{explainDetour(detour, hold)}</p>
+            <button type="button" onClick={() => show({ name: nameOf(detour.line), index: detour.index, turns: detour.better })}>
+              <Icon name="play" /> Show {detour.line.algCase ? 'the algorithm' : 'the shortest way'}
+            </button>
+          </div>
+        )
+      )}
       <div class="replay-controls">
         <button
           type="button"
@@ -126,6 +193,8 @@ export function Replay({ recording, breakdown, pauses, startAt }: { recording: R
           aria-label={playing ? 'Pause' : 'Play'}
           onClick={() => {
             if (!playing && index >= turns.length) setIndex(0);
+            setWay(null);
+            setDetour(null);
             setPlaying(!playing);
           }}
         >

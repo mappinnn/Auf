@@ -1,6 +1,6 @@
 import { setById, type SetId } from '../algs/library';
+import { reviewCards } from '../data/cases';
 import { deck } from '../data/deck';
-import { cards } from '../data/store';
 import { dayOf, startOfDay } from '../train/review';
 import { BarChart, ChartCard } from './charts';
 import { practiceDay } from './clock';
@@ -12,7 +12,7 @@ export function ReviewForecast({ set }: { set?: SetId }) {
   const today = practiceDay.value;
   const counts = Array.from({ length: DAYS }, () => 0);
   for (const item of deck.value) {
-    const card = cards.value.get(item.id);
+    const card = reviewCards.value.get(item.id);
     if (!card || (set && item.set !== set)) continue;
     const day = Math.max(0, dayOf(card.due) - today);
     if (day < DAYS) counts[day]++;

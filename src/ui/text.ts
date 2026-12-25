@@ -44,6 +44,9 @@ export function practiceTime(ms: number): string {
   return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 }
 
+/** "18.4 s". */
+export const inSeconds = (ms: number): string => `${(ms / 1000).toFixed(1)} s`;
+
 /** "12 s", "12.5 s" or "1:05", as exact as the distance between two such labels needs it. */
 export function axisTime(ms: number, step: number): string {
   const digits = step % 1000 === 0 ? 0 : step % 100 === 0 ? 1 : 2;

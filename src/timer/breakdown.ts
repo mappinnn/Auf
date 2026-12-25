@@ -184,7 +184,7 @@ type LastLayer = Pick<Breakdown, 'steps' | 'cases'>;
 type NameOf = (from: number, to: number, half: AlgCase, full: AlgCase) => AlgCase;
 
 /** Whether the turns are one of the algorithms, from any side. The top may be lined up before and after it. */
-function isAlgOf(algs: string[], turns: Turn[], cross: Face): boolean {
+export function isAlgOf(algs: string[], turns: Turn[], cross: Face): boolean {
   const top = OPPOSITE[cross];
   const read = (list: Turn[]) => {
     const all = [...simplify(list)];

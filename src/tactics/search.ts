@@ -74,22 +74,51 @@ function distances(slot: Slot, goal: 'home' | 'joined', cross: Face): Uint8Array
   return table;
 }
 
+/** Two pieces that have to get somewhere, with a table that tells how far it is. For a single piece, both are the same. */
+interface Goal {
+  pieces: [Piece, Piece];
+  table: Uint8Array;
+}
+
 /** Every shortest way that solves the cross again, keeps the pairs that are in, and brings one pair home or together. */
 export function pairWays(start: Facelets, cross: Face, slot: Slot, goal: 'home' | 'joined', most: number): Turn[][] {
-  const { crossEdges, slots } = CROSS_VIEWS[cross];
-  const pairs = slots.flatMap((other) =>
-    other === slot ? [{ slot, table: distances(slot, goal, cross) }] : isSlotSolved(start, other) ? [{ slot: other, table: distances(other, 'home', cross) }] : [],
-  );
+  const goals = CROSS_VIEWS[cross].slots.flatMap((other): Goal[] => {
+    const pieces: Goal['pieces'] = [other.corner, other.edge];
+    if (other === slot) return [{ pieces, table: distances(slot, goal, cross) }];
+    return isSlotSolved(start, other) ? [{ pieces, table: distances(other, 'home', cross) }] : [];
+  });
+  return waysTo(start, cross, goals, most);
+}
+
+const singles = new Map<number, Uint8Array>();
+function distancesOf(piece: Piece): Uint8Array {
+  const home = markOf(piece);
+  let table = singles.get(home);
+  if (!table) singles.set(home, (table = pairDistances([[home, home]])));
+  return table;
+}
+
+/** Every shortest way that solves the cross again and has all of these pieces of the first two layers at home. */
+export function homeWays(start: Facelets, cross: Face, wanted: Piece[], most: number): Turn[][] {
+  const goals = CROSS_VIEWS[cross].slots.flatMap((slot): Goal[] => {
+    const { corner, edge } = slot;
+    if (wanted.includes(corner) && wanted.includes(edge)) return [{ pieces: [corner, edge], table: distances(slot, 'home', cross) }];
+    return [corner, edge].filter((piece) => wanted.includes(piece)).map((piece) => ({ pieces: [piece, piece], table: distancesOf(piece) }));
+  });
+  return waysTo(start, cross, goals, most);
+}
+
+function waysTo(start: Facelets, cross: Face, goals: Goal[], most: number): Turn[][] {
   const toCross = crossDistance(cross);
-  const edges = crossEdges.map((edge) => {
+  const edges = CROSS_VIEWS[cross].crossEdges.map((edge) => {
     const at = whereIs(start, edge);
     // The sticker in the colour of the cross.
     return edge.faces[0] === cross ? at : EDGES.find(({ stickers }) => stickers.includes(at))!.stickers.find((i) => i !== at)!;
   });
-  const first = [...edges, ...pairs.flatMap(({ slot: { corner, edge } }) => [whereIs(start, corner), whereIs(start, edge)])];
+  const first = [...edges, ...goals.flatMap(({ pieces }) => pieces.map((piece) => whereIs(start, piece)))];
   const missing = (at: ArrayLike<number>): number => {
     let most = toCross(at[0], at[1], at[2], at[3]);
-    for (let i = 0; i < pairs.length; i++) most = Math.max(most, pairs[i].table[at[4 + 2 * i] * 54 + at[5 + 2 * i]]);
+    for (let i = 0; i < goals.length; i++) most = Math.max(most, goals[i].table[at[4 + 2 * i] * 54 + at[5 + 2 * i]]);
     return most;
   };
   const ways: Turn[][] = [];

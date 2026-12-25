@@ -7,6 +7,8 @@ import { FACE_COLORS } from './colors';
 const TURN_MS = 110;
 /** Enough of an angle to see the top and the right side besides the front. */
 const TILT = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.48, -0.58, 0));
+const FIELD_OF_VIEW = 26;
+const DISTANCE = 12.4;
 /** The gyro may drift this far before a position known for sure corrects it. */
 const DRIFT = THREE.MathUtils.degToRad(40);
 
@@ -31,7 +33,7 @@ function rotationOf({ up, front }: Hold): THREE.Quaternion {
   return new THREE.Quaternion().setFromRotationMatrix(matrix).invert();
 }
 
-function roundedSquare(size: number, radius: number): THREE.ShapeGeometry {
+export function roundedSquare(size: number, radius: number): THREE.ShapeGeometry {
   const half = size / 2;
   const shape = new THREE.Shape();
   shape.moveTo(-half + radius, -half);
@@ -41,6 +43,17 @@ function roundedSquare(size: number, radius: number): THREE.ShapeGeometry {
   shape.lineTo(-half, -half + radius).quadraticCurveTo(-half, -half, -half + radius, -half);
   return new THREE.ShapeGeometry(shape, 6);
 }
+
+/** Something around the cube that never stands still. */
+export interface Backdrop {
+  readonly group: THREE.Object3D;
+  readonly fog: THREE.Fog;
+  /** Goes on by so many seconds. It also tells where the cube and the camera are. */
+  tick(seconds: number, camera: THREE.PerspectiveCamera, cube: THREE.Object3D, size: { width: number; height: number }): void;
+  dispose(): void;
+}
+/** After a break, a backdrop doesn't jump ahead. */
+const LONGEST_STEP = 0.05;
 
 interface Animation {
   pivot: THREE.Group;
@@ -58,7 +71,7 @@ interface Animation {
 export class CubeView {
   private readonly renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   private readonly scene = new THREE.Scene();
-  private readonly camera = new THREE.PerspectiveCamera(26, 1, 1, 50);
+  private readonly camera = new THREE.PerspectiveCamera(FIELD_OF_VIEW, 1, 1, 200);
   private readonly cube = new THREE.Group();
   private readonly pieces: THREE.Group[] = [];
   private readonly stickers: THREE.Mesh[] = [];
@@ -70,6 +83,8 @@ export class CubeView {
   private readonly reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
   private animation: Animation | null = null;
+  private backdrop: Backdrop | null = null;
+  private tickedAt = 0;
   private readonly orientation = new THREE.Quaternion();
   /** How the cube is supposed to be held. */
   private hold = new THREE.Quaternion();
@@ -81,7 +96,7 @@ export class CubeView {
 
   constructor(private readonly host: HTMLElement) {
     this.materials = Object.fromEntries(
-      FACES.map((face) => [face, new THREE.MeshLambertMaterial({ color: FACE_COLORS[face] })]),
+      FACES.map((face) => [face, new THREE.MeshLambertMaterial({ color: FACE_COLORS[face], fog: false })]),
     );
     this.faded = Object.fromEntries(
       FACES.map((face) => [face, new THREE.MeshLambertMaterial({ color: new THREE.Color(FACE_COLORS[face]).lerp(FADED, FADE) })]),
@@ -93,7 +108,7 @@ export class CubeView {
     const light = new THREE.DirectionalLight('#ffffff', 1.1);
     light.position.set(2, 5, 7);
     this.scene.add(light);
-    this.camera.position.z = 12.4;
+    this.camera.position.z = DISTANCE;
 
     host.append(this.renderer.domElement);
     this.resizing.observe(host);
@@ -123,6 +138,29 @@ export class CubeView {
       const isLit = !lit || TOGETHER[i].length === 1 || lit.has(pieceKey(TOGETHER[i].map((at) => shown[at])));
       sticker.material = (isLit ? this.materials : this.faded)[shown[i]];
     });
+    this.draw();
+  }
+
+  /** Puts something around the cube, or takes it away again. */
+  setBackdrop(backdrop: Backdrop | null): void {
+    if (this.backdrop) {
+      this.scene.remove(this.backdrop.group);
+      this.backdrop.dispose();
+    }
+    this.backdrop = backdrop;
+    this.scene.fog = backdrop?.fog ?? null;
+    this.tickedAt = performance.now();
+    if (backdrop) this.scene.add(backdrop.group);
+    else {
+      const { camera, cube } = this;
+      camera.fov = FIELD_OF_VIEW;
+      camera.position.set(0, 0, DISTANCE);
+      camera.quaternion.identity();
+      camera.clearViewOffset();
+      cube.position.set(0, 0, 0);
+      cube.scale.setScalar(1);
+      this.resize();
+    }
     this.draw();
   }
 
@@ -195,7 +233,7 @@ export class CubeView {
 
   private build(): void {
     const body = new THREE.BoxGeometry(0.97, 0.97, 0.97);
-    const plastic = new THREE.MeshLambertMaterial({ color: '#17191b' });
+    const plastic = new THREE.MeshLambertMaterial({ color: '#17191b', fog: false });
     const square = roundedSquare(0.88, 0.13);
     const at = new Map<string, THREE.Group>();
 
@@ -236,7 +274,7 @@ export class CubeView {
     this.draw();
   }
 
-  /** Renders only while something moves, so an idle page uses no power. */
+  /** Renders only while something moves, so an idle page uses no power. A backdrop always moves. */
   private draw(): void {
     this.frame ||= requestAnimationFrame(this.render);
   }
@@ -252,6 +290,13 @@ export class CubeView {
     }
     if (this.cube.quaternion.angleTo(this.orientation) > 0.002) {
       this.cube.quaternion.slerp(this.orientation, 0.35);
+      this.draw();
+    }
+    if (this.backdrop) {
+      const now = performance.now();
+      const { clientWidth: width, clientHeight: height } = this.host;
+      if (width && height) this.backdrop.tick(Math.min((now - this.tickedAt) / 1000, LONGEST_STEP), this.camera, this.cube, { width, height });
+      this.tickedAt = now;
       this.draw();
     }
     this.renderer.render(this.scene, this.camera);

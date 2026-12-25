@@ -47,6 +47,30 @@ describe('solve session', () => {
     expect(session.phase).toBe('idle');
   });
 
+  it('times a whole scramble, but not the rest of one or a cube mixed by hand', () => {
+    const { session, results, wait, turn } = setUp();
+    const scramble = "R U F' L D2 B R' U2 F L' D B' R2 U' F D";
+    const back = parseTurns(scramble).reverse().map((t): Turn => ({ ...t, amount: (4 - t.amount) as Turn['amount'] }));
+    session.setScramble(parseTurns(scramble), parseTurns(scramble));
+    wait(5000); // Nobody has to begin right away.
+    turn(scramble.replaceAll(/(\w)2/g, '$1 $1'), 250);
+    // 19 quarter turns have 18 gaps between them.
+    expect(session.scrambleTime).toBe(4500);
+    turn(back.map(({ face, amount }) => (amount === 2 ? `${face} ${face}` : amount === 3 ? `${face}'` : face)).join(' '));
+    expect(results[0].scrambled).toBe(4500);
+    expect(session.scrambleTime).toBeNull();
+
+    session.setScramble(parseTurns('R U'), parseTurns('R U'));
+    turn("R U U' R'");
+    expect(results[1]).not.toHaveProperty('scrambled');
+    session.setScramble(parseTurns(scramble), parseTurns(scramble));
+    turn('R');
+    session.useCurrentPosition();
+    turn("R'");
+    // One turn back to the start may be a slip, so it needs a few more to be a solve.
+    expect(session.scrambleTime).toBeNull();
+  });
+
   it('gives inspection penalties only with inspection on', () => {
     for (const [inspection, waited, penalty] of [
       [true, 14_800, 'none'], [true, 15_100, '+2'], [true, 17_100, 'dnf'], [false, 60_000, 'none'],

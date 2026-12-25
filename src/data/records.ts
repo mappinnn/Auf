@@ -110,6 +110,22 @@ export interface TacticTry {
   slot?: [Face, Face];
 }
 
+/** A round of the scramble game. */
+export interface GameRound {
+  id: string;
+  /** ISO date. */
+  date: string;
+  /** Right turns. */
+  score: number;
+  /** The most of them in a row. */
+  streak: number;
+  mistakes: number;
+  /** Milliseconds, with everything won on the way. */
+  time: number;
+  /** For every kind of turn, how often it was done and how many milliseconds that took in total. */
+  turns: Record<string, [count: number, total: number]>;
+}
+
 /** What the user decided about a case. */
 export interface Choice {
   caseId: string;
@@ -156,6 +172,8 @@ export interface Settings {
   tactics: Theme | 'mix';
   /** The time to reach, in milliseconds. */
   goal: number;
+  /** Tones in the scramble game. */
+  gameSound: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -179,6 +197,7 @@ export const DEFAULT_SETTINGS: Settings = {
   guide: 'look',
   tactics: 'mix',
   goal: 60_000,
+  gameSound: false,
 };
 
 /** Goals between 10 seconds and 10 minutes make sense. */
@@ -193,9 +212,10 @@ export interface Data {
   crosses: CrossTry[];
   guided: GuidedSolve[];
   tactics: TacticTry[];
+  games: GameRound[];
 }
 
-export const noData = (): Data => ({ solves: [], attempts: [], cards: [], choices: [], crosses: [], guided: [], tactics: [] });
+export const noData = (): Data => ({ solves: [], attempts: [], cards: [], choices: [], crosses: [], guided: [], tactics: [], games: [] });
 
 // Checks for data from outside: backup files and the storage of earlier versions.
 
@@ -217,7 +237,7 @@ function recordingsOf(value: unknown): { recording?: Recording; earlier?: Record
 
 /** Returns a clean copy with known fields only, or null if something essential is missing. */
 export function readSolve(value: unknown): Solve | null {
-  const { id, date, time, penalty, scramble, turns, recording: given } = (value ?? {}) as Solve;
+  const { id, date, time, penalty, scramble, scrambled, turns, recording: given } = (value ?? {}) as Solve;
   if (!isText(id) || !id || !isDate(date) || !isTime(time) || !isAmount(turns)) return null;
   const recording = cleanRecording(given);
   return {
@@ -226,6 +246,7 @@ export function readSolve(value: unknown): Solve | null {
     time,
     penalty: isOneOf(penalty, ['+2', 'dnf']) ? penalty : 'none',
     scramble: isText(scramble) ? scramble : '',
+    ...(isTime(scrambled) ? { scrambled } : {}),
     turns,
     ...(recording ? { recording } : {}),
   };
@@ -291,6 +312,13 @@ export function readTactic(value: unknown): TacticTry | null {
   return { id, date, theme, turns, level, solved, start, cross, ...(hasSlot ? { slot: [slot[0], slot[1]] } : {}) };
 }
 
+export function readGame(value: unknown): GameRound | null {
+  const { id, date, score, streak, mistakes, time, turns } = (value ?? {}) as GameRound;
+  if (!isText(id) || !id || !isDate(date) || !isAmount(score) || score < 1 || !isAmount(streak) || !isAmount(mistakes) || !isTime(time)) return null;
+  const known = Object.entries(turns ?? {}).filter(([turn, sums]) => /^[URFDLB][2']?$/.test(turn) && Array.isArray(sums) && sums.length === 2 && sums.every(isAmount));
+  return { id, date, score, streak, mistakes, time, turns: Object.fromEntries(known) };
+}
+
 export function readChoice(value: unknown): Choice | null {
   const { caseId, alg, own, paused } = (value ?? {}) as Choice;
   const item = isText(caseId) ? caseById(caseId) : undefined;
@@ -315,7 +343,7 @@ export function readChoice(value: unknown): Choice | null {
 export function readSettings(value: unknown): Settings {
   const given = (typeof value === 'object' && value ? value : {}) as Partial<Settings>;
   const defaults = DEFAULT_SETTINGS;
-  const flag = (key: 'inspection' | 'inspectionCalls' | 'followRotation' | 'basicGrip' | 'showAlg' | 'trainAnyAngle' | 'reviewAnyAngle') =>
+  const flag = (key: 'inspection' | 'inspectionCalls' | 'followRotation' | 'basicGrip' | 'showAlg' | 'trainAnyAngle' | 'reviewAnyAngle' | 'gameSound') =>
     typeof given[key] === 'boolean' ? given[key] : defaults[key];
   return {
     inspection: flag('inspection'),
@@ -339,6 +367,7 @@ export function readSettings(value: unknown): Settings {
     guide: isOneOf(given.guide, ['ask', 'look', 'turns']) ? given.guide! : defaults.guide,
     tactics: isOneOf(given.tactics, ['mix', ...THEME_IDS]) ? given.tactics! : defaults.tactics,
     goal: isAmount(given.goal) ? Math.min(MOST_GOAL, Math.max(LEAST_GOAL, Math.round(given.goal / 1000) * 1000)) : defaults.goal,
+    gameSound: flag('gameSound'),
     newPerDay: isAmount(given.newPerDay) ? Math.min(200, Math.round(given.newPerDay)) : defaults.newPerDay,
   };
 }
@@ -356,6 +385,7 @@ export function readData(value: unknown): Data {
     crosses: keep(list(data.crosses).map(readCross)),
     guided: keep(list(data.guided).map(readGuided)),
     tactics: keep(list(data.tactics).map(readTactic)),
+    games: keep(list(data.games).map(readGame)),
   };
 }
 

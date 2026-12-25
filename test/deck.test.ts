@@ -61,7 +61,7 @@ it('takes the whole set after single cases', async () => {
 it('keeps the card of a case that is taken out', async () => {
   const { askInReviews, store, training } = await open('card', ['pll']);
   const card: Card = { caseId: 'pll-t', state: 'review', due: Date.now() - 1000, interval: 8, ease: 2.5, step: 0, reviews: 4, lapses: 0, firstDay: 1 };
-  await store.importData({ solves: [], attempts: [], cards: [card], choices: [], crosses: [], guided: [], tactics: [] });
+  await store.importData({ solves: [], attempts: [], cards: [card], choices: [], crosses: [], guided: [], tactics: [], games: [] });
   expect(training.queue.value.due).toEqual([card]);
   askInReviews(['pll-t'], false);
   expect(training.queue.value.due).toEqual([]);

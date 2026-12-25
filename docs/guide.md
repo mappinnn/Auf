@@ -56,7 +56,7 @@ If you train on your cube and the top layer still has to be lined up, the app co
 
 The cube only tells the app which colour was turned. The app always counts yellow as the top and green as the front if
 your cross is white. Hold the cube like this when you start a case and when you use a command. If an algorithm ends with
-the cube turned, turn it back first. In a guided solve, hold the cube as shown.
+the cube turned, turn it back first. In a guided solve and in the game, hold the cube as shown.
 
 If your algorithm needs another angle, turn the top first or turn the whole cube, just like in a solve. If you forget it,
 the app tells you.
@@ -67,11 +67,22 @@ turn of any side shows the algorithm.
 
 ## Timer
 
-The app shows a random scramble and follows your turns. If you make a wrong turn, it shows the turns to get back. The
-time starts with your first turn and stops when the cube is solved. Press Esc to cancel a solve.
+The app shows a random scramble and follows your turns. If you make a wrong turn, it shows the turns to get back. After
+the scramble, you see how long it took and what your best is. The time starts with your first turn and stops when the
+cube is solved. Press Esc to cancel a solve.
 
-Click on a solve to see its steps, the longest pauses and a replay. In the statistics, you can also click on your best
+Click on a solve to see its steps, a replay and an analysis. In the statistics, you can also click on your best
 time.
+
+The analysis has two lists:
+
+- **What took time** lists your stops and detours, the longest first. A detour is a wrong turn in the cross, or a part
+  where you needed a lot more turns than necessary. Click on one to go there. The app can then show you a shorter way.
+- **Every turn** lists the whole solve. In the cross, a green line means that the turn brought you closer. A red turn
+  with a question mark led away from it.
+
+For the cross and the first two layers, the app looks for the shortest way. For the last layer, it compares your turns
+with the algorithm of the case.
 
 On the **Goal** page you choose a time you want to reach. Your best solve counts, not your average.
 
@@ -94,6 +105,9 @@ number next to it to choose single cases. You can also select cases on the **Tra
 
 If you remove a case and add it again later, it continues where it was.
 
+Your solves count too. If a case takes you at least 5 seconds longer in a solve than usual in training, it comes back
+the next day.
+
 ### Cross
 
 There are five levels, from crosses with 2 or 3 turns up to 8 turns. After each cross, the app compares your solution
@@ -109,6 +123,21 @@ the start of the step.
 Tactics are short puzzles. You have to reach a goal in a given number of turns, for example make a pair in 3 turns.
 There are five puzzles a day. Your rating decides how hard they are, and only the first try changes it. Press R on the
 keyboard to start a puzzle again.
+
+### Game
+
+**Scramble Tunnel** is a game for faster scrambles. The app shows one turn after the other, and you do as many as you
+can in 60 seconds. Hold the cube with white on top and green in front. Your first turn starts the clock.
+
+- The next four turns are always visible, so you can read ahead.
+- Every 9 correct turns in a row give you one more second. The longer your streak, the faster you fly through the
+  tunnel.
+- If you make a wrong turn, you have to turn it back first, and your streak starts again.
+- Turns that take you long come up more often in the next round.
+
+After a round, U2 starts the next one, F2 opens the timer so that you can solve the scrambled cube, and B4 ends the
+game. Commands work as soon as your hands were still for a moment, so your last turns can't start anything. If you leave
+the page or the cube disconnects during a round, the round isn't saved.
 
 ## Guest mode
 

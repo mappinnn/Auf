@@ -1,62 +1,17 @@
 import { computed } from '@preact/signals';
-import { caseById } from '../algs/library';
-import { choices, solves } from '../data/store';
-import { breakDown, STEP_NAMES, wayOf, type Breakdown, type Learned, type Span, type StageId, type StepId } from '../timer/breakdown';
+import { breakdownOf } from '../data/cases';
+import { solves } from '../data/store';
+import { STEP_NAMES, wayOf, type Breakdown, type Span, type StageId, type StepId } from '../timer/breakdown';
 import { stillIn, type Pause } from '../timer/pauses';
-import type { Recording } from '../timer/recording';
 import { formatTime, type Solve } from '../timer/stats';
 import { COLOR_NAMES } from '../view/colors';
-import { algsOf, attemptsByCase } from './drill';
 import { count } from './text';
-
-/** Changes only when cases may get another name: with the first training of a full case and with own algorithms. */
-export const learnedNames = computed(() =>
-  [
-    ...[...attemptsByCase.value.keys()].filter((id) => ['oll', 'pll'].includes(caseById(id)?.set ?? '')),
-    ...[...choices.value.values()].flatMap(({ caseId, own = [] }) => own.map((alg) => `${caseId}: ${alg}`)),
-  ].join('\n'),
-);
-const learned: Learned = { algsOf, hasTrained: ({ id }) => attemptsByCase.value.has(id) };
-
-const known = new WeakMap<Recording, { names: string; breakdown: Breakdown | null }>();
-
-/** Null for solves without a complete recording. */
-export function breakdownOf({ recording }: Solve): Breakdown | null {
-  if (!recording) return null;
-  const names = learnedNames.value;
-  let entry = known.get(recording);
-  if (entry?.names !== names) known.set(recording, (entry = { names, breakdown: breakDown(recording, learned) }));
-  return entry.breakdown;
-}
 
 export const duration = ({ start, end }: Pick<Span, 'start' | 'end'>) => end - start;
 
 const COMPARE_WITH = 50;
 
 const recentSolves = computed(() => solves.value.slice(-COMPARE_WITH - 1));
-
-export interface SeenCase {
-  date: string;
-  /** Only the turning, like in training. */
-  time: number;
-}
-
-/** Older solves say little about how fast somebody is now, and there may be thousands of them. */
-const LATEST = 300;
-
-/** Last layer cases in the latest solves, oldest first. */
-export const casesInSolves = computed(() => {
-  const found = new Map<string, SeenCase[]>();
-  for (const solve of solves.value.slice(-LATEST)) {
-    for (const { algCase, recognition, ...span } of breakdownOf(solve)?.cases ?? []) {
-      const seen = { date: solve.date, time: duration(span) - recognition };
-      const list = found.get(algCase.id);
-      if (list) list.push(seen);
-      else found.set(algCase.id, [seen]);
-    }
-  }
-  return found;
-});
 
 /** Fewer solves say nothing about what is usual. */
 const COMPARE_FROM = 5;

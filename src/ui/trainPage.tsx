@@ -1,6 +1,7 @@
 import { signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { caseById, setById, SETS, type AlgCase, type SetId } from '../algs/library';
+import { attemptsByCase, chosenAlg } from '../data/cases';
 import { isInDeck } from '../data/deck';
 import { attempts, changeSettings, settings } from '../data/store';
 import { formatTime } from '../timer/stats';
@@ -11,11 +12,13 @@ import { CasePicture, groupName } from './casePicture';
 import { crossRun } from './cross';
 import { GuidedPage, GuidedScreen } from './guidedScreen';
 import { guidedRun } from './guided';
+import { gameRun } from './game';
+import { GamePage, GameScreen } from './gameScreen';
 import { trainArea } from './route';
 import { tacticRun } from './tactics';
 import { TacticsPage, TacticsScreen } from './tacticsScreen';
 import { CrossPage, CrossScreen } from './crossScreen';
-import { attemptsByCase, chosenAlg, finished, layers, run, trainAgain, trainCases, trainLayers } from './drill';
+import { finished, layers, run, trainAgain, trainCases, trainLayers } from './drill';
 import { DrillScreen } from './drillScreen';
 import { Choice, Icon } from './parts';
 import { changeReviews } from './reviews';
@@ -38,6 +41,7 @@ export function TrainPage() {
   if (crossRun.value) return <CrossScreen />;
   if (guidedRun.value) return <GuidedScreen />;
   if (tacticRun.value) return <TacticsScreen />;
+  if (gameRun.value) return <GameScreen />;
   if (finished.value?.mode === 'train') return <Summary />;
   if (trainArea.value === 'cross') {
     return (
@@ -65,6 +69,14 @@ export function TrainPage() {
       </main>
     );
   }
+  if (trainArea.value === 'game') {
+    return (
+      <main class="page">
+        <PageHead title="Scramble game">Learn to read ahead and turn without stopping, so that scrambling takes less time.</PageHead>
+        <GamePage />
+      </main>
+    );
+  }
   return <Library />;
 }
 
@@ -78,7 +90,7 @@ function PageHead({ title, children }: { title: string; children: ComponentChild
       <Choice
         label="What to train"
         value={trainArea.value}
-        options={[['algorithms', 'Algorithms'], ['cross', 'Cross'], ['guided', 'Guided solve'], ['tactics', 'Tactics']]}
+        options={[['algorithms', 'Algorithms'], ['cross', 'Cross'], ['guided', 'Guided solve'], ['tactics', 'Tactics'], ['game', 'Game']]}
         onChange={(value) => void (trainArea.value = value)}
       />
     </div>

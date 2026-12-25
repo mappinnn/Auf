@@ -160,9 +160,9 @@ function DataSection() {
       const { data, settings: theirs, damaged } = readBackup(await chosen.text());
       // On a new computer, everything should be as before. Otherwise the settings here are the newer ones.
       const isNew = isEmpty.value;
-      const { solves, attempts, cards, crosses, guided, tactics, algs, isSaved } = await importData(data);
+      const { solves, attempts, cards, crosses, guided, tactics, games, algs, isSaved } = await importData(data);
       if (isNew) changeSettings(theirs);
-      const parts = [count(solves, 'solve'), count(attempts, 'trained case'), count(cards, 'review card'), ...(crosses ? [`${crosses} ${crosses === 1 ? 'cross' : 'crosses'}`] : []), ...(guided ? [count(guided, 'guided solve')] : []), ...(tactics ? [count(tactics, 'puzzle')] : []), ...(algs ? [count(algs, 'algorithm')] : [])];
+      const parts = [count(solves, 'solve'), count(attempts, 'trained case'), count(cards, 'review card'), ...(crosses ? [`${crosses} ${crosses === 1 ? 'cross' : 'crosses'}`] : []), ...(guided ? [count(guided, 'guided solve')] : []), ...(tactics ? [count(tactics, 'puzzle')] : []), ...(games ? [count(games, 'round')] : []), ...(algs ? [count(algs, 'algorithm')] : [])];
       const added = `Added ${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}.`;
       const about = isNew ? ' Your settings are back too.' : ' Nothing was deleted, and your settings stay as they are.';
       const lost = damaged ? ` ${count(damaged, 'record')} in the file can't be read.` : '';

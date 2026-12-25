@@ -118,7 +118,8 @@ export async function checkPlace(text: string, backups: string, computer = THIS_
 }
 
 const HELP = `These are copies of your data in Auf: solves, guided solves,
-trained cases, reviews, crosses, puzzles and your own algorithms.
+trained cases, reviews, crosses, puzzles, rounds of the scramble game
+and your own algorithms.
 There is one file per day.
 
 To get everything back, open Auf, go to Settings, click "Restore backup" and choose the newest file.

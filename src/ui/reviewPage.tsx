@@ -1,5 +1,6 @@
 import { signal } from '@preact/signals';
 import { SETS, type AlgCase, type AlgSet, type SetId } from '../algs/library';
+import { broughtBack, reviewCards } from '../data/cases';
 import { deck, isInDeck } from '../data/deck';
 import { attempts, cards, changeSettings, settings } from '../data/store';
 import { dayOf, describeDue } from '../train/review';
@@ -11,7 +12,7 @@ import { Icon } from './parts';
 import { changeReviews } from './reviews';
 import { SessionReport } from './sessionReport';
 import { clock } from './clock';
-import { count } from './text';
+import { count, listOf } from './text';
 
 export function ReviewPage() {
   if (run.value?.mode === 'review') return <DrillScreen />;
@@ -48,7 +49,8 @@ function Overview() {
   const { learning, due, fresh } = queue.value;
   const total = openReviews.value;
   const size = deck.value.length;
-  const known = deck.value.flatMap((item) => cards.value.get(item.id) ?? []);
+  const known = deck.value.flatMap((item) => reviewCards.value.get(item.id) ?? []);
+  const slow = deck.value.filter(({ id }) => broughtBack.value.has(id)).map(({ label }) => label);
   const next = known.filter((card) => dayOf(card.due) > dayOf(clock.value)).sort((a, b) => a.due - b.due)[0];
 
   return (
@@ -84,6 +86,11 @@ function Overview() {
         </div>
       )}
       {total === 0 && next && <p>Next review {describeDue(next, clock.value)}.</p>}
+      {slow.length > 0 && (
+        <p class="muted">
+          {listOf(slow)} {slow.length === 1 ? 'comes back sooner, because it was' : 'come back sooner, because they were'} slow in a solve.
+        </p>
+      )}
 
       <div class="columns">
         {known.length > 0 && <ReviewForecast />}

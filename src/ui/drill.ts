@@ -4,12 +4,12 @@ import { sameHold, type Face, type Hold } from '../cube/geometry';
 import { applyTurn, applyTurns, SOLVED, type Facelets, type Turn } from '../cube/model';
 import { rather } from '../cube/holdSensor';
 import { isApart, type Quaternion } from '../cube/rotation';
-import { addAttempt, attempts, cards, changeAttempt, changeSettings, choices, place, settings } from '../data/store';
+import { algsOf, chosenAlg, reviewCards } from '../data/cases';
+import { addAttempt, attempts, cards, changeAttempt, changeSettings, place, settings } from '../data/store';
 import { deckSets, isInDeck } from '../data/deck';
 import type { Attempt, Settings } from '../data/records';
 import type { Recording } from '../timer/recording';
 import { Drill, type DrillResult, type DrillTask } from '../train/drill';
-import { byCase } from '../train/insights';
 import { layerAlgs, layerSetup, layersOf, newBestLayers, nextInLayer, randomLayer, type LayerKind } from '../train/layer';
 import { buildQueue, describeDue, mix, pickNext, schedule, type Card, type Grade } from '../train/review';
 import { Rounds, type RoundsState } from '../train/rounds';
@@ -111,13 +111,9 @@ let serving: Run['mode'] = 'train';
 /** Counts requests, so that an outdated answer from the solver can be ignored. */
 let request = 0;
 
-export const algsOf = (item: AlgCase): string[] => [...item.algs, ...(choices.value.get(item.id)?.own ?? [])];
-/** The algorithm the user wants to learn for a case. */
-export const chosenAlg = (item: AlgCase): string => choices.value.get(item.id)?.alg ?? item.algs[0];
-
 export const queue = computed(() => {
   const ids = mix(deckSets.value.map((cases) => cases.map((item) => item.id)));
-  return buildQueue(ids, cards.value as Map<string, Card>, settings.value.newPerDay, clock.value);
+  return buildQueue(ids, reviewCards.value, settings.value.newPerDay, clock.value);
 });
 export const openReviews = computed(() => queue.value.learning.length + queue.value.due.length + queue.value.fresh.length);
 
@@ -646,7 +642,7 @@ function finishCase(result: DrillResult): void {
   batch(() => {
     if (mode === 'review') {
       attempt.grade = gradeOf(result);
-      const before = cards.value.get(result.caseId) ?? null;
+      const before = reviewCards.value.get(result.caseId) ?? null;
       attempt.before = before;
       void addAttempt(attempt, schedule(before, result.caseId, attempt.grade, Date.now()));
     } else {
@@ -695,14 +691,13 @@ export function regrade(grade: Grade): void {
   });
 }
 
-export const attemptsByCase = computed(() => byCase(attempts.value));
 /** All last layers that were solved as a whole, oldest first. */
 export const layers = computed(() => layersOf(attempts.value));
 export const bestLayers = computed(() => newBestLayers(layers.value));
 
 /** When a case comes up in reviews, or why it doesn't. Null if it was never reviewed. */
 export function nextReview(item: AlgCase): string | null {
-  const card = cards.value.get(item.id);
+  const card = reviewCards.value.get(item.id);
   if (!card) return null;
   return isInDeck(item.id) ? describeDue(card, clock.value) : 'Not in your reviews';
 }

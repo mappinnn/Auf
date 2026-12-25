@@ -59,7 +59,7 @@ function recordsIn(content: string): Map<string, number> {
   const backup = JSON.parse(content) as StoredBackup;
   const { cards = [], choices = [] } = backup;
   return new Map<string, number>([
-    ...['solves', 'attempts', 'crosses', 'guided', 'tactics'].flatMap((table) =>
+    ...['solves', 'attempts', 'crosses', 'guided', 'tactics', 'games'].flatMap((table) =>
       ((backup[table] ?? []) as { id: string }[]).map(({ id }): [string, number] => [`${table}/${id}`, 0]),
     ),
     ...cards.map(({ caseId, reviews = 0 }): [string, number] => [`cards/${caseId}`, reviews]),
