@@ -117,7 +117,7 @@ async function openGatt(device: BluetoothDevice): Promise<BluetoothRemoteGATTSer
   try {
     return await device.gatt!.connect();
   } catch {
-    throw new ConnectError(`${device.name} didn't answer. Turn a face to wake it, then connect again.`);
+    throw new ConnectError(`${device.name} didn't answer. Turn a side to wake it, then connect again.`);
   }
 }
 

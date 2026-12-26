@@ -17,23 +17,25 @@ const mirrored = (turns: Turn[]): Turn[] =>
 
 const ORDER = 'URFDLB';
 
-/** One text per turn. Opposite layers can be turned in either order, so they always come in the same. */
-function toText(turns: Turn[]): string[] {
+const toText = (turns: Turn[]): string[] => turns.map(({ face, amount }) => face + amount);
+
+/** Opposite layers can be turned in either order, so here they always come in the same. */
+function inOrder(turns: Turn[]): Turn[] {
   const list = turns.slice();
   for (let i = 1; i < list.length; i++) {
     if (isOpposite(list[i - 1].face, list[i].face) && ORDER.indexOf(list[i - 1].face) > ORDER.indexOf(list[i].face)) {
       [list[i - 1], list[i]] = [list[i], list[i - 1]];
     }
   }
-  return list.map(({ face, amount }) => face + amount);
+  return list;
 }
 
 /** An algorithm in every way it can feel familiar: both directions, mirrored, and from all four sides. */
-function looksOf(alg: Turn[]): string[][] {
+function looksOf(alg: Turn[]): Turn[][] {
   return SIDES.flatMap((side) => {
     const { toCube } = holdMap(side);
     const seen = alg.map(({ face, amount }) => ({ face: toCube[face], amount }));
-    return [seen, mirrored(seen)].flatMap((turns) => [toText(turns), toText(invert(turns))]);
+    return [seen, mirrored(seen)].flatMap((turns) => [turns, invert(turns)]);
   });
 }
 
@@ -55,9 +57,18 @@ const allowedRun = (length: number): number => (length <= 4 ? 2 : length <= 8 ? 
 
 /** Makes a check for setups of a case that can be solved with any of the given algorithms. */
 export function disguiseFor(algs: Turn[][]): (setup: Turn[]) => boolean {
-  const all = algs.map((alg) => ({ looks: looksOf(alg), allowed: allowedRun(alg.length) }));
+  const all = algs.map((alg) => {
+    const looks = looksOf(alg);
+    return { asWritten: looks.map(toText), sorted: looks.map((look) => toText(inOrder(look))), allowed: allowedRun(alg.length) };
+  });
   return (setup) => {
-    const text = toText(setup);
-    return all.every(({ looks, allowed }) => looks.every((look) => longestSharedRun(text, look) <= allowed));
+    const asWritten = toText(setup);
+    const sorted = toText(inOrder(setup));
+    // Sorting finds turns in another order, but it can also move a turn into the middle of a shared run.
+    return all.every(
+      (alg) =>
+        alg.asWritten.every((look) => longestSharedRun(asWritten, look) <= alg.allowed) &&
+        alg.sorted.every((look) => longestSharedRun(sorted, look) <= alg.allowed),
+    );
   };
 }

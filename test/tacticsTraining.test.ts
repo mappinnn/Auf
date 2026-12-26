@@ -68,6 +68,45 @@ describe('the tactics on the page', () => {
     expect(trainer.puzzle).not.toBe(puzzle);
   });
 
+  it('skips a puzzle with all turns of the command, also right after a turn of the same side', async () => {
+    const app = await open('tactics-skip');
+    const { trainer } = app.tactics;
+    const { puzzle } = trainer;
+    for (let i = 0; i < 5; i++) {
+      sign(app, 'R', 1);
+      await sleep(60);
+    }
+    await ready(app);
+    expect(trainer.puzzle).not.toBe(puzzle);
+    expect(trainer.turns).toEqual([]);
+    await sleep(450); // right after the command, a turn of the same side still belongs to it
+    app.turn(trainer.puzzle!.solutions[0]);
+    expect(app.store.tactics.value.at(-1)).toMatchObject({ solved: true });
+  });
+
+  it('starts over with the same puzzle after a disconnect, and nothing counts as missed', async () => {
+    const app = await open('tactics-gone');
+    const { trainer } = app.tactics;
+    const { puzzle } = trainer;
+    app.turn(wrongTurns(app));
+    expect(trainer.isOver).toBe(true);
+    await app.cube.connect();
+    await sleep(app.tactics.REST + 300);
+    expect(app.store.tactics.value).toHaveLength(0);
+    expect(trainer).toMatchObject({ phase: 'try', puzzle, turns: [], isFirst: true });
+  });
+
+  it('brings a puzzle of the kind that was chosen last, even while another one is on its way', async () => {
+    const app = await open('tactics-kind');
+    const { trainer, changeTheme, nextTactic } = app.tactics;
+    for (const theme of ['cross', 'pair', 'cross'] as const) {
+      nextTactic();
+      changeTheme(theme);
+      await ready(app);
+      expect(trainer.puzzle!.theme).toBe(theme);
+    }
+  });
+
   it('lets turns be taken back, and counts a miss only when the hands rest', async () => {
     const app = await open('tactics-miss');
     const { trainer } = app.tactics;

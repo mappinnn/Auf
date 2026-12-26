@@ -9,13 +9,12 @@ import { methodName, STAGE_NAMES, STAGE_OF, STAGES, STEP_NAMES, wayOf, type Brea
 import type { SolveFacts } from '../timer/coach';
 import { stillIn, totalOf } from '../timer/pauses';
 import { curvePath, rangeOf, shortTime, type Point } from '../timer/curve';
-import { byPeriod, histogram, meanName, rollingMean, streak, windowFor, type Period } from '../timer/progress';
+import { byPeriod, histogram, meanName, meanValue, rollingMean, streak, windowFor, type Period } from '../timer/progress';
 import { average, bestAverage, bestSingle, finalTime, formatSolve, formatTime, mean, roundMean, type Solve } from '../timer/stats';
 import { attemptTime, bestOf, byCase, clockTime, isFromMemory, isTest, meanOf, RECENT, trendOf, turnSpeed } from '../train/insights';
 import { kindOf, layersOf, type Layer, type LayerKind } from '../train/layer';
 import { sessionsOf, type Session } from '../train/sessions';
 import { duration, StepBar } from './breakdown';
-import { showCase } from './caseDialog';
 import { CasePicture } from './casePicture';
 import { BarChart, ChartCard, LineChart, Sparkline, Tile } from './charts';
 import { calendarDay, clock } from './clock';
@@ -28,6 +27,7 @@ import { goTo, page } from './route';
 import { LayerChart, SessionReport, sessionTitle } from './sessionReport';
 import { showSolve, turnsPerSecond } from './solveDialog';
 import { axisTime, capital, count, formatDate, percent, practiceTime, shortDate } from './text';
+import { showCase } from './windows';
 
 type Area = 'solves' | 'training';
 type Range = 'all' | '90' | '30' | '7';
@@ -287,8 +287,7 @@ function StepStatistics({ list }: { list: Solve[] }) {
   const recorded = (isMixed && ways.get(shownWay.value)) || all;
   const columns = isMixed && recorded === all ? stageColumns : stepColumns(recorded[0].breakdown);
   const values = columns.map(({ read }) => recorded.map(({ facts }) => read(facts)));
-  const meanOf = (numbers: number[]) => numbers.reduce((a, b) => a + b, 0) / numbers.length;
-  const means = values.map((column) => meanOf(column.map(({ time }) => time)));
+  const means = values.map((column) => meanValue(column.map(({ time }) => time)));
   const total = means.reduce((a, b) => a + b, 0);
   const size = windowFor(recorded.length);
   return (
@@ -324,7 +323,7 @@ function StepStatistics({ list }: { list: Solve[] }) {
             <tbody>
               {columns.map(({ id, name }, n) => {
                 const real = values[n].filter(({ skipped }) => !skipped);
-                const turns = meanOf(values[n].map((value) => value.turns));
+                const turns = meanValue(values[n].map((value) => value.turns));
                 return (
                   <tr key={id} data-step={id}>
                     <th scope="row">
@@ -334,7 +333,7 @@ function StepStatistics({ list }: { list: Solve[] }) {
                     <td>{formatTime(means[n])}</td>
                     <td>{percent(means[n], total)}</td>
                     <td>{real.length ? formatTime(Math.min(...real.map(({ time }) => time))) : '-'}</td>
-                    <td>{formatTime(meanOf(values[n].map(({ still }) => still)))}</td>
+                    <td>{formatTime(meanValue(values[n].map(({ still }) => still)))}</td>
                     <td>{Math.round(turns)}</td>
                     <td>{means[n] ? (turns / (means[n] / 1000)).toFixed(1) : '-'}</td>
                   </tr>
@@ -492,8 +491,7 @@ function LastLayerInSolves({ list }: { list: Solve[] }) {
     }
   }
   if (found.size === 0) return null;
-  const meanOf = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
-  const rows = [...found.values()].map((entry) => ({ ...entry, mean: meanOf(entry.times) })).sort((a, b) => b.mean - a.mean);
+  const rows = [...found.values()].map((entry) => ({ ...entry, mean: meanValue(entry.times) })).sort((a, b) => b.mean - a.mean);
   return (
     <section class="panel">
       <header>
@@ -524,8 +522,8 @@ function LastLayerInSolves({ list }: { list: Solve[] }) {
                 </th>
                 <td>{times.length}</td>
                 <td>{formatTime(time)}</td>
-                <td>{formatTime(meanOf(looking))}</td>
-                <td>{formatTime(time - meanOf(looking))}</td>
+                <td>{formatTime(meanValue(looking))}</td>
+                <td>{formatTime(time - meanValue(looking))}</td>
                 <td>{formatTime(Math.min(...times))}</td>
               </tr>
             ))}

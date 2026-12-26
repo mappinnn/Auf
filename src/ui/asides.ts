@@ -1,7 +1,11 @@
 import { batch } from '@preact/signals';
 import { place, type PlaceKind } from '../data/store';
+import { closeWindows } from './windows';
 
 const DEPTH: Record<PlaceKind, number> = { own: 0, guest: 1, demo: 2 };
+
+/** Somebody who loads the page again goes on with what they were doing. After so long, they start something new. */
+export const KEEP = 12 * 60 * 60 * 1000;
 
 /** Something that is under way, such as a training, and belongs to whoever is solving at the moment. */
 export interface Aside<T> {
@@ -52,9 +56,10 @@ export function register(training: Training): Training {
   return training;
 }
 
-/** Closes every other training. Returns what to tell about them. */
+/** Closes every other training and the windows in front of the page. Returns what to tell about the trainings. */
 export function replaceOthers(mine: Training): string {
   const others = trainings.filter((other) => other !== mine && other.isOpen());
+  closeWindows();
   const words = others.map((other) => other.parting()).filter(Boolean);
   others.forEach((other) => other.close());
   return words.join(' ');

@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { caseById } from '../src/algs/library';
+import { caseById, setById } from '../src/algs/library';
 import { ALL_TURNS } from '../src/cross/table';
 import { FACES, type Face } from '../src/cube/geometry';
 import { applyTurns, invert, SOLVED, type Facelets, type Turn } from '../src/cube/model';
+import { inverseOf, parseAlg } from '../src/cube/notation';
 import type { GuidedStep } from '../src/data/records';
 import { GuidedCourse, type Help } from '../src/guide/course';
 import { easyAlg } from '../src/guide/pairs';
+import { hintFor } from '../src/guide/words';
 import { trainingHold } from '../src/train/hold';
 import type { LayerKind } from '../src/train/layer';
 
@@ -160,5 +162,35 @@ describe('a guided solve', () => {
     expect(app.course).toMatchObject({ phase: 'finish', plan: null });
     app.lineUp();
     expect(app.done).toHaveLength(1);
+  });
+
+  it('keeps the top on top after algorithms that tip the cube over', () => {
+    let tipped = 0;
+    for (const { cases } of [setById('pll')]) {
+      for (const item of cases) {
+        const start = applyTurns(SOLVED, [...inverseOf(parseAlg(item.algs[0]), trainingHold('U')), { face: 'D', amount: 1 }]);
+        const app = open(2, start, 'U', 'full');
+        const { plan } = app.course;
+        if (plan?.kind !== 'case') throw new Error(`no case for ${item.id}`);
+        if (plan.guide.holdAfter.up !== 'D') tipped++;
+        app.follow();
+        expect(app.course.hold.up, item.id).toBe('D');
+        if (app.course.phase === 'finish') app.lineUp();
+        expect(app.done, item.id).toHaveLength(1);
+      }
+    }
+    expect(tipped).toBeGreaterThan(0);
+  });
+
+  it('counts down the turns to the cross', () => {
+    const { course, play } = open(2, applyTurns(SOLVED, mix()));
+    const titles: string[] = [];
+    while (course.step === 'cross' && course.plan?.kind === 'cross') {
+      const { remaining } = course.plan.tracker;
+      titles.push(hintFor(course.plan, course.facelets, 'U').title);
+      expect(titles.at(-1)).toContain(remaining.length === 1 ? '1 turn away' : `${remaining.length} turns away`);
+      play([remaining[0]]);
+    }
+    expect(new Set(titles).size).toBe(titles.length);
   });
 });

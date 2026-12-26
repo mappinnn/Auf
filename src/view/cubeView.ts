@@ -111,6 +111,8 @@ export class CubeView {
     this.camera.position.z = DISTANCE;
 
     host.append(this.renderer.domElement);
+    // After the graphics card was busy with something else, the picture is empty.
+    this.renderer.domElement.addEventListener('webglcontextrestored', () => this.draw());
     this.resizing.observe(host);
     this.enableDragging();
     this.show(SOLVED);

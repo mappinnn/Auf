@@ -1,7 +1,7 @@
 import { useEffect } from 'preact/hooks';
 import { OPPOSITE, rightOf, type Hold } from '../cube/geometry';
-import { applyTurns, formatTurn, simplify, type Facelets } from '../cube/model';
-import { CORNERS, EDGES, type Piece } from '../cube/pieces';
+import { applyTurns, formatTurn, simplify } from '../cube/model';
+import { colorsAt, CORNERS, EDGES } from '../cube/pieces';
 import type { TacticTry } from '../data/records';
 import { settings, tactics } from '../data/store';
 import { pairName } from '../guide/words';
@@ -106,8 +106,6 @@ export function TacticsScreen() {
     </div>
   );
 }
-
-const colorsAt = (position: Facelets, { stickers }: Piece) => stickers.map((i) => position[i]).sort().join('');
 
 /** The three sides that the big picture doesn't show. */
 function Behind() {
@@ -251,8 +249,8 @@ function DuringPuzzle() {
         </SignButton>
       )}
       {isOpen && turns.length > 0 && (
-        <SignButton sign="D4" onClick={startOver}>
-          Start over
+        <SignButton sign="D4" keyName="R" onClick={startOver}>
+          Start again
         </SignButton>
       )}
       {isOpen && cube.value?.isDemo && way && hold && (
@@ -279,7 +277,7 @@ function AfterPuzzle() {
         Next puzzle
       </SignButton>
       <SignButton sign="D2" onClick={again}>
-        Once more
+        Repeat
       </SignButton>
       <SignButton sign="L2" onClick={playSolution}>
         Play it

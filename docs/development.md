@@ -8,6 +8,7 @@
 | `npm test` | Run all tests |
 | `npm run typecheck` | Check the types |
 | `npm run build` | Check the types and build to `dist` |
+| `npx vite preview` | Open the app from `dist` on port 5210, after a build |
 | `npm run find-setups -- <case or set>` | Calculate setup moves and print them, for example for `oll2` |
 | `npm run dock-app` | Build a Mac app that starts the server and opens the page, and put it in `~/Applications` |
 
@@ -25,11 +26,15 @@
 | `src/train` | Algorithm training and spaced repetition |
 | `src/cross`, `src/guide`, `src/tactics`, `src/game` | Cross training, guided solve, puzzles and games |
 | `src/data` | Database and backups |
+| `src/demoCube.ts` | The cube for trying the app without one |
 | `src/ui` | Pages and components (Preact) |
 | `src/view` | 3D cube and the tunnel of the games (three.js) |
 | `src/vendor` | Code from other projects |
 | `server` | Vite plugins for backups and the Bluetooth address |
 | `mac` | Mac app (Swift) |
+| `scripts` | Search for setup moves |
+| `test` | Tests, one file per topic |
+| `public` | Icons and the manifest |
 
 The pages are in `src/ui` and the 3D cube is in `src/view`. The other folders don't import from `src/ui`, so they can be
 tested without the pages.

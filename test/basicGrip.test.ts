@@ -286,6 +286,7 @@ describe('the basic grip', () => {
           if (drill.phase !== 'case') continue;
           const top = drill.rightTop!;
           expect([other.id, alg, first, top]).toEqual([other.id, alg, first, expect.any(Number)]);
+          if (top) expect([other.id, alg, first, isReached(applyTurns(start, turns), other.stage, 'U')]).toEqual([other.id, alg, first, false]);
           const again = applyTurns(start, [...topTurn(BASIC, top), ...turns]);
           expect([other.id, alg, first, isReached(again, other.stage, 'U')]).toEqual([other.id, alg, first, true]);
           told++;

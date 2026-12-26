@@ -2,6 +2,8 @@ import { dayOf } from '../train/review';
 
 /** Numbers over time, for the statistics. */
 
+export const meanValue = (values: number[]): number => values.reduce((sum, value) => sum + value, 0) / values.length;
+
 /** Mean of the last `size` values at every position, or of all so far while there are fewer. Null before the first one. */
 export function rollingMean(values: (number | null)[], size: number): (number | null)[] {
   const result: (number | null)[] = [];
@@ -59,7 +61,8 @@ export function byPeriod<T extends { date: string }>(items: T[], now: Date, maxD
   const midnight = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate());
   const next = (date: Date, days: number) => new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
   let start = midnight(new Date(items[0].date));
-  const isWeek = (midnight(now).getTime() - start.getTime()) / 86_400_000 > maxDays;
+  // With the end of summer time, one of the days has an hour more.
+  const isWeek = Math.round((midnight(now).getTime() - start.getTime()) / 86_400_000) > maxDays;
   // Weeks start on Monday.
   if (isWeek) start = next(start, -((start.getDay() + 6) % 7));
 

@@ -1,5 +1,6 @@
 import { caseById, setById, type AlgCase, type SetId } from '../algs/library';
 import type { Attempt, GameRound, RushSet } from '../data/records';
+import { meanValue } from '../timer/progress';
 import { isFromMemory, isTest } from '../train/insights';
 import { RECENT } from './pace';
 import type { RushCase } from './rush';
@@ -29,7 +30,6 @@ const MISSED = 15_000;
 /** Attempts in training that say something about a case that didn't come up in the game lately. */
 const TRIES = 8;
 
-const mean = (list: number[]) => list.reduce((sum, value) => sum + value, 0) / list.length;
 
 /** How long each case took in the latest rounds, from the first look at it to the last turn. */
 function sumUp(rounds: GameRound[]): Map<string, { count: number; total: number; missed: number }> {
@@ -51,7 +51,7 @@ const costOf = ({ count, total, missed }: { count: number; total: number; missed
 /** The same from training, for cases that haven't come up in the game. */
 function costInTraining(attempts: Attempt[] = []): number | null {
   const tries = attempts.filter(isTest).slice(-TRIES);
-  return tries.length ? mean(tries.map((attempt) => (isFromMemory(attempt) ? Math.min(MISSED, attempt.recognition + attempt.execution) : MISSED))) : null;
+  return tries.length ? meanValue(tries.map((attempt) => (isFromMemory(attempt) ? Math.min(MISSED, attempt.recognition + attempt.execution) : MISSED))) : null;
 }
 
 /** Nothing is known about a case yet, so it comes up a little more often. */
@@ -63,7 +63,7 @@ export function rushPool(cases: AlgCase[], rounds: GameRound[], attempts: Attemp
   const sums = sumUp(rounds);
   const costs = cases.map(({ id }) => (sums.has(id) ? costOf(sums.get(id)!) : costInTraining(attempts.get(id))));
   const known = costs.filter((cost) => cost !== null);
-  const usual = known.length ? mean(known) : 1;
+  const usual = known.length ? meanValue(known) : 1;
   return cases.map((item, i) => {
     const cost = costs[i];
     return { item, weight: cost === null ? UNKNOWN : Math.min(MOST, Math.max(LEAST, (cost / usual) ** 1.5)) };
@@ -83,13 +83,13 @@ const SLOWEST = 3;
 /** Compared with the others. Less can be chance. */
 const MUCH = 1.2;
 
-/** The few cases that cost the most time in the latest rounds, the worst first. */
-export function slowCases(rounds: GameRound[]): SlowCase[] {
+/** The few of these cases that cost the most time in the latest rounds, the worst first. */
+export function slowCases(rounds: GameRound[], cases: AlgCase[]): SlowCase[] {
   const all = [...sumUp(rounds)].map(([id, sum]) => ({ item: caseById(id)!, ...sum, cost: costOf(sum) }));
   if (all.length < ENOUGH) return [];
-  const usual = mean(all.map(({ cost }) => cost));
+  const usual = meanValue(all.map(({ cost }) => cost));
   return all
-    .filter(({ cost }) => cost >= usual * MUCH)
+    .filter(({ item, cost }) => cost >= usual * MUCH && cases.includes(item))
     .sort((a, b) => b.cost - a.cost)
     .slice(0, SLOWEST)
     .map(({ item, count, total, missed }) => ({ item, time: count ? total / count : null, missed }));

@@ -1,7 +1,7 @@
 import { algTurns, crossOf, type AlgCase } from '../algs/library';
 import { holdMap, sameHold, type Face, type Hold } from '../cube/geometry';
 import { rather, type Held, type Likely } from '../cube/holdSensor';
-import { applyTurn, applyTurns, SOLVED, type Facelets, type Turn } from '../cube/model';
+import { applyTurn, applyTurns, simplify, SOLVED, type Facelets, type Turn } from '../cube/model';
 import { isReached, type Goal } from '../cube/stages';
 import { solveDuration, type TimedTurn } from '../timer/duration';
 import { countTurns } from '../timer/breakdown';
@@ -87,6 +87,8 @@ export interface DrillEvents {
 
 /** Turns of side layers that a solution may have beyond the longest known algorithm. */
 const EXTRA_TURNS = 4;
+/** With fewer turns of side layers, somebody may have slipped and be about to undo it. No algorithm has fewer. */
+const NO_SLIP = 4;
 /** So sure has it to be how the real cube is held. */
 const SURE = 0.5;
 /** With that, a way to hold it is still worth a try if the first turns make sense in no other. */
@@ -411,6 +413,20 @@ export class Drill {
     return this.phase === 'case' && this.turnsBeyond >= 0;
   }
 
+  /** The turns aren't the beginning of any known algorithm, whatever was done with the top before them. */
+  get isAstray(): boolean {
+    const { caseStart, hold, turns } = this;
+    if (!this.started || simplify(turns).filter(({ face }) => face !== hold.up).length < NO_SLIP) return false;
+    return !this.task!.known.some((alg) =>
+      ([0, 1, 2, 3] as const).some((amount) => {
+        const guide = new AlgGuide(caseStart, alg, hold, amount);
+        let facelets = caseStart;
+        for (const turn of turns) guide.turn(turn, (facelets = applyTurn(facelets, turn)));
+        return guide.fix.length === 0;
+      }),
+    );
+  }
+
   /**
    * The turns are right, but only from another side of the case. Says how the top has to be turned before them. Null if
    * something else is wrong, or if the app finds out by itself how the cube is held.
@@ -419,12 +435,15 @@ export class Drill {
     if (!this.started || !this.basicGrip) return null;
     const { goal } = this;
     const { up } = this.hold;
-    const missing = ([1, 3, 2] as const).find((amount) =>
-      isReached(applyTurns(this.caseStart, [...topTurn(this.hold, amount), ...this.turns]), goal, crossOf(this.hold)),
-    );
-    if (!missing) return null;
     const first = this.turns.findIndex(({ face }) => face !== up);
-    return (this.turns.slice(0, first).reduce((sum, { amount }) => sum + amount, missing as number) % 4) as TopTurns;
+    const done = this.turns.slice(0, first).reduce((sum, { amount }) => sum + amount, 0);
+    // A case that looks the same from several sides has more than one answer. The simplest is no turn at all.
+    return (
+      ([0, 1, 3, 2] as const).find((amount) => {
+        const missing = ((((amount - done) % 4) + 4) % 4) as TopTurns;
+        return missing && isReached(applyTurns(this.caseStart, [...topTurn(this.hold, missing), ...this.turns]), goal, crossOf(this.hold));
+      }) ?? null
+    );
   }
 
   get started(): boolean {

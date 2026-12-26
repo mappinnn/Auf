@@ -19,7 +19,7 @@ export type Help = GuidedStep['help'];
 
 export type Plan =
   /** The shortest way to the cross. */
-  | { kind: 'cross'; tracker: ScrambleTracker; length: number }
+  | { kind: 'cross'; tracker: ScrambleTracker }
   | { kind: 'pair'; pair: PairPlan; guide: AlgGuide }
   | { kind: 'case'; item: AlgCase; guide: AlgGuide }
   /** Something came apart, or the user wants to start the step over. */
@@ -150,8 +150,9 @@ export class GuidedCourse {
   turn(turn: Turn, cubeTime: number | null = null, hostTime: number | null = null, noticed = performance.now()): void {
     this.facelets = applyTurn(this.facelets, turn);
     if (this.phase === 'scramble') {
-      this.scramble!.turn(turn, this.facelets);
-      if (this.scramble!.complete) this.beginSolve();
+      // Without a scramble, a solver is still looking for the way.
+      this.scramble?.turn(turn, this.facelets);
+      if (this.scramble?.complete) this.beginSolve();
       return;
     }
     if (this.phase !== 'solve' && this.phase !== 'finish') return;
@@ -231,7 +232,11 @@ export class GuidedCourse {
     const before = this.steps.length;
     if (done > before) {
       const caseId = this.solvedCase();
-      if (this.plan && 'guide' in this.plan && !this.plan.guide.remaining.length) this.hold = this.plan.guide.holdAfter;
+      if (this.plan && 'guide' in this.plan && !this.plan.guide.remaining.length) {
+        const { holdAfter } = this.plan.guide;
+        // Some algorithms leave the cube tipped over. It goes back before the next step.
+        if (crossOf(holdAfter) === cross) this.hold = holdAfter;
+      }
       this.stepIds.slice(before, done).forEach((step, i) => {
         const isNow = i === 0;
         this.steps.push({ step, help: isNow ? this.help : 0, turns: isNow ? this.made.length : 0, ...(isNow && caseId ? { caseId } : {}) });
@@ -315,7 +320,7 @@ export class GuidedCourse {
     const { facelets, hold, cross, step } = this;
     if (step === 'cross') {
       const best = bestCross(facelets, cross, (turn) => asSeenBy(hold, turn));
-      return { kind: 'cross', tracker: new ScrambleTracker(facelets, best), length: best.length };
+      return { kind: 'cross', tracker: new ScrambleTracker(facelets, best) };
     }
     if (step === 'pair') {
       const pair = nextPair(facelets, hold, this.options.algOf, this.lastSlot);

@@ -19,10 +19,9 @@ function costOf(moves: Move[], next: Move | undefined): number | null {
   if (size < LEAST || size > MOST) return null;
   // Whoever turns the whole cube does it for the turns after that.
   if (next && isRotation(moves.at(-1)!)) return null;
-  if (TRIGGERS.has(formatAlg(moves))) return -KNOWN;
   // Turns before the first brackets have no group of their own.
   const isCut = !!next && next.group > 0 && next.group === moves.at(-1)!.group;
-  return (size - IDEAL) ** 2 + (isCut ? CUT_IN_BRACKETS : 0);
+  return (TRIGGERS.has(formatAlg(moves)) ? -KNOWN : (size - IDEAL) ** 2) + (isCut ? CUT_IN_BRACKETS : 0);
 }
 
 /** Splits an algorithm into parts of a few turns each, preferably where one thought ends and the next begins. */

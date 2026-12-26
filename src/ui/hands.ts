@@ -52,8 +52,7 @@ export class Hands {
   }
 
   /** Shows a case without setting it up. The user pretends that the cube in their hands looks like it. */
-  show(task: DrillTask, position: Facelets): void {
-    const hold = trainingHold(settings.value.cross);
+  show(task: DrillTask, position: Facelets, hold = trainingHold(settings.value.cross)): void {
     this.drill.show(task, position, hold, cube.value!.isDemo || settings.value.basicGrip);
     pretend(position, hold);
   }

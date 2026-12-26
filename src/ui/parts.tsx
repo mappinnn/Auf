@@ -1,6 +1,6 @@
 import { signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { place, type PlaceKind } from '../data/store';
 import { liveView } from './cube';
 
@@ -83,6 +83,7 @@ const dialogs = signal(0);
 /** A window above the page. Closes with Esc or a click beside it. */
 export function Dialog({ title, onClose, class: className = '', children }: { title: ComponentChildren; onClose: () => void; class?: string; children: ComponentChildren }) {
   const element = useRef<HTMLDialogElement>(null);
+  const id = useId();
   const [level, setLevel] = useState(0);
   useLayoutEffect(() => {
     setLevel(++dialogs.value);
@@ -101,7 +102,7 @@ export function Dialog({ title, onClose, class: className = '', children }: { ti
     <dialog
       ref={element}
       class={className}
-      aria-labelledby="dialog-title"
+      aria-labelledby={id}
       onCancel={(event) => {
         event.preventDefault();
         onClose();
@@ -114,7 +115,7 @@ export function Dialog({ title, onClose, class: className = '', children }: { ti
     >
       <div class="dialog-body">
         <header>
-          <h2 id="dialog-title">{title}</h2>
+          <h2 id={id}>{title}</h2>
           <button type="button" class="quiet" onClick={onClose} aria-label="Close">
             <Icon name="close" />
           </button>
@@ -161,6 +162,15 @@ export function Choice<T extends string>({ label, value, options, onChange }: { 
   );
 }
 
+/** Leads to the one before or after. At the end it does nothing, but keeps the focus for the way back. */
+export function StepButton({ isEnd, onClick, children }: { isEnd: boolean; onClick(): void; children: ComponentChildren }) {
+  return (
+    <button type="button" aria-disabled={isEnd} onClick={() => !isEnd && onClick()}>
+      {children}
+    </button>
+  );
+}
+
 interface Message {
   text: string;
   undo?: () => void;
@@ -168,7 +178,7 @@ interface Message {
   from: PlaceKind;
 }
 
-const message = signal<Message | null>(null);
+export const message = signal<Message | null>(null);
 let timer = 0;
 
 // The results of the demo or a guest are gone when they leave, so there is nothing left to bring back.
@@ -196,14 +206,25 @@ export const hush = (): void => void (message.value = null);
  */
 export function Toast({ level = 0 }: { level?: number }) {
   const { text, undo } = (dialogs.value === level && message.value) || {};
+  // With the keyboard, the button is too far away to get there in time.
+  useEffect(() => {
+    if (!undo) return;
+    const onKey = (event: KeyboardEvent) => {
+      const { key, metaKey, ctrlKey, shiftKey, altKey, target } = event;
+      if (key.toLowerCase() !== 'z' || metaKey === ctrlKey || shiftKey || altKey) return;
+      if ((target as HTMLElement).closest('input:not([type=checkbox], [type=radio]), textarea')) return;
+      event.preventDefault();
+      hush();
+      undo();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [undo]);
   return (
     <div class="toast" role="status" data-open={!!text} onClick={hush}>
       {text && <span>{text}</span>}
       {undo && (
-        <button
-          type="button"
-          onClick={undo}
-        >
+        <button type="button" title="Or press Cmd+Z or Ctrl+Z" onClick={undo}>
           Undo
         </button>
       )}

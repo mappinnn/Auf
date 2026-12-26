@@ -37,11 +37,12 @@ export function daysAgo(date: string): string {
   return days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`;
 }
 
-/** "40 s", "12 min" or "1 h 5 min". */
+/** "40 s", "12 min", "2 h" or "1 h 5 min". */
 export function practiceTime(ms: number): string {
-  if (ms < 60_000) return `${Math.round(ms / 1000)} s`;
+  if (Math.round(ms / 1000) < 60) return `${Math.round(ms / 1000)} s`;
   const minutes = Math.round(ms / 60_000);
-  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+  const [hours, rest] = [Math.floor(minutes / 60), minutes % 60];
+  return hours ? `${hours} h${rest ? ` ${rest} min` : ''}` : `${rest} min`;
 }
 
 /** "18.4 s". */

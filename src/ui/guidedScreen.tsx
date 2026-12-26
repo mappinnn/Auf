@@ -1,8 +1,8 @@
 import { useEffect } from 'preact/hooks';
 import { caseById } from '../algs/library';
 import { FACELETS, OPPOSITE, type Hold } from '../cube/geometry';
-import { SOLVED, type Facelets, type Turn } from '../cube/model';
-import { CORNERS, CROSS_VIEWS, EDGES, type Piece } from '../cube/pieces';
+import { SOLVED, type Turn } from '../cube/model';
+import { colorsAt, CORNERS, CROSS_VIEWS, EDGES } from '../cube/pieces';
 import type { GuidedSolve, GuidedStep } from '../data/records';
 import { changeSettings, guided, removeGuided, settings } from '../data/store';
 import type { Plan } from '../guide/course';
@@ -201,14 +201,12 @@ function Turns({ plan }: { plan: Plan }) {
           ))}
         </div>
         <p class={`strip-note ${fix.length ? 'warn' : ''}`} role="status">
-          {fix.length ? <UndoHint fix={fix} hold={guide.currentHold} then="then go on." /> : `${inFront(guide.currentHold)}.`}
+          {fix.length ? <UndoHint fix={fix} hold={guide.currentHold} then="then go on." /> : `${inFront(guide.done ? guide.currentHold : guide.hold)}.`}
         </p>
       </div>
     </section>
   );
 }
-
-const colorsAt = (position: Facelets, { stickers }: Piece) => stickers.map((i) => position[i]).sort().join('');
 
 /** The pair from the corner where its slot is, or the case from above. */
 function Picture({ plan }: { plan: Plan }) {
@@ -249,8 +247,8 @@ function DuringSolve() {
         </SignButton>
       )}
       {isSolving && hasTurned && (
-        <SignButton sign="D4" onClick={goBack}>
-          Start this step over
+        <SignButton sign="D4" keyName="R" onClick={goBack}>
+          Start this step again
         </SignButton>
       )}
       {phase === 'scramble' && facelets.value !== SOLVED && (

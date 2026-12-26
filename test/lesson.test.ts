@@ -31,6 +31,8 @@ describe('the parts of an algorithm', () => {
     expect(split("(R U' R') U2 (R U R')")).toEqual(["R U' R'", "U2 R U R'"]);
     expect(split("x R2 F R F' R U2 r' U r U2")).toHaveLength(2);
     expect(split("R U R'")).toEqual(["R U R'"]);
+    // Turns of both hands at once belong together, even after something that many algorithms share.
+    expect(split("R' U' R (U D') R2 U R' U R U' R U' R2 D").some((part) => / ?U$/.test(part))).toBe(false);
   });
 
   it('never come to their end early', () => {

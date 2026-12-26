@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { FACES } from '../src/cube/geometry';
 import { appendTurn, applyTurns, formatTurns, invert, parseTurns, simplify, SOLVED } from '../src/cube/model';
 import { isRealCube } from '../src/cube/validate';
 import { findRoute, findRoutes, randomScramble } from '../src/scramble/solver';
@@ -65,6 +66,23 @@ describe('solver', () => {
       expect(applyTurns(from, findRoute(from, to))).toBe(to);
     }
     expect(findRoute(SOLVED, SOLVED)).toEqual([]);
+  });
+
+  it('takes the shortest way to something near, and never goes on after the goal', () => {
+    const { target } = randomScramble();
+    const turns = FACES.flatMap((face) => ([1, 2, 3] as const).map((amount) => ({ face, amount })));
+    for (const turn of turns) expect(findRoute(applyTurns(target, [turn]), target)).toEqual(invert([turn]));
+    for (let i = 0; i < 18; i++) {
+      const length = 2 + (i % 9);
+      const from = applyTurns(target, simplify(Array.from({ length }, () => turns[Math.floor(Math.random() * 18)])));
+      if (from === target) continue; // the turns cancelled each other
+      const shortest = findRoute(from, target);
+      if (length <= 3) expect(shortest.length).toBeLessThanOrEqual(length);
+      for (const route of [shortest, ...findRoutes(from, [target], 2, 60_000)]) {
+        expect(applyTurns(from, route)).toBe(target);
+        for (let n = 0; n < route.length; n++) expect(applyTurns(from, route.slice(0, n)) === target).toBe(false);
+      }
+    }
   });
 });
 

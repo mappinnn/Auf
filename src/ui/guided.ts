@@ -10,7 +10,7 @@ import { easyAlg } from '../guide/pairs';
 import type { Recording } from '../timer/recording';
 import { trainingHold } from '../train/hold';
 import { AFTERWARDS, ALL_THE_WAY, HALF_WAY } from '../train/signs';
-import { isTraining, keepApart, register, replaceOthers } from './asides';
+import { KEEP, isTraining, keepApart, register, replaceOthers } from './asides';
 import { cube, expectHold, facelets, highlight, isReceiving, learnPicture, learnTop, seenByUser, stopDemo, stopPretending, type TurnReceiver } from './cube';
 import { tell } from './parts';
 import { goTo, trainArea } from './route';
@@ -198,9 +198,12 @@ const signs = new SignListener(
   (turn) => course.seen(turn, AFTERWARDS),
   (face, count) => {
     if (face === 'U' && count >= HALF_WAY) nextGuided();
-    else if (face !== 'U' && face !== 'D' && count === ALL_THE_WAY) endGuided();
+    else if (face === 'B' && count === ALL_THE_WAY) endGuided();
   },
 );
+
+/** The turns on the screen still lead to a solve as it was set. After the page was loaded again, there are none. */
+const isScrambleKnown = () => course.scramble !== null && course.cross === settings.value.cross && course.kind === settings.value.layer;
 
 export const guidedReceiver: TurnReceiver = {
   turn(turn, cubeTime, hostTime) {
@@ -223,7 +226,7 @@ export const guidedReceiver: TurnReceiver = {
       }
       if (!cube.value) return update();
       const isSame = course.facelets === facelets.value;
-      if (course.phase === 'idle' || (course.phase === 'scramble' && !isSame)) return void prepare(course.scrambled);
+      if (course.phase === 'idle' || (course.phase === 'scramble' && !(isSame && isScrambleKnown()))) return void prepare(course.scrambled);
       if (course.phase === 'solve' && facelets.value === SOLVED && !isSame) {
         tell("Your cube is solved now, but the app hasn't seen how. So this guided solve isn't saved, and here is a new scramble.");
         course.stop();
@@ -269,8 +272,6 @@ const own = keepApart<Kept | null>({
 });
 
 const SAVED = 'cube-timer.guided';
-/** Somebody who comes back later starts something new. */
-const KEEP = 12 * 60 * 60 * 1000;
 
 globalThis.addEventListener?.('pagehide', () => {
   try {

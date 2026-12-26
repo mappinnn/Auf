@@ -165,7 +165,7 @@ export class Tunnel implements Backdrop {
     this.below += ((this.phase === 'ready' ? 1 : 0) - this.below) * ease(seconds, 5);
     this.aside += ((this.phase === 'over' ? 1 : 0) - this.aside) * ease(seconds, 5);
     this.shake = Math.max(0, this.shake - seconds);
-    this.away = clamp(this.away + ((this.isAway ? 1 : -1) * seconds) / ARRIVAL);
+    this.away = isCalm ? 0 : clamp(this.away + ((this.isAway ? 1 : -1) * seconds) / ARRIVAL);
     this.light = Math.min(1, this.light + seconds * 1.6);
 
     this.changeLook();
@@ -179,7 +179,7 @@ export class Tunnel implements Backdrop {
     const { now, shake } = this;
     cube.position.set(Math.sin(now * 0.9) * 0.12 * drift, 0.35 + Math.sin(now * 1.3) * 0.1 * drift - this.below * 0.75, -(this.away ** 2) * FAR_AWAY);
     cube.scale.setScalar(this.size * (1 - this.below * 0.2));
-    cube.visible = !this.isAway || (this.away < 1 && !isCalm);
+    cube.visible = !this.isAway || (!isCalm && this.away < 1);
     camera.fov = width < height ? 50 : 37;
     camera.position.set(Math.sin(now * 0.4) * 0.4 * drift, 0.3 + Math.cos(now * 0.33) * 0.25 * drift, 18.5);
     camera.lookAt(0, -0.75, 0);

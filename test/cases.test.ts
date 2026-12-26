@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { HOLDS } from '../src/cube/geometry';
-import { broughtBack, casesInSolves, reviewCards, usualTime } from '../src/data/cases';
+import { broughtBack, cardBefore, casesInSolves, reviewCards, usualTime } from '../src/data/cases';
 import type { Attempt } from '../src/data/records';
 import { attempts, cards, solves } from '../src/data/store';
 import { createRecording, readRecording } from '../src/timer/recording';
@@ -60,6 +60,19 @@ describe('reviews that learn from solves', () => {
     // Training alone doesn't count as a review.
     attempts.value = [...attempts.value.slice(0, -1), attemptOn(NOON + DAY)];
     expect(broughtBack.value.size).toBe(1);
+  });
+
+  it('know what the card was like before an answer, without storing it', () => {
+    solves.value = [solveOn(NOON, 8000)];
+    const came = reviewCards.value.get(SUNE)!;
+    const answer = attemptOn(NOON + DAY, { mode: 'review', grade: 'good', before: card(10) });
+    attempts.value = [...attempts.value, answer];
+    expect(cardBefore(answer)).toEqual(came);
+    // Answers that were stored with it already mean the same.
+    expect(cardBefore({ ...answer, before: came })).toEqual(came);
+    expect(cardBefore({ ...answer, before: null })).toBeNull();
+    solves.value = [solveOn(NOON + 2 * DAY, 8000)];
+    expect(cardBefore(answer)).toEqual(card(10));
   });
 
   it('count from the first slow solve, not from the latest', () => {

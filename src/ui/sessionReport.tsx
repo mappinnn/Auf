@@ -10,12 +10,12 @@ import { kindOf, layersOf, type Layer } from '../train/layer';
 import { nextToTrain, reportOn, type CaseResult, type Session, type SessionReport as Report } from '../train/sessions';
 import { Difference } from './breakdown';
 import { CasePicture } from './casePicture';
-import { showCase } from './caseDialog';
 import { ChartCard, Sparkline, StackChart, Tile } from './charts';
 import { bestLayers, LAYER_NAMES, trainCases } from './drill';
 import { OUTCOMES } from './insights';
 import { Icon, tell } from './parts';
 import { axisTime, count, describeChange, formatDate, isSameDay, percent, period, practiceTime, shortDate, timeOfDay } from './text';
+import { showCase } from './windows';
 
 /** What a session was about. Sessions have no name of their own, so their cases tell. */
 export function sessionTitle({ mode, attempts: list }: Session): string {

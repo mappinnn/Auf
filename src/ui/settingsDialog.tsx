@@ -1,4 +1,3 @@
-import { signal } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { version } from '../../package.json';
 import { FACES } from '../cube/geometry';
@@ -13,8 +12,7 @@ import { Battery } from './battery';
 import { canEnter, enter, guestName } from './guest';
 import { Dialog, noteNow, tell } from './parts';
 import { count, daysAgo, timeOfDay } from './text';
-
-export const settingsOpen = signal(false);
+import { settingsOpen } from './windows';
 
 export function SettingsDialog() {
   if (!settingsOpen.value) return null;
@@ -24,7 +22,7 @@ export function SettingsDialog() {
   const mark = async () => {
     const before = noteNow();
     const isDone = await markSolved();
-    if (!isDone) return tell("Your cube didn't answer. Turn a face and try again.");
+    if (!isDone) return tell("Your cube didn't answer. Turn a side and try again.");
     // A training may have told already what this means for it.
     if (noteNow() === before) tell('Your cube counts as solved now.');
   };
@@ -179,8 +177,8 @@ function DataSection() {
     <section>
       <h3>Your data</h3>
       <p class="muted">
-        The app keeps a daily copy in the <code>backups</code> folder next to it, in case Chrome's data gets deleted.
-        {at && ` Last copy at ${at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}: `}
+        The app writes a backup to the <code>backups</code> folder next to it every day, in case Chrome's data gets deleted.
+        {at && ` Last one at ${at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}: `}
         {at && <code>{path}</code>}
       </p>
       {place.value === 'guest' && <p class="muted">{guestName()} is solving. You can save and restore your own data when you are back.</p>}

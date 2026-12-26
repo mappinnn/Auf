@@ -148,7 +148,7 @@ function Welcome() {
       <h1>Connect your cube to start</h1>
       <p>
         {canConnect
-          ? 'Turn a face to wake it, then pick it from the list.'
+          ? 'Turn a side to wake it, then pick it from the list.'
           : "This browser can't connect to Bluetooth devices. Open this page in Chrome or Edge."}
       </p>
       <div class="actions">

@@ -20,10 +20,15 @@ export function turnTimes(turns: TimedTurn[]): number[] {
   // A turn never happens before the previous one.
   const result = times.map((time) => (last = Math.max(last, (time - times[0]) * scale)));
 
-  // If the last turn was lost, nobody knows when it happened. The time then runs until the app noticed,
-  // because a solve that is a little too slow beats a record that never was.
-  const end = turns.at(-1);
+  // If the first or the last turn was lost, nobody knows when it happened. The time then runs from or until the moment
+  // when the app noticed, because a solve that is a little too slow beats a record that never was.
+  const [first, end] = [turns[0], turns.at(-1)];
   const known = turns.findIndex(({ hostTime }) => hostTime !== null);
+  if (known > 0 && first.cubeTime === null && first.noticed !== undefined) {
+    const missing = turns[known].hostTime! - first.noticed - result[known];
+    if (missing > 0) for (let i = 1; i < result.length; i++) result[i] += missing;
+    last = result.at(-1)!;
+  }
   if (end && known >= 0 && end.cubeTime === null && end.hostTime === null && end.noticed !== undefined) {
     const start = turns[known].hostTime! - result[known];
     result[result.length - 1] = Math.max(last, end.noticed - start);

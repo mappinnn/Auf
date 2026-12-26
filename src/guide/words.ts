@@ -52,7 +52,7 @@ export function hintFor(plan: Plan, facelets: Facelets, cross: Face): Hint {
         ? { title: 'Back to the start of this step', look: 'These turns bring you there.', idea: '' }
         : { title: 'Something came apart', look: 'These turns bring back what you had already.', idea: '' };
     case 'cross':
-      return crossHint(plan.length, facelets, cross);
+      return crossHint(plan.tracker.remaining.length, facelets, cross);
     case 'pair':
       return plan.pair.kind === 'free' ? FREE : pairHint(plan.pair, facelets, cross);
     case 'case':

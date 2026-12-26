@@ -205,7 +205,7 @@ export const gameReceiver: TurnReceiver = {
           run.round.forgive();
           return update();
         }
-        if (notice.value) notice.value = "The cube disconnected in the middle of your round, so this one isn't saved. Turn a face to wake it, then connect again.";
+        if (notice.value) notice.value = "The cube disconnected in the middle of your round, so this one isn't saved. Turn a side to wake it, then connect again.";
       }
       begin();
     });

@@ -63,7 +63,8 @@ async function playTones(tones: Tone[]): Promise<void> {
       tone.stop(start + at + length);
       end = Math.max(end, start + at + length);
     }
-    // An open connection to the speakers would keep them awake.
+    // An open connection to the speakers would keep them awake. Another tone may have come while this one was waiting.
+    clearTimeout(quiet);
     quiet = window.setTimeout(() => void audio?.suspend(), (end - audio.currentTime) * 1000 + 300);
   } catch (error) {
     console.warn('No sound', error);

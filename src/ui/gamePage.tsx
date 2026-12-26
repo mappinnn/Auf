@@ -3,22 +3,23 @@ import { casesOf, slowCases } from '../game/cases';
 import type { GameRound, RushSet } from '../data/records';
 import { changeSettings, games, settings } from '../data/store';
 import { bestScore, RECENT, rushRounds, slowTurns, tunnelRounds } from '../game/pace';
-import { ALL_SIDES, BONUS, FACE, HALF_TURNS, LENGTH } from '../game/round';
+import { ALL_SIDES, FACE, HALF_TURNS, LENGTH } from '../game/round';
 import { BONUS as ROW_BONUS, LENGTH as RUSH_LENGTH, ROW } from '../game/rush';
 import { ChartCard, LineChart } from './charts';
 import { startGame } from './game';
 import { SlowTurns } from './gameScreen';
 import { Choice } from './parts';
-import { rushCases, shownRound, startRush } from './rush';
+import { rushCases, startRush } from './rush';
 import { SlowCases } from './rushScreen';
 import { count, formatDate, inSeconds, shortDate } from './text';
 import { fastest } from './timer';
+import { shownRound } from './windows';
 
 /** Both games, before and after the rounds. */
 export function GamePage() {
   const { rush, gameSound } = settings.value;
   const [turned, solved] = [tunnelRounds(games.value), rushRounds(games.value, rush)];
-  const [turns, cases] = [slowTurns(turned), slowCases(solved)];
+  const [turns, cases] = [slowTurns(turned), slowCases(solved, rushCases.value.chosen)];
   return (
     <>
       <div class="columns">

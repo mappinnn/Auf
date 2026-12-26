@@ -107,7 +107,7 @@ export const receiver: TurnReceiver = {
     expectHold(SCRAMBLE_HOLD);
     if (!cube.value) {
       if (wasSolving && notice.value) {
-        notice.value = "The cube disconnected in the middle of your solve, so this one isn't saved. Turn a face to wake it, then connect again.";
+        notice.value = "The cube disconnected in the middle of your solve, so this one isn't saved. Turn a side to wake it, then connect again.";
       }
       request++;
       scramble = null;

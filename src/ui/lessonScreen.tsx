@@ -177,7 +177,7 @@ function AfterPart() {
         {!lesson.isLast ? 'Next part' : at + 1 < cases.length ? 'Next algorithm' : cases.length > 1 ? 'Train them' : 'Train it'}
       </SignButton>
       <SignButton sign="D2" onClick={repeat}>
-        Once more
+        Repeat
       </SignButton>
       {lesson.isLast && !isInDeck(id) && (
         <button type="button" onClick={() => changeReviews([id], true, `${currentCase().label} added to your reviews.`)}>

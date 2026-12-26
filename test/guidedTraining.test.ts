@@ -108,6 +108,37 @@ describe('the guided solve on the page', () => {
     expect(again.guided.course.phase).toBe('solve');
   });
 
+  it('has its scramble again after the page was loaded before the first turn', async () => {
+    const app = await open('guided-reload-early');
+    await start(app);
+    const { scrambled } = app.guided.course;
+    app.leavePage();
+
+    const again = await open('guided-reload-early', app.storage);
+    again.guided.resumeGuided();
+    again.showGuided();
+    // A turn may come while the way to the scramble isn't there yet.
+    again.turn([{ face: 'R', amount: 1 }]);
+    await until(() => !!again.guided.course.scramble);
+    again.turn(again.guided.course.scramble!.remaining);
+    expect(again.guided.course).toMatchObject({ phase: 'solve', facelets: scrambled });
+  });
+
+  it('ends only with the back after its result', async () => {
+    const app = await open('guided-end');
+    await start(app);
+    await solve(app);
+    await sleep(600);
+    for (const face of ['L', 'R', 'F'] as const) {
+      sign(app, face, 4);
+      await sleep(350);
+      expect(app.guided.guidedRun.value!.result, face).not.toBeNull();
+    }
+    sign(app, 'B', 4);
+    await sleep(350);
+    expect(app.guided.guidedRun.value).toBeNull();
+  });
+
   it('has no recording if the app has missed some of the turns', async () => {
     const app = await open('guided-missed');
     const close = await start(app);

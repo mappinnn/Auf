@@ -8,6 +8,10 @@ const TAIL = 400;
 const TAIL_TO_LINE_UP = 1000;
 /** What the user asked for happens as soon as the hands are still, so that no turn is left for what comes next. */
 const CALM = 300;
+/** Slow hands may go on later than that, but hardly after so many times the pause between their last two turns, */
+const SAME_PACE = 1.6;
+/** or after so long. */
+const SLOWEST = 700;
 
 /** Listens to the cube while nothing is to be solved. Turns tell what to do next. */
 export class SignListener {
@@ -21,8 +25,11 @@ export class SignListener {
   /** Quarter turns that line up the top, and those since the start. */
   private lineUp = 0;
   private turned = 0;
-  /** The layer of a sign that was obeyed at once, and when it was last turned. */
-  private echo: { face: Face; at: number } | null = null;
+  /** The last turn of a sign that was obeyed at once, and until when the same turn belongs to it. */
+  private echo: { turn: Turn; until: number } | null = null;
+  /** The latest turn of a case, and the pause before it. */
+  private heardAt = 0;
+  private pause = 0;
 
   /**
    * @param seen what the user calls a layer
@@ -56,15 +63,24 @@ export class SignListener {
   }
 
   /** This turn completed a sign during a case. The hand may still go on. */
-  follow({ face }: Turn): void {
-    this.echo = { face, at: performance.now() };
+  follow(turn: Turn): void {
+    this.expectEcho(turn, performance.now(), this.pause);
+  }
+
+  private expectEcho(turn: Turn, now: number, pause: number): void {
+    this.echo = { turn, until: now + Math.min(SLOWEST, Math.max(CALM, pause * SAME_PACE)) };
   }
 
   /** The layer goes on after a sign that was obeyed at once. Such turns mean nothing for what came next. */
-  isEcho({ face }: Turn): boolean {
+  isEcho(turn: Turn): boolean {
     const now = performance.now();
-    this.echo = this.echo?.face === face && now - this.echo.at < CALM ? { face, at: now } : null;
-    return this.echo !== null;
+    const { echo } = this;
+    this.pause = now - this.heardAt;
+    this.heardAt = now;
+    this.echo = null;
+    if (echo?.turn.face !== turn.face || echo.turn.amount !== turn.amount || now >= echo.until) return false;
+    this.expectEcho(turn, now, this.pause);
+    return true;
   }
 
   /** Returns whether the turn completed a sign that was obeyed at once. */
@@ -90,7 +106,8 @@ export class SignListener {
     if (this.lineUp && face === 'U' && this.only === turn.face && this.turned === this.lineUp) return false;
     if (this.isClear(face, count)) {
       this.obey(face, count);
-      this.echo = { face: turn.face, at: now };
+      this.heardAt = now;
+      this.expectEcho(turn, now, pause);
       return true;
     }
     // The sensor is late, so it knows better by then.

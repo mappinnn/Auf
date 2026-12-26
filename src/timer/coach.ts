@@ -105,7 +105,6 @@ export function adviceFor({ breakdown, pauses, bestCross }: SolveFacts, { timeOf
   const last = step('last');
   if (last && !hasLooks) {
     const training = ['oll2', 'pll2'] as const;
-    const learned = known.oll2 + known.pll2;
     const next = training.find((set) => known[set] < all[set]);
     const expected = LOOKS * (LOOK + FIRST_TIME);
     list.push({
@@ -115,11 +114,11 @@ export function adviceFor({ breakdown, pauses, bestCross }: SolveFacts, { timeOf
         `Your last layer took ${seconds(time(last))} s and ${plural(last.turns, 'turn')}. With 2-look OLL and PLL it is four short algorithms at most. ` +
         (next === undefined
           ? 'You know all of them, so use them in your next solve.'
-          : learned === 0
-            ? 'Start with the OLL cases.'
-            : next === 'pll2' && known.oll2 === all.oll2
-              ? `You know all ${all.oll2} OLL cases already. Next are the ${plural(all.pll2 - known.pll2, 'PLL case')} you don't know yet.`
-              : `You know ${known[next]} of ${all[next]} ${next === 'oll2' ? 'OLL' : 'PLL'} cases already.`),
+          : next === 'pll2'
+            ? `You know all ${all.oll2} OLL cases already. Next are the ${plural(all.pll2 - known.pll2, 'PLL case')} you don't know yet.`
+            : known.oll2 === 0
+              ? 'Start with the OLL cases.'
+              : `You know ${known.oll2} of ${all.oll2} OLL cases already.`),
       saves: time(last) - expected,
       exercise: next ? { kind: 'set', set: next } : { kind: 'layers' },
     });
@@ -195,23 +194,28 @@ export function pickAdvice(list: Advice[], earlier: (Topic | null)[]): Advice | 
 /** Fewer solves than this make every step the best one so far. */
 const COMPARE_FROM = 3;
 
-/** What went well, compared with the solves before. Null if nothing stands out. */
-export function praiseFor(now: SolveFacts, earlier: SolveFacts[]): string | null {
+/**
+ * What went well, compared with the solves before. Null if nothing stands out.
+ *
+ * @param last how many solves the earlier ones were taken from, or null if these are all there are
+ */
+export function praiseFor(now: SolveFacts, earlier: SolveFacts[], last: number | null = null): string | null {
   const same = earlier.filter(({ breakdown }) => wayOf(breakdown) === wayOf(now.breakdown));
   if (same.length < COMPARE_FROM) return null;
+  const range = last === null ? 'so far' : `of the last ${last} solves`;
   const found: { gain: number; text: string }[] = [];
   now.breakdown.steps.forEach((step, i) => {
     if (step.skipped) return;
     const before = same.map(({ breakdown }) => breakdown.steps[i]).filter(({ skipped }) => !skipped).map(({ start, end }) => end - start);
     const time = step.end - step.start;
     const best = Math.min(...before);
-    if (before.length && time < best) found.push({ gain: (best - time) / best, text: `Your fastest ${WORDS[step.id]} so far: ${seconds(time)} s.` });
+    if (before.length && time < best) found.push({ gain: (best - time) / best, text: `Your fastest ${WORDS[step.id]} ${range}: ${seconds(time)} s.` });
   });
   const share = ({ pauses, time }: SolveFacts) => totalOf(pauses) / time;
   const calm = Math.min(...earlier.map(share));
-  if (share(now) < calm) found.push({ gain: calm - share(now), text: `You have never stood still so little: ${Math.round(share(now) * 100)}% of the time.` });
+  if (share(now) < calm) found.push({ gain: calm - share(now), text: `${last === null ? 'You have never stood still so little' : `You stood still less than in the last ${last} solves`}: ${Math.round(share(now) * 100)}% of the time.` });
   const fewest = Math.min(...earlier.map(({ turns }) => turns));
-  if (now.turns < fewest) found.push({ gain: (fewest - now.turns) / fewest, text: `Your fewest turns so far: ${now.turns}.` });
+  if (now.turns < fewest) found.push({ gain: (fewest - now.turns) / fewest, text: `Your fewest turns ${range}: ${now.turns}.` });
   return found.length ? found.reduce((a, b) => (b.gain > a.gain ? b : a)).text : null;
 }
 

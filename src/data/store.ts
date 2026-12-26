@@ -127,8 +127,9 @@ export async function openStore(name?: string): Promise<void> {
     console.error(error);
     database = null;
     profile = '';
-    storageProblem.value =
-      "Your saved data can't be opened, and nothing you do now is saved. Nothing is deleted. Reload the page, and if that doesn't help, restart Chrome.";
+    storageProblem.value = isOutdated(error)
+      ? 'Your saved data comes from a newer version of Auf, so this one can\'t open it, and nothing you do now is saved. Nothing is deleted. Update Auf, then load this page again.'
+      : "Your saved data can't be opened, and nothing you do now is saved. Nothing is deleted. Reload the page, and if that doesn't help, restart Chrome.";
     return;
   }
 
@@ -149,7 +150,7 @@ export async function openStore(name?: string): Promise<void> {
     else places[0].settings = loadSettings();
   });
   globalThis.addEventListener?.('beforeunload', (event) => {
-    if (retry !== undefined) event.preventDefault();
+    if (unsaved.size > 0) event.preventDefault();
   });
 }
 
@@ -270,6 +271,7 @@ async function save(): Promise<void> {
     if (record) (change.put[table] ??= []).push(record);
     else (change.remove[table] ??= []).push(key);
   }
+  const wasAway = !database?.isOpen;
   try {
     if (!database?.isOpen) database = await Database.open(databaseName);
     await database.change(change);
@@ -297,6 +299,8 @@ async function save(): Promise<void> {
     storageProblem.value = '';
   }
   channel?.postMessage('changed');
+  // Without a connection, this tab couldn't read what the others have changed.
+  if (wasAway) void refresh();
 }
 
 export function addSolve(solve: Solve): Promise<void> {
@@ -493,12 +497,21 @@ export async function importData(data: Data): Promise<ImportResult> {
     return incoming.filter((item) => !known.has(item.id) && known.add(item.id));
   };
   const newSolves = missing(data.solves, solves.value);
-  const newAttempts = missing(data.attempts, attempts.value);
   const newCrosses = missing(data.crosses, crosses.value);
   const newGuided = missing(data.guided, guided.value);
   const newTactics = missing(data.tactics, tactics.value);
   const newGames = missing(data.games, games.value);
   const newCards = data.cards.filter((card) => card.reviews > (cards.value.get(card.caseId)?.reviews ?? -1));
+  const theirCards = new Set(newCards.map(({ caseId }) => caseId));
+  // A last layer that has lost one of its cases here stays apart, or it would seem faster than it was.
+  const layerHere = new Map(attempts.value.map(({ id, layer }) => [id, layer]));
+  const apart = new Set(data.attempts.flatMap(({ id, layer }) => (layer && layerHere.has(id) && layerHere.get(id) !== layer ? [layer] : [])));
+  const newAttempts = missing(data.attempts, attempts.value).map(({ layer, finish, before, ...attempt }): Attempt => ({
+    ...attempt,
+    ...(layer && !apart.has(layer) ? { layer, ...(finish === undefined ? {} : { finish }) } : {}),
+    // Without its card, an answer can't tell what the card here was like before.
+    ...(before !== undefined && theirCards.has(attempt.caseId) ? { before } : {}),
+  }));
   // Which cases come up in reviews is a setting, and those only come back on a new computer.
   const isNew = isEmpty.value;
   let algs = 0;

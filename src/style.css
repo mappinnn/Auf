@@ -15,7 +15,7 @@
   --go: #0a763b;
   --warn: #a34700;
   --warn-soft: #fdf0e4;
-  --low: #e0362c;
+  --low: #d92f25;
   --data: #6a4ce2;
   --on-data: #ffffff;
   --trend: #5534c4;
@@ -71,7 +71,7 @@
     --glow: 0.38;
     --cross: #5b46b8;
     --corners: #7560d6;
-    --f2l: #7a65dc;
+    --f2l: #7660da;
     --middle: #8e7ae6;
     --oll: #a698f2;
     --pll: #d3ccfb;
@@ -91,6 +91,11 @@
 * {
   box-sizing: border-box;
   margin: 0;
+}
+
+/* Whatever gets the focus appears below the bars that stay at the top. */
+html {
+  scroll-padding-top: calc(var(--top) + 126px);
 }
 
 [hidden] {
@@ -187,11 +192,11 @@ button {
   cursor: pointer;
 }
 
-button:hover:not(:disabled) {
+button:hover:not(:disabled, [aria-disabled='true']) {
   border-color: var(--muted);
 }
 
-button:disabled {
+button:is(:disabled, [aria-disabled='true']) {
   opacity: 0.45;
   cursor: default;
 }
@@ -343,7 +348,7 @@ kbd {
 }
 
 .checks label,
-.check {
+label.check {
   display: flex;
   align-items: center;
   gap: 9px;
@@ -1661,13 +1666,6 @@ dialog .numbers tbody th {
   background: var(--ground);
 }
 
-.options {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 12px 32px;
-}
-
 .train-options {
   display: grid;
   align-content: start;
@@ -1687,8 +1685,15 @@ dialog .numbers tbody th {
 .select-tools {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  flex-basis: 100%;
+  align-items: center;
+  /* The buttons for the chosen cases come and go. The list below stays where it is. */
+  min-height: 40px;
   gap: 6px 16px;
+}
+
+.select-tools .toolbar-end {
+  margin-left: auto;
 }
 
 .case-group {
@@ -1999,12 +2004,14 @@ dialog .numbers tbody th {
   box-shadow: var(--edge);
 }
 
+/* The line of the first one in a row is outside. */
 .tiles .tile {
-  margin: 18px 0;
+  margin: 18px 0 18px -1px;
   padding: 0 22px;
+  border-left: 1px solid var(--line);
   border-radius: 0;
   background: none;
-  box-shadow: -1px 0 0 var(--line);
+  box-shadow: none;
 }
 
 .tile {
@@ -2660,30 +2667,30 @@ button.loss[aria-pressed='true']:not(.quiet, .case-select) {
   gap: 14px;
 }
 
-.line {
+.turn-line {
   display: grid;
   gap: 4px;
 }
 
-.line > p {
+.turn-line > p {
   display: flex;
   align-items: baseline;
 }
 
-.line > p .swatch {
+.turn-line > p .swatch {
   flex: none;
   align-self: center;
   margin-right: 8px;
 }
 
-.line > p > span {
+.turn-line > p > span {
   margin-left: auto;
   color: var(--muted);
   font-size: 0.9375rem;
   font-variant-numeric: tabular-nums;
 }
 
-.line .good {
+.turn-line .good {
   display: inline-block;
   margin-left: 6px;
   vertical-align: -3px;
@@ -3710,11 +3717,18 @@ button.rung[aria-pressed='true']:not(.quiet, .case-select) {
   display: block;
 }
 
+/* Bright tiles fly by behind the numbers. */
+.game :is(.score, .time) {
+  text-shadow: 0 0 10px rgb(8 9 10 / 0.75);
+}
+
 .time-line {
   position: absolute;
-  inset: 0 0 auto;
-  height: 5px;
-  background: rgb(255 255 255 / 0.07);
+  inset: 8px 16px auto;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: rgb(255 255 255 / 0.12);
 }
 
 .time-line i {
@@ -4122,6 +4136,8 @@ button.rung[aria-pressed='true']:not(.quiet, .case-select) {
 .game-result dl div {
   display: flex;
   flex-direction: column-reverse;
+  /* The figures are level, even if a label below them has two lines. */
+  justify-content: flex-end;
 }
 
 .game-result :is(dt, p:not(.verdict)) {
@@ -4348,6 +4364,7 @@ button.rung[aria-pressed='true']:not(.quiet, .case-select) {
 
   .game :is(.score, .time) small {
     padding-bottom: 0;
+    color: var(--ink);
     font-size: 0.8125rem;
   }
 
@@ -4375,6 +4392,37 @@ button.rung[aria-pressed='true']:not(.quiet, .case-select) {
   }
 }
 
+/* Room for the next four on the right */
+@media (max-width: 560px) {
+  .next-turns {
+    left: 25%;
+  }
+
+  /* A score with three digits reaches the face in the middle. */
+  .game .score small {
+    display: none;
+  }
+}
+
+/* The buttons of a result stay in sight. */
+@media (max-height: 830px) {
+  .game-result {
+    gap: 12px;
+    padding: 20px 24px;
+  }
+
+  .game-result h1 b {
+    font-size: 6.5rem;
+  }
+}
+
+@media (max-height: 760px) {
+  /* They are on the page of the games as well. */
+  .game-result .worst {
+    display: none;
+  }
+}
+
 @media (max-height: 720px) {
   .next-turns {
     bottom: 34px;
@@ -4393,18 +4441,8 @@ button.rung[aria-pressed='true']:not(.quiet, .case-select) {
     height: 13px;
   }
 
-  .game-result {
-    gap: 12px;
-    padding: 20px 24px;
-  }
-
   .game-result h1 b {
     font-size: 5.5rem;
-  }
-
-  /* They are on the page of the games as well. */
-  .game-result .worst {
-    display: none;
   }
 
   .game-buttons button {
@@ -4670,7 +4708,7 @@ button.rung[aria-pressed='true']:not(.quiet, .case-select) {
   translate: 2px 0;
 }
 
-.road-mark.average {
+.road-mark.usual {
   height: 22px;
   border-color: var(--muted);
   color: var(--muted);
@@ -5362,6 +5400,15 @@ button.rung[aria-pressed='true']:not(.quiet, .case-select) {
 
   .toolbar-end button {
     flex: 1;
+  }
+
+  /* There is little room, so the sets scroll away and only the buttons stay. */
+  .library .toolbar {
+    top: calc(var(--top) - 92px);
+  }
+
+  html {
+    scroll-padding-top: calc(var(--top) + 156px);
   }
 
   .choice button {

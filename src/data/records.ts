@@ -395,6 +395,8 @@ export function readChoice(value: unknown): Choice | null {
     }
   };
   const ownAlgs = Array.isArray(own) ? own.filter(works) : [];
+  // An algorithm that isn't in the library any more stays with whoever has chosen it.
+  if (works(alg) && ![...item.algs, ...ownAlgs].includes(alg)) ownAlgs.push(alg);
   return {
     caseId,
     ...(isText(alg) && [...item.algs, ...ownAlgs].includes(alg) ? { alg } : {}),
@@ -402,6 +404,8 @@ export function readChoice(value: unknown): Choice | null {
     ...(paused === true ? { paused } : {}),
   };
 }
+
+const LEVEL_NUMBERS = LEVELS.map((_, i) => i);
 
 /** Fills gaps with defaults and drops everything unknown. */
 export function readSettings(value: unknown): Settings {
@@ -423,9 +427,9 @@ export function readSettings(value: unknown): Settings {
     deck: Array.isArray(given.deck)
       ? given.deck.filter((id) => isOneOf(id, ['f2l', 'oll2', 'pll2', 'oll', 'pll']))
       : defaults.deck,
-    crossLevel: LEVELS[given.crossLevel!] ? given.crossLevel! : defaults.crossLevel,
+    crossLevel: isOneOf(given.crossLevel, LEVEL_NUMBERS) ? given.crossLevel! : defaults.crossLevel,
     crossSince: isText(given.crossSince) ? given.crossSince : defaults.crossSince,
-    blindLevel: LEVELS[given.blindLevel!] ? given.blindLevel! : defaults.blindLevel,
+    blindLevel: isOneOf(given.blindLevel, LEVEL_NUMBERS) ? given.blindLevel! : defaults.blindLevel,
     blindSince: isText(given.blindSince) ? given.blindSince : defaults.blindSince,
     crossEyes: isOneOf(given.crossEyes, ['open', 'closed']) ? given.crossEyes! : defaults.crossEyes,
     guide: isOneOf(given.guide, ['ask', 'look', 'turns']) ? given.guide! : defaults.guide,

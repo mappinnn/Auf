@@ -14,11 +14,12 @@ import { Icon, Toast } from './parts';
 import { ReviewPage } from './reviewPage';
 import { page, type Page } from './route';
 import { RoundDialog } from './roundDialog';
-import { SettingsDialog, settingsOpen } from './settingsDialog';
+import { SettingsDialog } from './settingsDialog';
 import { SolveDialog } from './solveDialog';
 import { StatisticsPage } from './statisticsPage';
 import { TimerPage } from './timerPage';
 import { TrainPage } from './trainPage';
+import { settingsOpen } from './windows';
 
 const NAMES: Record<Page, string> = { timer: 'Timer', goal: 'Goal', train: 'Train', review: 'Review', statistics: 'Statistics' };
 const CONTENT: Record<Page, () => preact.ComponentChild> = {

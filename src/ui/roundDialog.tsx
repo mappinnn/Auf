@@ -1,4 +1,3 @@
-import { signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useState } from 'preact/hooks';
 import { caseById } from '../algs/library';
@@ -8,12 +7,11 @@ import { bestScore, rushRounds } from '../game/pace';
 import { averagesOf, hardest, isRow, partsOf, sharesOf, streaksOf, timeOf, timePerCase, usualTimes, type Averages, type Share } from '../game/report';
 import { BONUS } from '../game/rush';
 import { Difference } from './breakdown';
-import { showCase } from './caseDialog';
 import { CasePicture } from './casePicture';
 import { trainCases } from './drill';
-import { Choice, Dialog } from './parts';
-import { shownRound } from './rush';
+import { Choice, Dialog, StepButton } from './parts';
 import { count, formatDate, inSeconds, percent } from './text';
+import { showCase, shownRound } from './windows';
 
 const SET_NAMES: Record<RushSet, string> = {
   two: '2-look OLL and PLL',
@@ -38,12 +36,13 @@ export function RoundDialog() {
   const at = rounds.indexOf(round);
   const others = rounds.filter((other) => other !== round);
   const best = bestScore(others);
-  const close = () => void (shownRound.value = '');
   const ids = tries ? hardest(tries, TRAIN) : [];
+  // The last case may have gone on for a moment after the time was up.
+  const seconds = tries ? tries.reduce((sum, item) => sum + timeOf(item), 0) : round.time;
   return (
-    <Dialog class="wide round-dialog" title={count(round.score, 'case')} onClose={close}>
+    <Dialog class="wide round-dialog" title={count(round.score, 'case')} onClose={() => void (shownRound.value = '')}>
       <p class="facts">
-        {formatDate(round.date)} · {SET_NAMES[set]} · {Math.round(round.time / 1000)} seconds
+        {formatDate(round.date)} · {SET_NAMES[set]} · {Math.round(seconds / 1000)} seconds
         {best !== null && round.score > best && ' · Your best round'}
       </p>
       <Figures round={round} others={others} averages={tries ? averagesOf(tries) : null} />
@@ -56,20 +55,17 @@ export function RoundDialog() {
         <p class="muted">This round is from before the app noted every case, so there are only averages.</p>
       )}
       <footer>
-        <button type="button" disabled={at === 0} onClick={() => void (shownRound.value = rounds[at - 1].id)}>
+        <StepButton isEnd={at === 0} onClick={() => void (shownRound.value = rounds[at - 1].id)}>
           Previous round
-        </button>
-        <button type="button" disabled={at === rounds.length - 1} onClick={() => void (shownRound.value = rounds[at + 1].id)}>
+        </StepButton>
+        <StepButton isEnd={at === rounds.length - 1} onClick={() => void (shownRound.value = rounds[at + 1].id)}>
           Next round
-        </button>
+        </StepButton>
         {ids.length > 0 && (
           <button
             type="button"
             class="primary push"
-            onClick={() => {
-              close();
-              trainCases(ids, 'Slowest in Case Rush');
-            }}
+            onClick={() => trainCases(ids, 'Slowest in Case Rush')}
           >
             {ids.length === 1 ? 'Train this case' : `Train the slowest ${ids.length}`}
           </button>

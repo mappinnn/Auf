@@ -109,7 +109,7 @@ export function EveryTurn({ analysis: { lines, luck }, hold, index, onJump, onSh
     <div class="every-turn" ref={list}>
       <ol>
         {lines.map((line) => (
-          <li key={line.from} class="line" data-step={line.step}>
+          <li key={line.from} class="turn-line" data-step={line.step}>
             <p>
               <i class="swatch" />
               <b>{nameOf(line)}</b>

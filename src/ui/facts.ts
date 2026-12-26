@@ -74,5 +74,5 @@ export function coachFor(solve: Solve): { advice: Advice | null; praise: string 
   const at = all.findIndex(({ id }) => id === solve.id);
   const earlier = all.slice(Math.max(0, at - LOOK_BACK), Math.max(0, at)).flatMap((other) => factsOf(other) ?? []);
   const heard = earlier.slice(-HEARD).map((other): Topic | null => adviceFor(other, knowledge.value)[0]?.topic ?? null);
-  return { advice: pickAdvice(adviceFor(facts, knowledge.value), heard), praise: praiseFor(facts, earlier) };
+  return { advice: pickAdvice(adviceFor(facts, knowledge.value), heard), praise: praiseFor(facts, earlier, at > LOOK_BACK ? LOOK_BACK : null) };
 }

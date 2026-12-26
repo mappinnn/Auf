@@ -115,13 +115,11 @@ function Hero({ now }: { now: Standing | null }) {
               )}
             </h1>
             <p class="goal-now">
-              {latest === 1 ? (
+              Your {solves.value.length === 1 ? 'first' : 'best'} solve took <b>{formatTime(now.best)}</b>.
+              {latest > 1 && (
                 <>
-                  Your first solve took <b>{formatTime(now.best)}</b>.
-                </>
-              ) : (
-                <>
-                  Your best solve took <b>{formatTime(now.best)}</b>. The average of your last {latest} is <b>{roundTime(now.average)}</b>.
+                  {' '}
+                  The mean of your last {latest} is <b>{roundTime(now.usual)}</b>.
                 </>
               )}
             </p>
@@ -156,8 +154,8 @@ function Encouragement({ now }: { now: Standing }) {
   if (hands !== null && hands <= goal) {
     lines.push(`Your hands are fast enough already: without the long stops, your last solve would have taken ${roundTime(hands)}.`);
   }
-  if (now.first !== null && now.first - now.average >= 1000) {
-    lines.push(`On average, you are ${count(Math.round((now.first - now.average) / 1000), 'second')} faster than in your first solves.`);
+  if (now.first !== null && now.first - now.usual >= 1000) {
+    lines.push(`You are usually ${count(Math.round((now.first - now.usual) / 1000), 'second')} faster than in your first solves.`);
   }
   return (
     <>
@@ -180,16 +178,16 @@ function Road({ now }: { now: Standing }) {
   const at = (time: number) => Math.max(0, Math.min(100, ((now.from - time) / (now.from - goal)) * 100));
   const every = Math.ceil(list.length / 7);
   const best = at(now.best);
-  const average = at(now.average);
+  const usual = at(now.usual);
   const side = (place: number) => (place > 85 ? 'left' : place < 12 ? 'right' : '');
-  // Close to each other, the label of the average moves out of the way of the line. At the start there is no way out.
-  const isClose = best - average < 14;
-  const isSame = best - average < 2;
+  // Close to each other, the label of the mean moves out of the way of the line. At the start there is no way out.
+  const isClose = best - usual < 14;
+  const isSame = best - usual < 2;
   return (
-    <div class="road" role="img" aria-label={`From ${roundTime(now.from)} to ${roundTime(goal)}: your best is ${roundTime(now.best)}, your average ${roundTime(now.average)}`}>
-      {!isSame && !(isClose && average < 12) && (
-        <span class="road-mark average" data-side={isClose ? 'left' : side(average)} style={{ left: `${average}%` }}>
-          <span>Average {roundTime(now.average)}</span>
+    <div class="road" role="img" aria-label={`From ${roundTime(now.from)} to ${roundTime(goal)}: your best is ${roundTime(now.best)}, the mean of your latest solves ${roundTime(now.usual)}`}>
+      {!isSame && !(isClose && usual < 12) && (
+        <span class="road-mark usual" data-side={isClose ? 'left' : side(usual)} style={{ left: `${usual}%` }}>
+          <span>Mean {roundTime(now.usual)}</span>
         </span>
       )}
       <span class="road-mark best" data-side={side(best)} style={{ left: `${best}%` }}>
@@ -470,7 +468,8 @@ export function GoalLine({ last }: { last: Solve | null }) {
   const now = standing.value;
   const isLatest = last !== null && finished.value.at(-1)?.id === last.id;
   const before = isLatest ? standingOf(finishedTimes.value.slice(0, -1), goal) : null;
-  const gained = now && before ? now.stickers - before.stickers : 0;
+  // With the first ten solves, the way can become longer. That alone brings no stickers.
+  const gained = now && before && now.best < before.best ? now.stickers - before.stickers : 0;
   return (
     <a class="goal-line" href="#goal">
       <GoalCube count={now?.stickers ?? 0} size={52} />

@@ -8,7 +8,7 @@ import type { Theme } from '../tactics/themes';
 import { TacticTrainer } from '../tactics/trainer';
 import { trainingHold } from '../train/hold';
 import { AFTERWARDS, ALL_THE_WAY, HALF_WAY } from '../train/signs';
-import { isTraining, keepApart, register, replaceOthers } from './asides';
+import { KEEP, isTraining, keepApart, register, replaceOthers } from './asides';
 import { practiceDay } from './clock';
 import { cube, highlight, isReceiving, learnTop, pretend, pretendTurn, seenByUser, stopDemo, stopPretending, type TurnReceiver } from './cube';
 import { tell } from './parts';
@@ -206,7 +206,9 @@ export function changeTheme(theme: Theme | 'mix'): void {
   batch(() => {
     changeSettings({ tactics: theme });
     const now = tacticRun.value;
-    if (now?.puzzle && now.isFirst && !now.isReplay && !trainer.turns.length) void choose();
+    if (!now || now.isReplay) return;
+    // Also if a puzzle of the kind before is still on its way.
+    if (now.puzzle ? now.isFirst && !trainer.turns.length : !now.isDone) void choose();
   });
 }
 
@@ -260,6 +262,8 @@ export const tacticReceiver: TurnReceiver = {
   moved() {
     const now = tacticRun.value;
     if (!now) return;
+    // The puzzle starts over, so the turns from before don't count as a try.
+    clearTimeout(restTimer);
     batch(() => {
       if (now.isDone) {
         signs.start();
@@ -305,8 +309,6 @@ const own = keepApart<TacticRun | null>({
 });
 
 const SAVED = 'cube-timer.tactics';
-/** Somebody who comes back later starts something new. */
-const KEEP = 12 * 60 * 60 * 1000;
 
 globalThis.addEventListener?.('pagehide', () => {
   try {

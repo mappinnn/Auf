@@ -2,7 +2,7 @@ import { batch, computed, signal } from '@preact/signals';
 import { caseById, crossOf, type AlgCase } from '../algs/library';
 import type { Face, Hold } from '../cube/geometry';
 import { applyTurn, applyTurns, SOLVED, type Facelets, type Turn } from '../cube/model';
-import { algsOf, chosenAlg, reviewCards } from '../data/cases';
+import { algsOf, cardBefore, chosenAlg, reviewCards } from '../data/cases';
 import { addAttempt, attempts, cards, changeAttempt, changeSettings, place, settings } from '../data/store';
 import { deckSets, isInDeck } from '../data/deck';
 import type { Attempt, Settings } from '../data/records';
@@ -13,7 +13,7 @@ import { buildQueue, describeDue, mix, pickNext, schedule, type Card, type Grade
 import { Rounds, type RoundsState } from '../train/rounds';
 import { asSeenBy, caseSetup, hiddenRoute, randomTarget, solverSetup, startWith, wayBack, type SetupPlan, type TopTurns } from '../train/setup';
 import { AFTERWARDS, ALL_THE_WAY, GRADING, HALF_WAY } from '../train/signs';
-import { keepApart, register, replaceOthers } from './asides';
+import { KEEP, keepApart, register, replaceOthers } from './asides';
 import { trainingHold } from '../train/hold';
 import { clock, updateClock } from './clock';
 import { confirmHold, cube, expectHold, facelets, isReceiving, rotationBefore, stopDemo, stopPretending, type TurnReceiver } from './cube';
@@ -70,7 +70,7 @@ export const lastAnswer = computed((): { attempt: Attempt; before: Card | null; 
   const attempt = last && attempts.value.findLast(({ id }) => id === last.id);
   const card = attempt && cards.value.get(attempt.caseId);
   if (!attempt?.grade || !card) return null;
-  const before = attempt.before ?? null;
+  const before = cardBefore(attempt);
   return card.reviews === (before?.reviews ?? 0) + 1 ? { attempt, before, card } : null;
 });
 const hands = new Hands({ onDone: finishCase, onFinished: finishLayer });
@@ -165,7 +165,7 @@ const startOver = (now: Run | null) => now && newRun(now.mode, now.title, now.ca
 const ownRuns = keepApart({
   read: () => runs.value,
   stop() {
-    halt();
+    interrupt();
     finished.value = null;
   },
   write(next) {
@@ -182,8 +182,6 @@ const ownRuns = keepApart({
 });
 
 const SAVED_RUNS = 'cube-timer.runs';
-/** Somebody who comes back later starts something new. */
-const KEEP_RUNS = 12 * 60 * 60 * 1000;
 
 interface SavedRun extends Pick<Run, 'id' | 'mode' | 'title' | 'cases' | 'current' | 'last' | 'isRetry' | 'earlier' | 'first' | 'isDone'> {
   rounds: RoundsState | null;
@@ -221,7 +219,7 @@ globalThis.addEventListener?.('pagehide', saveRuns);
 export function resumeRuns(): void {
   try {
     const { at, runs: saved } = JSON.parse(sessionStorage.getItem(SAVED_RUNS) ?? '{}') as { at?: number; runs?: (SavedRun | null)[] };
-    if (!at || !saved || Date.now() - at > KEEP_RUNS) return;
+    if (!at || !saved || Date.now() - at > KEEP) return;
     const known = new Map(attempts.value.map((attempt) => [attempt.id, attempt]));
     for (const now of saved) {
       // A newer version of the app may not know all of the cases.
@@ -566,9 +564,9 @@ function finishCase(result: DrillResult): void {
   batch(() => {
     if (mode === 'review') {
       attempt.grade = gradeOf(result);
-      const before = reviewCards.value.get(result.caseId) ?? null;
-      attempt.before = before;
-      void addAttempt(attempt, schedule(before, result.caseId, attempt.grade, Date.now()));
+      // Whoever deletes the answer gets the stored card back, without what a slow solve has made of it.
+      attempt.before = cards.value.get(result.caseId) ?? null;
+      void addAttempt(attempt, schedule(reviewCards.value.get(result.caseId) ?? null, result.caseId, attempt.grade, Date.now()));
     } else {
       void addAttempt(attempt);
       rounds?.answer(result.caseId, result.outcome === 'solved' || result.outcome === 'guided');

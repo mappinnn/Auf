@@ -46,7 +46,7 @@ export class TacticTrainer {
   ) {}
 
   begin(puzzle: Puzzle, hold: Hold, isFirst: boolean): void {
-    Object.assign(this, { puzzle, hold, isFirst, phase: 'try', way: null, miss: null, wish: null, tail: null });
+    Object.assign(this, { puzzle, hold, isFirst, phase: 'try', way: null, miss: null, wish: null });
     this.startOver();
   }
 

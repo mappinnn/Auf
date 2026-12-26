@@ -109,6 +109,30 @@ describe('the coach', () => {
     const praise = praiseFor(facts({ think: 3, turn: 0.8 }), quickOnes);
     expect(praise === null || praise.startsWith('Your fewest turns')).toBe(true);
   });
+
+  it('says how far it has looked back', () => {
+    const slow = Array.from({ length: 8 }, () => facts({ think: 3, turn: 0.5 }));
+    for (let i = 0; i < 20; i++) {
+      const quick = facts({ think: 0, turn: 0.1 });
+      expect(praiseFor(quick, slow) ?? 'so far').toMatch(/so far|never/);
+      expect(praiseFor(quick, slow, 60) ?? 'the last 60 solves').toMatch(/^(?!.*(so far|never)).*the last 60 solves/);
+    }
+  });
+
+  it('counts only cases that somebody knows', () => {
+    const textOf = (oll2: number, pll2: number) =>
+      adviceFor(facts({ think: 3, turn: 0.5 }), { ...beginner, known: { oll2, pll2 }, all: { oll2: 10, pll2: 6 } }).find(({ topic }) => topic === 'last-layer')?.text ?? '';
+    const texts = [[0, 0], [0, 3], [4, 0], [10, 2]].map(([oll, pll]) => {
+      for (;;) {
+        const text = textOf(oll, pll);
+        if (text) return text;
+      }
+    });
+    expect(texts[0]).toContain('Start with the OLL cases.');
+    expect(texts[1]).toContain('Start with the OLL cases.');
+    expect(texts[2]).toContain('You know 4 of 10 OLL cases already.');
+    expect(texts[3]).toContain("the 4 PLL cases you don't know yet");
+  });
 });
 
 describe('the goal', () => {
@@ -130,14 +154,14 @@ describe('the goal', () => {
 
   it('gives a longer way to somebody who started slower, and shows what has changed', () => {
     const times = [200, 190, 180, 170, 160, 110, 100, 100, 95, 95].map((seconds) => seconds * 1000);
-    expect(standingOf(times, minute)).toMatchObject({ from: 180_000, first: 180_000, best: 95_000, average: 100_000, stickers: 19 });
+    expect(standingOf(times, minute)).toMatchObject({ from: 180_000, first: 180_000, best: 95_000, usual: 100_000, stickers: 19 });
   });
 
   it('counts the best solve and not the average, because the goal is a single solve', () => {
     const slow = Array(10).fill(90_000);
     expect(standingOf([...slow, 59_990], minute)).toMatchObject({ isReached: true, stickers: STICKERS, next: null });
     // Slower solves afterwards take nothing away.
-    expect(standingOf([59_990, ...slow], minute)).toMatchObject({ isReached: true, average: 90_000 });
+    expect(standingOf([59_990, ...slow], minute)).toMatchObject({ isReached: true, usual: 90_000 });
     expect(standingOf([70_000, ...slow], minute)!.stickers).toBe(standingOf([70_000], minute)!.stickers);
   });
 

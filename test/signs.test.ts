@@ -51,3 +51,34 @@ describe('turns between two cases', () => {
     expect(signs('1200 U 200 U', 2)).toBe('U2');
   });
 });
+
+describe('a hand that goes on after a sign', () => {
+  /** Turns after a sign with R, and which of them still belong to it. `pace` is the pause between the turns of the sign. */
+  const echoes = (pace: number, text: string) => {
+    const listener = new SignListener(({ face }) => face, () => {});
+    const [turn] = parseTurns('R');
+    for (let i = 0; i < 4; i++) {
+      vi.advanceTimersByTime(pace);
+      listener.isEcho(turn);
+    }
+    listener.follow(turn);
+    return text.split(' ').flatMap((part) => {
+      if (!Number(part)) return parseTurns(part).map((turn) => listener.isEcho(turn));
+      vi.advanceTimersByTime(Number(part));
+      return [];
+    });
+  };
+
+  it('means nothing for what came next, also if it is slow', () => {
+    expect(echoes(100, '100 R 250 R')).toEqual([true, true]);
+    expect(echoes(400, '400 R 600 R')).toEqual([true, true]);
+  });
+
+  it('is over with a break, another layer or another direction', () => {
+    // Quick hands have finished by then, so this is the first turn of what came next.
+    expect(echoes(100, '400 R')).toEqual([false]);
+    expect(echoes(900, '750 R')).toEqual([false]);
+    expect(echoes(100, "100 R'")).toEqual([false]);
+    expect(echoes(100, '100 U 50 R')).toEqual([false, false]);
+  });
+});

@@ -132,13 +132,15 @@ describe('the cases of a round', () => {
   it('are named only if they stand out', () => {
     const [a, b, c, d, e] = cases;
     const usual = { [a.id]: [2, 6000], [b.id]: [2, 6000], [c.id]: [1, 3000] } as Record<string, [number, number]>;
-    expect(slowCases([round({ cases: usual })])).toEqual([]);
-    expect(slowCases([round({ cases: { ...usual, [d.id]: [1, 3100] } })])).toEqual([]);
-    const list = slowCases([round({ cases: { ...usual, [d.id]: [1, 9000] }, missed: [e.id] })]);
+    expect(slowCases([round({ cases: usual })], cases)).toEqual([]);
+    expect(slowCases([round({ cases: { ...usual, [d.id]: [1, 3100] } })], cases)).toEqual([]);
+    const list = slowCases([round({ cases: { ...usual, [d.id]: [1, 9000] }, missed: [e.id] })], cases);
     expect(list).toEqual([
       { item: e, time: null, missed: 1 },
       { item: d, time: 9000, missed: 0 },
     ]);
+    // A case that can't come up isn't worth a promise.
+    expect(slowCases([round({ cases: { ...usual, [d.id]: [1, 9000] }, missed: [e.id] })], [a, b, c, d]).map(({ item }) => item)).toEqual([d]);
   });
 
   it('are kept apart from the turns of the other game', () => {

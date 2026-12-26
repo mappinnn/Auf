@@ -98,6 +98,22 @@ describe('a guest', () => {
     expect(app.cross.crossRun.value).toEqual(run);
   });
 
+  it("doesn't make the user forget that they have seen the algorithm", async () => {
+    const app = await openTraining('guest-revealed');
+    app.store.changeSettings({ setup: 'screen' });
+    await app.cube.connect();
+    app.training.trainCases(['pll-t']);
+    app.show();
+    await app.ready();
+    app.training.reveal();
+    app.store.enterGuest('Kim');
+    await app.store.leaveGuest();
+    await app.ready();
+    app.turn(app.solution());
+    expect(app.store.attempts.value).toHaveLength(1);
+    expect(app.store.attempts.value[0].outcome).not.toBe('solved');
+  });
+
   it('never gets a solve that somebody else has begun, nor the other way round', async () => {
     const app = await openTraining('guest-solve');
     const { receiver, session } = await import('../src/ui/timer');

@@ -7,10 +7,10 @@ import { chosenAlg } from '../data/cases';
 import { settings } from '../data/store';
 import type { DrillResult } from '../train/drill';
 import { trainingHold } from '../train/hold';
-import { Lesson } from '../train/lesson';
+import { Lesson, type LessonState } from '../train/lesson';
 import { randomTarget } from '../train/setup';
 import { AFTERWARDS, ALL_THE_WAY, HALF_WAY } from '../train/signs';
-import { keepApart, register, replaceOthers } from './asides';
+import { KEEP, isTraining, keepApart, register, replaceOthers } from './asides';
 import { cube, isReceiving, stopDemo, stopPretending, type TurnReceiver } from './cube';
 import { trainCases } from './drill';
 import { Hands } from './hands';
@@ -52,7 +52,10 @@ let isBetween = false;
 
 const training = register({
   isOpen: () => !!lessonRun.value,
-  parting: () => '',
+  parting() {
+    const { lesson } = lessonRun.value!;
+    return lesson.part > 0 || !lesson.isShown ? `This replaces your lesson for ${currentCase().label}.` : '';
+  },
   close: endLessons,
 });
 
@@ -143,7 +146,10 @@ export function next(): void {
       lessonRun.value = { ...lessonRun.value!, last: null };
       showRun();
     } else if (at + 1 < cases.length) begin(cases, at + 1);
-    else trainCases(cases);
+    else {
+      endLessons();
+      trainCases(cases);
+    }
   });
 }
 
@@ -230,7 +236,7 @@ export const lessonReceiver: TurnReceiver = {
   handOver: () => lessonReceiver.moved(),
 };
 
-keepApart<LessonRun | null>({
+const own = keepApart<LessonRun | null>({
   read: () => lessonRun.value,
   stop: halt,
   write(next) {
@@ -242,3 +248,34 @@ keepApart<LessonRun | null>({
   back: (kept, latest, from) => kept ?? (from === 'demo' && latest ? startOf(latest.cases, latest.at) : null),
 });
 
+const SAVED = 'cube-timer.lesson';
+
+interface SavedLesson extends Pick<LessonRun, 'cases' | 'at' | 'start'> {
+  lesson: LessonState;
+  /** When the page was closed. */
+  time: number;
+}
+
+globalThis.addEventListener?.('pagehide', () => {
+  try {
+    const now = own();
+    if (!now) return sessionStorage.removeItem(SAVED);
+    const { cases, at, start, lesson } = now;
+    sessionStorage.setItem(SAVED, JSON.stringify({ cases, at, start, lesson: lesson.save(), time: Date.now() } satisfies SavedLesson));
+  } catch {
+    // Then it starts over.
+  }
+});
+
+/** Goes on with the lesson from before the page was loaded again. */
+export function resumeLesson(): void {
+  try {
+    const { cases, at, start, lesson, time } = JSON.parse(sessionStorage.getItem(SAVED) ?? '{}') as Partial<SavedLesson>;
+    if (!cases || at === undefined || !start || !lesson || !time || Date.now() - time > KEEP || isTraining()) return;
+    // A newer version of the app may not know all of the cases, or have another algorithm for this one.
+    if (!cases.every((id) => caseById(id)) || chosenAlg(caseById(cases[at])!) !== lesson.alg) return;
+    lessonRun.value = { cases, at, start, lesson: Lesson.resume(lesson), last: null, isTipped: false };
+  } catch {
+    lessonRun.value = null;
+  }
+}

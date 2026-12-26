@@ -50,7 +50,8 @@ quarter turns of the top. The direction doesn't matter.
 
 After a cross or a puzzle, L2 plays the shortest solution.
 
-If you train on your cube and the top layer still has to be lined up, the app counts this turn as part of the case.
+If you train on your cube and the top layer still has to be lined up, the app doesn't take this turn for a command. It
+isn't part of the time either.
 
 ### How you hold the cube
 
@@ -68,8 +69,12 @@ turn of any side shows the algorithm.
 ## Timer
 
 The app shows a random scramble and follows your turns. If you make a wrong turn, it shows the turns to get back. After
-the scramble, you see how long it took and what your best is. The time starts with your first turn and stops when the
-cube is solved. Press Esc to cancel a solve.
+the scramble, you see how long it took and what your best is. To solve a cube that you have mixed yourself, click **Use
+my own scramble**.
+
+You then have 15 seconds to look at the cube. If you take longer, 2 seconds are added to your time (+2), and after 17
+seconds the solve doesn't count (DNF, did not finish). You can switch this off with **15 seconds of inspection** in the
+settings. The time starts with your first turn and stops when the cube is solved. Press Esc to cancel a solve.
 
 Click on a solve to see its steps, a replay and an analysis. In the statistics, you can also click on your best
 time.
@@ -84,6 +89,9 @@ The analysis has two lists:
 For the cross and the first two layers, the app looks for the shortest way. For the last layer, it compares your turns
 with the algorithm of the case.
 
+If you delete a solve by mistake, click **Undo** or press Cmd+Z (Ctrl+Z on Windows and Linux) as long as the note is
+visible. This works everywhere in the app.
+
 On the **Goal** page you choose a time you want to reach. Your best solve counts, not your average.
 
 ## Training
@@ -96,7 +104,12 @@ Select single cases or a whole set. There are two ways to train:
 - **On screen only:** the case is only shown on the screen. You turn your cube as if it looked the same, so you don't
   have to set anything up.
 
-The time runs from your first to your last turn.
+The time runs from your first to your last turn. With **Show algorithms** you see the algorithm right away, and these
+tries don't count as solved from memory. With **Any angle** the top layer is turned at random, like in a solve.
+
+**Train last layers** gives you an OLL and then the PLL on the same cube, and also shows the time for both together.
+
+Click on the time below a case to open its window. There you can choose another algorithm or add your own.
 
 ### Learning an algorithm in parts
 
@@ -119,7 +132,8 @@ your statistics.
 Cases you know come back after longer and longer breaks. On the **Review** page, tick a whole set, or click on the
 number next to it to choose single cases. You can also select cases on the **Train** page and click **Add to reviews**.
 
-If you remove a case and add it again later, it continues where it was.
+**New cases per day** decides how many cases you see for the first time each day. If you remove a case and add it again
+later, it continues where it was.
 
 Your solves count too. If a case takes you at least 5 seconds longer in a solve than usual in training, it comes back
 the next day.
@@ -127,18 +141,19 @@ the next day.
 ### Cross
 
 There are five levels, from crosses with 2 or 3 turns up to 8 turns. After each cross, the app compares your solution
-with the shortest one. You can also train with closed eyes. In this mode, L4 ends the try.
+with the shortest one. You can also train with closed eyes. If you get lost, L4 ends the try. Before your first turn, L4
+shows the solution.
 
 ### Guided solve
 
-You solve the whole cube without a timer, and the app helps with every step. L4 shows the next hint and D4 goes back to
-the start of the step.
+You solve the whole cube without a timer, and the app helps with every step. L4 or Space shows the next hint. D4 or R
+goes back to the start of the step.
 
 ### Tactics
 
 Tactics are short puzzles. You have to reach a goal in a given number of turns, for example make a pair in 3 turns.
-There are five puzzles a day. Your rating decides how hard they are, and only the first try changes it. Press R on the
-keyboard to start a puzzle again.
+There are five puzzles a day. Your rating decides how hard they are, and only the first try changes it. D4 or R starts a
+puzzle again.
 
 ### Games
 
@@ -163,7 +178,8 @@ green in front for every case and turn as if it looked the same. U2 starts the c
   again.
 - L4 shows the algorithm, but then the case doesn't count. R4 skips it and D4 starts it again.
 - Cases that take you long or that you skipped come up more often.
-- If you are in the middle of a case when the time is up, you can still finish it.
+- If you are in the middle of a case when the time is up, you have 5 more seconds to finish it, unless you have looked at
+  the algorithm.
 - After a round, F2 opens its details: how long you took to find and to turn each case, what wrong tries and skipped
   cases cost you, and which cases were the slowest. For earlier rounds, click your best round or a point in the chart.
 

@@ -259,7 +259,7 @@ function handleEvent(event: CubeEvent): void {
         facelets.value = SOLVED;
         liveView().view.show(SOLVED);
       } else {
-        notice.value = 'The cube disconnected. Turn a face to wake it, then connect again.';
+        notice.value = 'The cube disconnected. Turn a side to wake it, then connect again.';
       }
       cube.value = null;
       battery.value = null;
@@ -285,7 +285,7 @@ function useCube(source: CubeSource): void {
 
 export async function connect(): Promise<void> {
   connecting.value = true;
-  notice.value = "Pick your cube in Chrome's list. If it's missing, turn a face to wake it.";
+  notice.value = "Pick your cube in Chrome's list. If it's missing, turn a side to wake it.";
   try {
     const source = await connectCube({
       onEvent: handleEvent,

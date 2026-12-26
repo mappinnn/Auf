@@ -272,6 +272,61 @@ describe('when storing fails', () => {
     expect(idsIn(await openPage())).toEqual(['a']);
   });
 
+  it('asks before the page closes as long as something is only there', async () => {
+    const leaving: ((event: { preventDefault(): void }) => void)[] = [];
+    vi.stubGlobal('addEventListener', (type: string, listener: () => void) => type === 'beforeunload' && leaving.push(listener));
+    const page = await openPage();
+    const asks = () => {
+      const preventDefault = vi.fn();
+      leaving.forEach((listener) => listener({ preventDefault }));
+      return preventDefault.mock.calls.length > 0;
+    };
+    await page.addSolve(solveOf('a'));
+    expect(asks()).toBe(false);
+    const repair = breakWrites();
+    await page.addSolve(solveOf('b'));
+    expect(asks()).toBe(true);
+    repair();
+    await page.addSolve(solveOf('c'));
+    expect(asks()).toBe(false);
+    // After an update in another tab, nothing can be saved any more.
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await new Promise<void>((resolve) => {
+      const request = indexedDB.open(`test-${run}`, 99);
+      request.onsuccess = () => resolve(request.result.close());
+    });
+    await page.addSolve(solveOf('d'));
+    expect(asks()).toBe(true);
+    vi.stubGlobal('addEventListener', undefined);
+  });
+
+  it('says that the data is from a newer version', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await new Promise<void>((resolve) => {
+      const request = indexedDB.open(`test-${run}`, 99);
+      request.onsuccess = () => resolve(request.result.close());
+    });
+    const page = await openPage();
+    expect(page.storageProblem.value).toContain('a newer version of Auf');
+    expect(page.profileId()).toBe('');
+  });
+
+  it('reads what another tab has done in the meantime', async () => {
+    const a = await openPage();
+    const b = await openPage();
+    const first = schedule(null, 'oll2-sune', 'good', Date.now());
+    await a.addAttempt({ ...attempt, before: null }, first);
+    await vi.waitFor(() => expect(b.cards.value.size).toBe(1));
+    const repair = breakWrites();
+    await b.addSolve(solveOf('a')); // now it has no connection
+    repair();
+    await a.addAttempt({ ...attempt, id: 't2', before: first }, schedule(first, 'oll2-sune', 'good', Date.now()));
+    await b.addSolve(solveOf('b'));
+    await vi.waitFor(() => expect(b.cards.value.get('oll2-sune')!.reviews).toBe(2));
+    expect(b.attempts.value).toHaveLength(2);
+    expect(idsIn(b)).toEqual(['a', 'b']);
+  });
+
   it('tells the truth when a newer version has changed the storage', async () => {
     const page = await openPage();
     await page.addSolve(solveOf('a'));
@@ -490,6 +545,49 @@ describe('backup', () => {
     expect(await other.importData(other.readBackup(text).data)).toMatchObject({ algs: 1 });
     expect(other.choices.value.get('oll2-sune')).toEqual({ caseId: 'oll2-sune', alg: mine, own: [mine, theirs], paused: true });
     expect(await other.importData(other.readBackup(text).data)).toMatchObject({ algs: 0 });
+  });
+
+  it("doesn't put a whole last layer together again without one of its cases", async () => {
+    const page = await openPage();
+    const one = (id: string, more: Partial<Attempt>): Attempt => ({ ...attempt, id, mode: 'train', grade: undefined, ...more });
+    const layer = [one('oll', { layer: 'x', caseId: 'oll-27' }), one('pll', { layer: 'x', caseId: 'pll-t', finish: 300 })];
+    for (const item of layer) await page.addAttempt(item);
+    const text = page.createBackup();
+    page.removeAttempt('pll');
+    await page.importData(page.readBackup(text).data);
+    expect(page.attempts.value.map(({ id }) => id).sort()).toEqual(['oll', 'pll']);
+    expect(page.attempts.value.some(({ layer, finish }) => layer || finish)).toBe(false);
+    // In another browser, it is whole.
+    const other = await openPage(`other-${run}`);
+    await other.importData(other.readBackup(text).data);
+    expect(other.attempts.value).toMatchObject(layer.map(({ id, layer, finish }) => ({ id, layer, ...(finish ? { finish } : {}) })));
+  });
+
+  it('keeps the card here when an answer without its card is deleted', async () => {
+    const page = await openPage();
+    const card = schedule(null, 'oll2-sune', 'easy', Date.now());
+    await page.addAttempt({ ...attempt, id: 'mine', before: null }, card);
+    page.enterGuest('Kim');
+    await page.addAttempt({ ...attempt, id: 'theirs', before: null }, schedule(null, 'oll2-sune', 'good', Date.now()));
+    await page.leaveGuest(page.guestData());
+    page.removeAttempt('theirs');
+    expect(page.attempts.value.map(({ id }) => id)).toEqual(['mine']);
+    expect(page.cards.value.get('oll2-sune')).toEqual(card);
+  });
+
+  it('knows only levels of the cross that there are', async () => {
+    const page = await openPage();
+    const settingsOf = (settings: object) => page.readBackup(JSON.stringify({ app: 'cube-timer', settings })).settings!;
+    expect(settingsOf({ crossLevel: 3, blindLevel: 2 })).toMatchObject({ crossLevel: 3, blindLevel: 2 });
+    for (const level of ['1', 'length', 5, -1, 0.5]) expect(settingsOf({ crossLevel: level, blindLevel: level })).toMatchObject({ crossLevel: 0, blindLevel: 0 });
+  });
+
+  it('keeps a chosen algorithm that the library has no more', async () => {
+    const page = await openPage();
+    const alg = "y2 R' U R' U' R3 U' (R' U R U) R2";
+    const choicesOf = (choice: object) => page.readBackup(JSON.stringify({ app: 'cube-timer', choices: [{ caseId: 'pll-ub', ...choice }] })).data.choices;
+    expect(choicesOf({ alg })).toEqual([{ caseId: 'pll-ub', alg, own: [alg] }]);
+    expect(choicesOf({ alg: 'R U R' })).toEqual([{ caseId: 'pll-ub' }]);
   });
 
   it('refuses times that nobody can have', async () => {

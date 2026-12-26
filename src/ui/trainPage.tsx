@@ -4,10 +4,10 @@ import { caseById, setById, SETS, type AlgCase, type SetId } from '../algs/libra
 import { attemptsByCase, chosenAlg } from '../data/cases';
 import { isInDeck } from '../data/deck';
 import { attempts, changeSettings, settings } from '../data/store';
+import { meanValue } from '../timer/progress';
 import { formatTime } from '../timer/stats';
 import { attemptTime, bestOf, isFromMemory, isTest, recentTime } from '../train/insights';
 import { kindOf } from '../train/layer';
-import { showCase } from './caseDialog';
 import { CasePicture, groupName } from './casePicture';
 import { crossRun } from './cross';
 import { GuidedPage, GuidedScreen } from './guidedScreen';
@@ -29,6 +29,7 @@ import { Choice, Icon } from './parts';
 import { changeReviews } from './reviews';
 import { SessionReport } from './sessionReport';
 import { count } from './text';
+import { showCase } from './windows';
 
 const openSet = signal<SetId>('f2l');
 const selected = signal<ReadonlySet<string>>(new Set());
@@ -104,8 +105,6 @@ function PageHead({ title, children }: { title: string; children: ComponentChild
   );
 }
 
-const meanTime = (times: number[]) => times.reduce((a, b) => a + b, 0) / times.length;
-
 const WEAKEST = 8;
 
 /** Trained cases with the longest times first, those with mistakes counting more. */
@@ -144,8 +143,7 @@ function Library() {
   return (
     <main class="page library">
       <PageHead title="Train algorithms">
-        Pick single cases or train a whole set. The clock starts with your first turn, and the app notices when you have
-        solved it.
+        Pick single cases or train a whole set. The clock starts with your first turn.
       </PageHead>
 
       <TrainSetup />
@@ -161,16 +159,6 @@ function Library() {
           }}
         />
         <div class="toolbar-end">
-          {chosen.size > 0 && (
-            <button type="button" onClick={changeChosen}>
-              {notReviewed.length ? 'Add to reviews' : 'Remove from reviews'}
-            </button>
-          )}
-          {chosen.size > 0 && (
-            <button type="button" title="A few turns at a time, until the whole algorithm works from memory" onClick={() => learnCases([...chosen])}>
-              Learn in parts
-            </button>
-          )}
           <button
             type="button"
             class={chosen.size ? '' : 'primary'}
@@ -182,9 +170,6 @@ function Library() {
             Train selected{chosen.size ? ` (${chosen.size})` : ''}
           </button>
         </div>
-      </div>
-
-      <div class="options">
         <div class="select-tools">
           <span class="muted">Select</span>
           <button type="button" class="link" onClick={() => selectHere(set.cases)}>
@@ -209,6 +194,16 @@ function Library() {
             none
           </button>
           {elsewhere.length > 0 && <span class="muted">{elsewhere.length} selected in other sets</span>}
+          {chosen.size > 0 && (
+            <div class="toolbar-end">
+              <button type="button" onClick={changeChosen}>
+                {notReviewed.length ? 'Add to reviews' : 'Remove from reviews'}
+              </button>
+              <button type="button" title="A few turns at a time, until the whole algorithm works from memory" onClick={() => learnCases([...chosen])}>
+                Learn in parts
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -279,7 +274,7 @@ function LayerTraining() {
       />
       <p class="muted">
         Get a last layer and solve one case after the other until the cube is done.
-        {times.length > 0 && ` Best ${formatTime(Math.min(...times))}, lately ${formatTime(meanTime(times.slice(-12)))}.`}
+        {times.length > 0 && ` Best ${formatTime(Math.min(...times))}, lately ${formatTime(meanValue(times.slice(-12)))}.`}
       </p>
       <button type="button" class="primary" onClick={() => trainLayers(kind)}>
         Train last layers

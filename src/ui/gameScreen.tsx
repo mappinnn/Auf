@@ -2,7 +2,7 @@ import { formatTurn } from '../cube/model';
 import type { GameRound } from '../data/records';
 import { games } from '../data/store';
 import { slowTurns, tunnelRounds, type Pace } from '../game/pace';
-import { BONUS, FACE, LENGTH } from '../game/round';
+import { BONUS, LENGTH } from '../game/round';
 import { cube, notice } from './cube';
 import { NoCube, SignButton } from './drillScreen';
 import { again, endGame, gameReceiver, leaveGame, solveScramble, watchGame } from './game';

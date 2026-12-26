@@ -8,7 +8,10 @@ address=${2:-http://localhost:5210/}
 id=${3:-local.auf.dock}
 app="$target/Auf.app"
 node="$HOME/.local/share/mise/installs/node/22/bin/node"
-[ -x "$node" ] || node=$(command -v node)
+[ -x "$node" ] || node=$(command -v node) || {
+  echo "Node.js is missing. Install it from https://nodejs.org, then run this again." >&2
+  exit 1
+}
 draft=$(mktemp -d)
 trap 'rm -rf "$draft"' EXIT
 

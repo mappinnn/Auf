@@ -24,7 +24,7 @@ During training, the app can be controlled with the cube. For example, U2 goes t
 
 ## Installation
 
-You need Chrome and [Node.js](https://nodejs.org) 22.12 or newer.
+You need Chrome and [Node.js](https://nodejs.org) 22 (from 22.12), 24 or 26.
 
 ```bash
 git clone https://github.com/mappinnn/Auf.git
@@ -75,7 +75,7 @@ All pictures show sample data.
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/images/statistics-dark.webp">
-        <img src="docs/images/statistics-light.webp" alt="Statistics page with averages and a graph of 57 solves">
+        <img src="docs/images/statistics-light.webp" alt="Statistics page with averages and a graph of 200 solves">
       </picture>
       <p align="center">Statistics</p>
     </td>
@@ -84,16 +84,32 @@ All pictures show sample data.
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/images/review-dark.webp">
-        <img src="docs/images/review-light.webp" alt="Review of the OLL case Dot with its algorithm">
+        <img src="docs/images/review-light.webp" alt="Review of an F2L case with the times of the last weeks">
       </picture>
       <p align="center">Algorithm review</p>
     </td>
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/images/guided-dark.webp">
-        <img src="docs/images/guided-light.webp" alt="Guided solve at the cross, with the four edges highlighted">
+        <img src="docs/images/guided-light.webp" alt="Guided solve at the first pair, with its corner and edge highlighted">
       </picture>
       <p align="center">Guided solve</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/tunnel-dark.webp">
+        <img src="docs/images/tunnel-light.webp" alt="Scramble Tunnel with the next turns and cubes flying by">
+      </picture>
+      <p align="center">Scramble Tunnel</p>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/rush-dark.webp">
+        <img src="docs/images/rush-light.webp" alt="Case Rush with the next OLL case on the cube">
+      </picture>
+      <p align="center">Case Rush</p>
     </td>
   </tr>
 </table>

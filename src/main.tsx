@@ -6,10 +6,12 @@ import { App } from './ui/app';
 import { resumeCross } from './ui/cross';
 import { resumeRuns } from './ui/drill';
 import { resumeGuided } from './ui/guided';
+import { resumeLesson } from './ui/lesson';
 import { resumeTactics } from './ui/tactics';
 
 await openStore();
 resumeRuns();
+resumeLesson();
 resumeCross();
 resumeGuided();
 resumeTactics();

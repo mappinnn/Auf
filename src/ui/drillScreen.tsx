@@ -7,6 +7,7 @@ import { settings } from '../data/store';
 import type { Face } from '../cube/geometry';
 import { applyTurn, SOLVED, type Turn } from '../cube/model';
 import type { Stage } from '../cube/stages';
+import { meanValue } from '../timer/progress';
 import { formatTime } from '../timer/stats';
 import { attemptTime, bestOf, isFromMemory, isTest, meanOf, recentTime } from '../train/insights';
 import { kindOf, layersOf, type Layer } from '../train/layer';
@@ -104,21 +105,40 @@ export function DrillScreen() {
 }
 
 /** What the turns on the buttons mean. Four of a kind go all the way round, so the cube stays as it is. */
-export const SIGNS = {
-  L4: 'Turn the left side all the way round, or press the space bar',
-  D4: 'Turn the bottom all the way round, or press the space bar once the algorithm is shown',
-  R4: 'Turn the right side all the way round, or press N',
-  U2: 'Turn the top halfway round, or press the space bar',
-  D2: 'Turn the bottom halfway round, or press R',
+const SIGNS = {
+  L4: 'Turn the left side all the way round',
+  D4: 'Turn the bottom all the way round',
+  R4: 'Turn the right side all the way round',
+  U2: 'Turn the top halfway round',
+  D2: 'Turn the bottom halfway round',
   L2: 'Turn the left side halfway round',
   F2: 'Turn the front halfway round',
   B4: 'Turn the back all the way round',
 };
 
+/** Keys that do the same on nearly every page. */
+const KEYS: Partial<Record<keyof typeof SIGNS, string>> = {
+  L4: 'the space bar',
+  D4: 'the space bar once the algorithm is shown',
+  R4: 'N',
+  U2: 'the space bar',
+  D2: 'R',
+};
+
+interface SignButtonProps {
+  sign: keyof typeof SIGNS | null;
+  /** The key for it, if this page has another one. Null if it has none. */
+  keyName?: string | null;
+  isMain?: boolean;
+  onClick(): void;
+  children: ComponentChildren;
+}
+
 /** A button that shows how to do the same with the cube. */
-export function SignButton({ sign, isMain, onClick, children }: { sign: keyof typeof SIGNS | null; isMain?: boolean; onClick(): void; children: ComponentChildren }) {
+export function SignButton({ sign, keyName = sign && KEYS[sign], isMain, onClick, children }: SignButtonProps) {
+  const title = sign ? SIGNS[sign] + (keyName ? `, or press ${keyName}` : '') : undefined;
   return (
-    <button type="button" class={isMain ? 'primary' : ''} title={sign ? SIGNS[sign] : undefined} onClick={onClick}>
+    <button type="button" class={isMain ? 'primary' : ''} title={title} onClick={onClick}>
       {children} {sign && <kbd>{sign}</kbd>}
     </button>
   );
@@ -384,7 +404,6 @@ function comparison(time: number, earlier: { usual: number | null; best: number 
   return { text: change ? `${change} than usual` : earlier.usual === null ? '' : 'as fast as usual', isBest: false };
 }
 
-const meanTime = (times: number[]) => (times.length ? times.reduce((a, b) => a + b, 0) / times.length : null);
 
 function Hint() {
   const { phase } = watchDrill();
@@ -403,7 +422,7 @@ function Hint() {
     const { text, isBest } = comparison(layer.time, {
       best: times.length ? Math.min(...times) : null,
       // One or two say nothing about what is usual.
-      usual: times.length >= 3 ? meanTime(times.slice(-12)) : null,
+      usual: times.length >= 3 ? meanValue(times.slice(-12)) : null,
       isFirstSession: earlier.every(({ attempts: [first] }) => first.session === run.value!.id),
     });
     return (
@@ -501,7 +520,7 @@ function Progress() {
   const tests = attempts.filter(isTest);
   const solved = tests.filter(isFromMemory);
   // With the algorithm on screen, no case is solved from memory, but the times still tell something.
-  const mean = meanOf(tests.length ? solved : attempts);
+  const usual = meanOf(tests.length ? solved : attempts);
   const done = layer ? layersOf(attempts) : [];
   // Like in the report: one with help says little about how fast somebody is.
   const clean = done.filter(({ isClean }) => isClean).map(({ time }) => time);
@@ -550,7 +569,7 @@ function Progress() {
           </tr>
           <tr>
             <th scope="row">{layer ? 'Average last layer' : 'Average time'}</th>
-            <td>{formatTime(layer ? meanTime(clean) : mean)}</td>
+            <td>{formatTime(layer ? (clean.length ? meanValue(clean) : null) : usual)}</td>
           </tr>
         </tbody>
       </table>

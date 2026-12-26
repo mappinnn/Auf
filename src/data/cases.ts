@@ -5,6 +5,7 @@ import type { Recording } from '../timer/recording';
 import type { Solve } from '../timer/stats';
 import { byCase, recentTime } from '../train/insights';
 import { bringBack, isSlow, type Card } from '../train/review';
+import type { Attempt } from './records';
 import { attempts, cards, choices, solves } from './store';
 
 /** What training and solves together tell about every case. */
@@ -65,12 +66,21 @@ export const casesInSolves = computed(() => {
 export const usualTime = (caseId: string, until: string): number | null =>
   recentTime(attemptsByCase.value.get(caseId)?.filter(({ date }) => date < until));
 
-/** The first solve since the last review in which a case was slow. */
-function slowSolveOf(caseId: string): SeenCase | undefined {
+/** Later than any date */
+const EVER = '~';
+
+/** The first solve since the last review before some moment in which a case was slow. */
+function slowSolveOf(caseId: string, until = EVER): SeenCase | undefined {
   const list = casesInSolves.value.get(caseId);
   if (!list) return undefined;
-  const reviewed = attemptsByCase.value.get(caseId)?.findLast(({ grade }) => grade)?.date ?? '';
-  return list.find(({ date, looking, time }) => date > reviewed && isSlow(looking + time, usualTime(caseId, date)));
+  const reviewed = attemptsByCase.value.get(caseId)?.findLast(({ grade, date }) => grade && date < until)?.date ?? '';
+  return list.find(({ date, looking, time }) => date > reviewed && date < until && isSlow(looking + time, usualTime(caseId, date)));
+}
+
+/** The card as it came up in a review. What is stored with the answer doesn't know about slow solves. */
+export function cardBefore({ caseId, date, before }: Attempt): Card | null {
+  const seen = before && slowSolveOf(caseId, date);
+  return seen ? bringBack(before, Date.parse(seen.date)) : (before ?? null);
 }
 
 /** Cards that come back sooner because their case was slow in a solve, with that solve. */

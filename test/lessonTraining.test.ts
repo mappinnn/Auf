@@ -16,12 +16,14 @@ const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 const PAUSE = 700;
 
 /** Lessons on their page, with somebody who learns. */
-async function open(name: string, ids: string[]) {
-  const app = await openTraining(`lesson-${name}`);
-  await app.cube.connect();
+async function open(name: string, ids: string[], storage?: Map<string, string>) {
+  const app = await openTraining(`lesson-${name}`, storage);
   const page = await import('../src/ui/lesson');
   const { drill } = page;
-  page.learnCases(ids);
+  // With the storage of an earlier page, it goes on by itself.
+  if (storage) page.resumeLesson();
+  await app.cube.connect();
+  if (!storage) page.learnCases(ids);
   const show = () => {
     const stop = app.cube.receiveTurns(page.lessonReceiver);
     return () => (stop(), page.leaveLesson());
@@ -182,6 +184,55 @@ describe('learning an algorithm in parts', () => {
     expect(now().lesson).toMatchObject({ part: 1, isShown: false });
     app.cross.startCross();
     expect(page.lessonRun.value).toBeNull();
+  });
+
+  it('goes on after the page was loaded again', async () => {
+    const ids = ['pll-t', 'pll-ua', 'pll-h'];
+    const { app, page, now, run, sign } = await open('reload', ids);
+    page.next();
+    await run();
+    await wait(PAUSE);
+    await run();
+    await wait(PAUSE);
+    const { start, lesson } = now();
+    expect(lesson).toMatchObject({ part: 1, isShown: false, right: 1 });
+    app.leavePage();
+
+    const again = await open('reload', ids, app.storage);
+    expect(again.now()).toMatchObject({ cases: ids, at: 0, start });
+    expect(again.now().lesson).toMatchObject({ part: 1, isShown: false, right: 1, parts: lesson.parts });
+    expect(again.drill.phase).toBe('case');
+    await again.run();
+    await wait(PAUSE);
+    expect(again.page.isWaiting()).toBe(true);
+    await again.sign('U', 2);
+    expect(again.now().lesson.part).toBe(2);
+    again.page.endLessons();
+    again.app.leavePage();
+    expect((await open('reload', ids, app.storage)).page.lessonRun.value).toBeNull();
+    void sign;
+  });
+
+  it('says so when something else takes its place', async () => {
+    const { app, page, run } = await open('replaced', ['pll-t']);
+    const parts = await import('../src/ui/parts');
+    app.cross.startCross();
+    expect(parts.message.value).toBeNull();
+    page.learnCases(['pll-t']);
+    await run();
+    await wait(PAUSE);
+    app.cross.startCross();
+    expect(parts.message.value?.text).toBe('This replaces your lesson for Full PLL T.');
+    // At the end, training goes on with what was learned.
+    parts.hush();
+    page.learnCases(['pll-t']);
+    for (let i = 0; i < 5 && page.lessonRun.value; i++) {
+      await run();
+      await wait(PAUSE);
+      page.next();
+    }
+    expect(app.training.run.value?.cases).toEqual(['pll-t']);
+    expect(parts.message.value).toBeNull();
   });
 
   it('works without the basic grip as well', async () => {

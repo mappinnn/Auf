@@ -3,12 +3,12 @@ import { isPassed, isGood, LEVELS, randomLength, recentTries } from '../cross/le
 import { crossRoute, crossSetup } from '../cross/table';
 import { CrossTrainer, type CrossResult } from '../cross/trainer';
 import type { Face } from '../cube/geometry';
-import { applyTurns, type Facelets } from '../cube/model';
+import { applyTurns, simplify, type Facelets, type Turn } from '../cube/model';
 import type { CrossTry } from '../data/records';
 import { addCross, changeSettings, crosses, place, settings } from '../data/store';
 import type { Recording } from '../timer/recording';
 import { AFTERWARDS, ALL_THE_WAY, HALF_WAY } from '../train/signs';
-import { isTraining, keepApart, register, replaceOthers } from './asides';
+import { KEEP, isTraining, keepApart, register, replaceOthers } from './asides';
 import { trainingHold } from '../train/hold';
 import { confirmHold, cube, expectHold, facelets, isReceiving, learnPicture, learnTop, seenByUser, stopDemo, stopPretending, type TurnReceiver } from './cube';
 import { tell } from './parts';
@@ -110,6 +110,7 @@ export function startCross(eyes = settings.value.crossEyes): void {
 const ownRun = keepApart<CrossRun | null>({
   read: () => crossRun.value,
   stop() {
+    if (crossRun.value && !crossRun.value.isDone) keepForLater();
     halt();
     endedCross.value = null;
   },
@@ -122,8 +123,6 @@ const ownRun = keepApart<CrossRun | null>({
 });
 
 const SAVED = 'cube-timer.cross';
-/** Somebody who comes back later starts something new. */
-const KEEP = 12 * 60 * 60 * 1000;
 
 /** Notes what is under way, so that it goes on after the page was loaded again. */
 function save(): void {
@@ -242,10 +241,14 @@ function keepUnfinished(): void {
   if (unfinished) crossRun.value = { ...crossRun.value!, earlier: [...crossRun.value!.earlier, unfinished] };
 }
 
-/** Goes on with the same cross after something came in between. */
-function goOn(): void {
+/** Something comes in between. Whoever has seen the way knows it when the same cross is up again. */
+function keepForLater(): void {
   if (crossTrainer.revealed) noteRepeat();
   keepUnfinished();
+}
+
+function goOn(): void {
+  keepForLater();
   prepare();
 }
 
@@ -344,18 +347,25 @@ export const crossReceiver: TurnReceiver = {
 
 /** Called when another page takes over. The training goes on with the same cross when the user comes back. */
 export function leaveCross(): void {
-  if (crossRun.value && !crossRun.value.isDone) {
-    if (crossTrainer.revealed) noteRepeat();
-    keepUnfinished();
-  }
+  if (crossRun.value && !crossRun.value.isDone) keepForLater();
   halt();
   stopPretending();
 }
 
+/** The shortest way that the result shows: the user's own turns if no way is shorter. */
+export function shortestWay(): { turns: Turn[]; isOwn: boolean } {
+  const { turns, best, revealed } = crossTrainer;
+  const last = lastTry.value;
+  const own = simplify(turns);
+  const isOwn = last?.outcome === 'solved' && last.turns <= last.best && !revealed && own.length > 0;
+  return { turns: isOwn ? own : best, isOwn };
+}
+
 /** Plays the shortest way on the screen. The cube in the hands stays as it is. */
 export function showWay(): void {
-  const { best, start, hold } = crossTrainer;
-  if (crossRun.value?.isDone && best.length) playTurns(start, best, hold, stopPretending);
+  const { start, hold } = crossTrainer;
+  const { turns } = shortestWay();
+  if (crossRun.value?.isDone && turns.length) playTurns(start, turns, hold, stopPretending);
 }
 
 /** The latest result, unless it was deleted in the meantime. */

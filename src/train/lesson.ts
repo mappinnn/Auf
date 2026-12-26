@@ -8,6 +8,8 @@ const TIMES_AT_LAST = 3;
 /** After so many failed runs in a row, the new part is shown again. */
 const FAILURES = 2;
 
+export type LessonState = Pick<Lesson, 'alg' | 'part' | 'isShown' | 'right'>;
+
 /** Somebody learns an algorithm: one part after the other, each together with everything before it. */
 export class Lesson {
   readonly parts: Move[][];
@@ -21,6 +23,16 @@ export class Lesson {
 
   constructor(readonly alg: string) {
     this.parts = splitAlg(alg);
+  }
+
+  /** What it takes to go on later. */
+  save(): LessonState {
+    const { alg, part, isShown, right } = this;
+    return { alg, part, isShown, right };
+  }
+
+  static resume({ alg, part, isShown, right }: LessonState): Lesson {
+    return Object.assign(new Lesson(alg), { part, isShown, right });
   }
 
   /** All parts so far, which make up one run. */

@@ -182,6 +182,18 @@ describe('duration', () => {
     expect(turnTimes(turns)).toEqual([0, 800, 4300]);
   });
 
+  it('starts no later than when the app noticed a lost first turn', () => {
+    const turns = [
+      { cubeTime: null, hostTime: null, noticed: 600 },
+      { cubeTime: 6000, hostTime: 5600, noticed: 5600 },
+      { cubeTime: 7000, hostTime: 6600, noticed: 6600 },
+    ];
+    expect(turnTimes(turns)).toEqual([0, 5000, 6000]);
+    expect(turnTimes([...turns, { cubeTime: null, hostTime: null, noticed: 7600 }])).toEqual([0, 5000, 6000, 7000]);
+    // Noticed only with the next turn, nobody knows any better.
+    expect(turnTimes([{ ...turns[0], noticed: 5601 }, ...turns.slice(1)])).toEqual([0, 50, 1050]);
+  });
+
   it('starts with the first known turn if the ones at both ends got lost', () => {
     const turns = [
       { cubeTime: null, hostTime: null, noticed: 5100 },

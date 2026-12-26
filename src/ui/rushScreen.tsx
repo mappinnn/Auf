@@ -1,18 +1,17 @@
-import { useEffect } from 'preact/hooks';
 import { games } from '../data/store';
 import { slowCases, type SlowCase } from '../game/cases';
 import { rushRounds } from '../game/pace';
-import { BONUS, LENGTH, ROW } from '../game/rush';
+import { BONUS, LENGTH } from '../game/rush';
 import { COLOR_NAMES } from '../view/colors';
-import { showCase } from './caseDialog';
 import { CasePicture } from './casePicture';
 import { cube, notice } from './cube';
 import { GOALS, NoCube, SignButton } from './drillScreen';
 import { Clock, describeScore, FaceMeter, Flashes, LookName, Reach, Score, useTunnel } from './gameParts';
 import { leaveButton, LiveCube } from './parts';
-import { drill, endRush, go, leaveRush, POINTS, restart, reveal, rushReceiver, skip, toggleDetails, watchRush } from './rush';
+import { drill, endRush, go, leaveRush, POINTS, restart, reveal, rushCases, rushReceiver, skip, toggleDetails, watchRush } from './rush';
 import { inSeconds } from './text';
 import { AlgSteps } from './turns';
+import { showCase } from './windows';
 
 /** The cases have to be easy to see, and nothing else is as important. */
 const SIZE = 1.24;
@@ -22,10 +21,6 @@ export function RushScreen() {
   const { round, countdown } = watchRush();
   useTunnel(rushReceiver, leaveRush, go, SIZE);
   const isOver = round.phase === 'over';
-  // A new round can start with the cube while a window is open.
-  useEffect(() => {
-    if (countdown !== null) showCase('');
-  }, [countdown]);
   return (
     <main class="game rush" onClick={leaveButton} data-phase={countdown === null ? round.phase : 'play'}>
       <LiveCube />
@@ -96,16 +91,16 @@ function Below() {
         {isCase ? (
           <>
             {!revealed && (
-              <SignButton sign="L4" onClick={reveal}>
+              <SignButton sign="L4" keyName={null} onClick={reveal}>
                 Show algorithm
               </SignButton>
             )}
             {started && (
-              <SignButton sign="D4" onClick={() => restart()}>
+              <SignButton sign="D4" keyName={null} onClick={() => restart()}>
                 Start again
               </SignButton>
             )}
-            <SignButton sign={knowsSides ? 'R4' : null} onClick={skip}>
+            <SignButton sign={knowsSides ? 'R4' : null} keyName={null} onClick={skip}>
               Skip
             </SignButton>
           </>
@@ -138,7 +133,7 @@ function Result() {
   const { round, best, set, result, isListening } = watchRush();
   const { score, longest, missed, times } = round;
   const total = Object.values(times).reduce((sum, [, time]) => sum + time, 0);
-  const slow = slowCases(rushRounds(games.value, set));
+  const slow = slowCases(rushRounds(games.value, set), rushCases.value.chosen);
   return (
     <section class="game-result">
       <h1>
@@ -190,7 +185,7 @@ function Result() {
 export function SlowCases({ list }: { list: SlowCase[] }) {
   return (
     <>
-      <h2>Your slowest {list.length === 1 ? 'case' : 'cases'}</h2>
+      <h2>{list.length === 1 ? 'The case that costs' : 'The cases that cost'} you the most</h2>
       <ol class="worst-cases">
         {list.map(({ item, time, missed }) => (
           <li key={item.id}>

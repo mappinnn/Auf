@@ -105,6 +105,9 @@ export const isCornerSolved = (facelets: Facelets, { corner }: Slot) => isPieceH
 export const isCrossSolved = (facelets: Facelets, { crossEdges }: CrossView) =>
   crossEdges.every((edge) => isPieceHome(facelets, edge));
 
+/** The colours of the piece that is in this place, no matter how it is turned. */
+export const colorsAt = (facelets: Facelets, { stickers }: Piece): string => stickers.map((i) => facelets[i]).sort().join('');
+
 /** Cross and all four slots. */
 export const isF2lSolved = (facelets: Facelets, view: CrossView) =>
   isCrossSolved(facelets, view) && view.slots.every((slot) => isSlotSolved(facelets, slot));

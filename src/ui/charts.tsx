@@ -165,7 +165,10 @@ function usePointing(count: number, first: number, onPick?: (index: number) => v
       onFocus: () => setPointed((now) => now ?? first),
       onBlur: () => setPointed(null),
       onKeyDown: (event: KeyboardEvent) => {
-        if (event.key === 'Enter') onPick?.(active ?? first);
+        if (event.key === 'Enter' && onPick) {
+          event.preventDefault(); // it would press the first button of what opens
+          onPick(active ?? first);
+        }
         const step = { ArrowLeft: -1, ArrowRight: 1, PageUp: -10, PageDown: 10 }[event.key];
         if (!step) return;
         event.preventDefault();
@@ -240,6 +243,10 @@ export function LineChart({ label, line, dots, hollow = [], read, end, axisLabel
   const fade = curve.length > 1 ? Math.min(0.5, 24 / (curve.at(-1)![0] - curve[0][0])) : 0;
   const [from, to] = [axisLabel(0), axisLabel(last)];
   const single = (index: number) => dots[index] ?? hollow[index] ?? null;
+  const indexAt = ({ clientX, currentTarget }: { clientX: number; currentTarget: HTMLElement }) => {
+    const from = currentTarget.getBoundingClientRect().left + left;
+    return Math.max(0, Math.min(last, Math.round(((clientX - from) / Math.max(1, width - left - right)) * last)));
+  };
 
   const bestAt = best && dots[best.index] != null ? { x: x(best.index), y: y(dots[best.index]!) } : null;
   const goalText = goal ? y(goal.value) + 18 : 0;
@@ -254,12 +261,10 @@ export function LineChart({ label, line, dots, hollow = [], read, end, axisLabel
         style={{ height: `${height}px` }}
         aria-label={label}
         {...handlers}
-        onPointerMove={(event) => {
-          const from = event.currentTarget.getBoundingClientRect().left + left;
-          point(Math.round(((event.clientX - from) / Math.max(1, width - left - right)) * last));
-        }}
+        onPointerMove={(event) => point(indexAt(event))}
         data-picks={!!onPick}
-        onClick={() => active !== null && onPick?.(active)}
+        // A finger doesn't move over the graph before it taps on it.
+        onClick={(event) => onPick?.(indexAt(event))}
       >
         {width > 0 && (
           <svg width={width} height={height} aria-hidden="true">

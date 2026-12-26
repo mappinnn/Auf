@@ -1,12 +1,12 @@
 {
   "name": "auf",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "description": "Speedcubing timer and trainer for GAN smart cubes",
   "license": "MIT",
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22.12"
+    "node": "^22.12.0 || ^24.0.0 || >=26.0.0"
   },
   "scripts": {
     "start": "open -ga 'Google Chrome' && BROWSER='google chrome' vite --open",

@@ -25,6 +25,7 @@ import {
   REST,
   reveal,
   setLevel,
+  shortestWay,
   showWay,
   skip,
   startCross,
@@ -183,7 +184,7 @@ function Result() {
   const own = simplify(turns);
   // After the page was loaded again, only the numbers are left.
   const showsTurns = own.length > 0 && !isHelped && !revealed;
-  const isOwnBest = showsTurns && extra <= 0 && !isMissed;
+  const shortest = shortestWay();
   return (
     <section class="strip result cross-result">
       <h1 class={isLastGood.value ? 'good' : ''}>
@@ -209,9 +210,9 @@ function Result() {
             </div>
           )}
           <div>
-            <dt>{isOwnBest ? 'Your way' : 'Shortest'}</dt>
+            <dt>{shortest.isOwn ? 'Your way' : 'Shortest'}</dt>
             <dd>
-              <TurnList turns={isOwnBest ? own : best} hold={hold} label="Shortest way" done={shownTurns.value ?? 0} />
+              <TurnList turns={shortest.turns} hold={hold} label="Shortest way" done={shownTurns.value ?? 0} />
             </dd>
           </div>
         </dl>
@@ -265,7 +266,7 @@ function DuringCross() {
         )
       )}
       {phase === 'solve' && (
-        <SignButton sign="D4" onClick={startOver}>
+        <SignButton sign="D4" keyName="the space bar once the way is shown" onClick={startOver}>
           Set up again
         </SignButton>
       )}

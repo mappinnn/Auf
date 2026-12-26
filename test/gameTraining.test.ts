@@ -63,7 +63,7 @@ describe('the scramble game on the page', () => {
   });
 
   it('shows what happens in the tunnel', async () => {
-    const { game, round, play, turn } = await open('tunnel');
+    const { round, play, turn } = await open('tunnel');
     const seen: string[] = [];
     const scenery: Scenery = {
       phase: 'ready',

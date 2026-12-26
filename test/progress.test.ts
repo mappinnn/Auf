@@ -72,6 +72,11 @@ describe('progress', () => {
     expect(weeks.every(({ start }) => start.getDay() === 1 && start.getHours() === 0)).toBe(true);
     expect(weeks.at(-1)!.items).toHaveLength(1);
     expect(weeks.reduce((sum, { items }) => sum + items.length, 0)).toBe(2);
+    // No matter on which day, and whether the clocks have changed in between.
+    for (let month = 0; month < 12; month++) {
+      const start = { date: new Date(2026, month, 3, 12).toISOString() };
+      expect([45, 46].map((after) => byPeriod([start], new Date(2026, month, 3 + after, 9))[0].isWeek)).toEqual([false, true]);
+    }
   });
 
   it('counts days in a row up to today or yesterday', () => {

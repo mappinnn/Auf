@@ -6,7 +6,7 @@ import { applyTurn, applyTurns, formatTurn, type Facelets } from '../src/cube/mo
 import { CROSS_VIEWS, isCornerSolved, isCrossSolved, isSlotSolved } from '../src/cube/pieces';
 import { isReached } from '../src/cube/stages';
 import { analyse, nameOf, type Analysis } from '../src/timer/analysis';
-import { breakDown, countTurns, type Breakdown } from '../src/timer/breakdown';
+import { breakDown, type Breakdown } from '../src/timer/breakdown';
 import { pausesOf } from '../src/timer/pauses';
 import { readRecording, type Recording } from '../src/timer/recording';
 import { asSeenBy } from '../src/train/setup';

@@ -24,6 +24,7 @@ async function open(name: string, { set = 'two', basicGrip = true }: { set?: Rus
   await app.cube.connect();
   const rush = await import('../src/ui/rush');
   const route = await import('../src/ui/route');
+  const windows = await import('../src/ui/windows');
   const { drill } = rush;
   const run = () => rush.rushRun.value!;
   const round = () => run().round;
@@ -58,7 +59,7 @@ async function open(name: string, { set = 'two', basicGrip = true }: { set?: Rus
     const stop = app.cube.receiveTurns(rush.rushReceiver);
     return () => (stop(), rush.leaveRush());
   };
-  return { app, rush, route, drill, run, round, turn, sign, play, solution, solve, start, leave: show(), show };
+  return { app, rush, route, windows, drill, run, round, turn, sign, play, solution, solve, start, leave: show(), show };
 }
 
 describe('Case Rush on the page', () => {
@@ -202,7 +203,7 @@ describe('Case Rush on the page', () => {
   });
 
   it('opens the details of a round with the cube, and closes them again', async () => {
-    const { rush, run, round, start, solve, sign } = await open('details');
+    const { rush, run, round, start, solve, sign, windows } = await open('details');
     const play = async () => {
       await start();
       await solve();
@@ -211,35 +212,77 @@ describe('Case Rush on the page', () => {
     await play();
     const { id } = run().result!;
     await sign('F', 2);
-    expect(rush.shownRound.value).toBe(id);
+    expect(windows.shownRound.value).toBe(id);
     await sign('F', 2);
-    expect(rush.shownRound.value).toBe('');
+    expect(windows.shownRound.value).toBe('');
     await sign('F', 2);
     await sign('B', 4);
-    expect(rush.shownRound.value).toBe('');
+    expect(windows.shownRound.value).toBe('');
     expect(run().result!.id).toBe(id);
     await sign('F', 2);
     await sign('U', 2);
-    expect(rush.shownRound.value).toBe('');
+    expect(windows.shownRound.value).toBe('');
     expect(run().countdown).not.toBeNull();
     await wait(COUNTDOWN);
     // During a round, the front means nothing but a turn.
     await sign('F', 2);
-    expect(rush.shownRound.value).toBe('');
+    expect(windows.shownRound.value).toBe('');
     expect(round().phase).toBe('play');
     await wait(LENGTH + OVERTIME + 1600);
     // Without a solved case there is nothing to show.
     expect([round().phase, run().result]).toEqual(['over', null]);
     await sign('F', 2);
-    expect(rush.shownRound.value).toBe('');
+    expect(windows.shownRound.value).toBe('');
     await play();
     await sign('F', 2);
-    expect(rush.shownRound.value).toBe(run().result!.id);
+    expect(windows.shownRound.value).toBe(run().result!.id);
     // The first one only closes the window, and the second one ends the game.
     await sign('B', 4);
-    expect([rush.shownRound.value, !!rush.rushRun.value]).toEqual(['', true]);
+    expect([windows.shownRound.value, !!rush.rushRun.value]).toEqual(['', true]);
     await sign('B', 4);
     expect(rush.rushRun.value).toBeNull();
+  });
+
+  it('closes the window in front first, and none covers the next round', async () => {
+    const { run, start, solve, sign, windows } = await open('windows');
+    await start();
+    await solve();
+    await wait(LENGTH + 1600);
+    const { id, rush: result } = run().result!;
+    const [caseId] = Object.keys(result!.cases);
+    for (const [face, count] of [['F', 2], ['B', 4]] as const) {
+      windows.shownRound.value = id;
+      windows.showCase(caseId);
+      await sign(face, count);
+      expect([windows.shownCase.value, windows.shownRound.value], face).toEqual(['', id]);
+    }
+    windows.showCase(caseId);
+    windows.settingsOpen.value = true;
+    await sign('U', 2);
+    expect(run().countdown).not.toBeNull();
+    expect([windows.shownCase.value, windows.shownRound.value, windows.settingsOpen.value]).toEqual(['', '', false]);
+  });
+
+  it('makes room for a training that starts from one of its windows', async () => {
+    const { app, run, start, solve, windows } = await open('train');
+    await start();
+    await solve();
+    await wait(LENGTH + 1600);
+    windows.shownRound.value = run().result!.id;
+    const [caseId] = Object.keys(run().result!.rush!.cases);
+    windows.showCase(caseId);
+    app.training.trainCases([caseId]);
+    expect([windows.shownCase.value, windows.shownRound.value]).toEqual(['', '']);
+  });
+
+  it('follows another colour of the cross before a round, but not during one', async () => {
+    const { app, round, start, solve, drill } = await open('cross');
+    app.store.changeSettings({ cross: 'D' });
+    expect(drill.hold.up).toBe('U');
+    await start();
+    expect(drill.hold.up).toBe('U');
+    await solve();
+    expect(round().score).toBe(1);
   });
 
   it("doesn't take turns at the end for a command", async () => {

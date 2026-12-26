@@ -7,9 +7,9 @@ import { asSeenBy, FACE_NAMES } from '../train/setup';
 
 type TileState = 'done' | 'next' | 'undo' | 'undo next' | '';
 
-function TurnTile({ turn, hold, state, half }: { turn: Turn; hold: Hold; state: TileState; half?: boolean }) {
+function TurnTile({ turn, hold, state, half, isNow = state.includes('next') }: { turn: Turn; hold: Hold; state: TileState; half?: boolean; isNow?: boolean }) {
   return (
-    <li class={`${state} ${half ? 'half' : ''}`} aria-current={state.includes('next') ? 'step' : undefined}>
+    <li class={`${state} ${half ? 'half' : ''}`} aria-current={isNow ? 'step' : undefined}>
       {formatTurn(asSeenBy(hold, turn))}
     </li>
   );
@@ -51,7 +51,7 @@ export function TurnList({ turns, hold, label, done = 0 }: { turns: Turn[]; hold
   return (
     <ol class="turns plain" aria-label={label}>
       {turns.map((turn, i) => (
-        <TurnTile key={i} turn={turn} hold={hold} state={i < done ? 'next' : ''} />
+        <TurnTile key={i} turn={turn} hold={hold} state={i < done ? 'next' : ''} isNow={i === done - 1} />
       ))}
     </ol>
   );

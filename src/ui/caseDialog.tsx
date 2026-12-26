@@ -1,11 +1,11 @@
-import { signal } from '@preact/signals';
 import { Fragment } from 'preact';
 import { useLayoutEffect, useState } from 'preact/hooks';
 import { caseById, setById, solves, type AlgCase } from '../algs/library';
-import { NotationError, parseAlg, turnCount } from '../cube/notation';
+import { formatAlg, NotationError, parseAlg, turnCount } from '../cube/notation';
 import { algsOf, attemptsByCase, casesInSolves, chosenAlg } from '../data/cases';
 import { isInDeck } from '../data/deck';
 import { changeChoice, choices } from '../data/store';
+import { meanValue } from '../timer/progress';
 import { formatTime } from '../timer/stats';
 import { attemptTime, bestOf, isFromMemory, isTest, meanOf, RECENT, turnSpeed } from '../train/insights';
 import { CasePicture, groupName } from './casePicture';
@@ -13,56 +13,43 @@ import { Tile } from './charts';
 import { nextReview, trainCases } from './drill';
 import { learnCases } from './lesson';
 import { Rank, TimeChart, Trend } from './insights';
-import { Dialog } from './parts';
+import { Dialog, StepButton } from './parts';
 import { changeReviews } from './reviews';
 import { AttemptTable } from './sessionReport';
 import { count, daysAgo, percent } from './text';
-
-const openId = signal('');
-export const showCase = (id: string) => void (openId.value = id);
+import { showCase, shownCase } from './windows';
 
 /** Everything about one algorithm: times, history, and which one to use. */
 export function CaseDialog() {
-  const item = caseById(openId.value);
+  const item = caseById(shownCase.value);
   // The dialog stays open from case to case, so the focus stays on Next.
   useLayoutEffect(() => document.querySelector('.case-dialog')?.scrollTo(0, 0), [item]);
   if (!item) return null;
-  const close = () => void (openId.value = '');
   const { cases } = setById(item.set);
   const at = cases.indexOf(item);
   return (
-    <Dialog class="wide case-dialog" title={item.label} onClose={close}>
+    <Dialog class="wide case-dialog" title={item.label} onClose={() => showCase('')}>
       <Fragment key={item.id}>
         <CaseNumbers item={item} />
         <AlgChoice item={item} />
         <CaseHistory item={item} />
       </Fragment>
       <footer>
-        <button type="button" disabled={at === 0} onClick={() => showCase(cases[at - 1].id)}>
+        <StepButton isEnd={at === 0} onClick={() => showCase(cases[at - 1].id)}>
           Previous
-        </button>
-        <button type="button" disabled={at === cases.length - 1} onClick={() => showCase(cases[at + 1].id)}>
+        </StepButton>
+        <StepButton isEnd={at === cases.length - 1} onClick={() => showCase(cases[at + 1].id)}>
           Next
-        </button>
+        </StepButton>
         <button
           type="button"
           class="push"
           title="A few turns at a time, until the whole algorithm works from memory"
-          onClick={() => {
-            close();
-            learnCases([item.id]);
-          }}
+          onClick={() => learnCases([item.id])}
         >
           Learn in parts
         </button>
-        <button
-          type="button"
-          class="primary"
-          onClick={() => {
-            close();
-            trainCases([item.id]);
-          }}
-        >
+        <button type="button" class="primary" onClick={() => trainCases([item.id])}>
           Train this case
         </button>
       </footer>
@@ -79,14 +66,13 @@ function CaseNumbers({ item }: { item: AlgCase }) {
   const seen = casesInSolves.value.get(item.id);
   const speed = turnSpeed(recent);
   const next = nextReview(item);
-  const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
   const facts: [string, string][] = [
     ['Set', `${setById(item.set).name}, ${groupName(item.group).toLowerCase()}`],
     ['Trained', list.length ? `${count(list.length, 'time')}, last ${daysAgo(list.at(-1)!.date)}` : 'Not yet'],
   ];
   if (seen) {
     const times = seen.map(({ time }) => time);
-    facts.push(['In your solves', `${count(seen.length, 'time')}, turned in ${formatTime(mean(times))} on average, ${formatTime(Math.min(...times))} at best`]);
+    facts.push(['In your solves', `${count(seen.length, 'time')}, turned in ${formatTime(meanValue(times))} on average, ${formatTime(Math.min(...times))} at best`]);
   }
   if (next) facts.push(['Next review', next]);
 
@@ -178,16 +164,25 @@ function AlgChoice({ item }: { item: AlgCase }) {
 /** Brackets only group turns, and spaces only help to read them. */
 const bare = (alg: string) => alg.replace(/[()\s]/g, '');
 
+/** Lining up the top comes after the case, so it isn't a part of the algorithm. */
+function withoutEnd(alg: string, item: AlgCase): string {
+  const moves = parseAlg(alg);
+  let { length } = moves;
+  while (length > 1 && solves(formatAlg(moves.slice(0, length - 1)), item)) length--;
+  return length < moves.length ? formatAlg(moves.slice(0, length)) : alg;
+}
+
 function OwnAlgorithm({ item }: { item: AlgCase }) {
   const [text, setText] = useState('');
   const [problem, setProblem] = useState('');
 
   const add = (event: Event) => {
     event.preventDefault();
-    const alg = text.trim().replace(/\s+/g, ' ').replace(/[’‘`´′]/g, "'");
+    let alg = text.trim().replace(/\s+/g, ' ').replace(/[’‘`´′]/g, "'");
     if (!alg) return;
     try {
       if (!solves(alg, item)) return setProblem("This algorithm doesn't solve the case. Check it turn by turn.");
+      alg = withoutEnd(alg, item);
     } catch (error) {
       return setProblem(error instanceof NotationError ? error.message : "This algorithm can't be read.");
     }

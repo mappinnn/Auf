@@ -1,6 +1,7 @@
 import { caseById } from '../algs/library';
 import type { StageId } from './breakdown';
 import { adviceFor, type Advice, type Knowledge, type SolveFacts } from './coach';
+import { meanValue } from './progress';
 
 /** How far it is to the time somebody wants to reach, and what gets them there. All times in milliseconds. */
 
@@ -9,13 +10,11 @@ export const STICKERS = 27;
 /** So many solves tell how fast somebody usually is. */
 export const RECENT = 5;
 
-const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
-
 export interface Standing {
   /** The fastest solve. The goal is a single solve, so only this one counts for it. */
   best: number;
   /** Mean of the latest solves. */
-  average: number;
+  usual: number;
   /** Mean of the first solves. Null while they are the latest as well. */
   first: number | null;
   /** The slowest time on the way, where no sticker has its colour yet. */
@@ -31,7 +30,7 @@ export interface Standing {
 export function standingOf(times: number[], goal: number): Standing | null {
   if (times.length === 0) return null;
   const best = Math.min(...times);
-  const first = times.length >= 2 * RECENT ? mean(times.slice(0, RECENT)) : null;
+  const first = times.length >= 2 * RECENT ? meanValue(times.slice(0, RECENT)) : null;
   // Twice the goal is far away for anybody. Who started even slower gets a longer way.
   const from = Math.max(2 * goal, first ?? 0);
   const step = (from - goal) / STICKERS;
@@ -39,7 +38,7 @@ export function standingOf(times: number[], goal: number): Standing | null {
   const stickers = isReached ? STICKERS : Math.max(0, Math.min(STICKERS - 1, Math.floor((from - best) / step)));
   return {
     best,
-    average: mean(times.slice(-RECENT)),
+    usual: meanValue(times.slice(-RECENT)),
     first,
     from,
     stickers,
@@ -132,10 +131,10 @@ export function solvesToGo(times: number[], goal: number): number | null {
   if (count < FORECAST_FROM) return null;
   const xs = times.map((_, i) => Math.log(i + 1));
   const ys = times.map((time) => Math.log(time));
-  const [mx, my] = [mean(xs), mean(ys)];
+  const [mx, my] = [meanValue(xs), meanValue(ys)];
   const slope = xs.reduce((sum, x, i) => sum + (x - mx) * (ys[i] - my), 0) / xs.reduce((sum, x) => sum + (x - mx) ** 2, 0);
   if (slope > -0.03) return null;
-  const spread = Math.sqrt(mean(xs.map((x, i) => (ys[i] - my - slope * (x - mx)) ** 2)));
+  const spread = Math.sqrt(meanValue(xs.map((x, i) => (ys[i] - my - slope * (x - mx)) ** 2)));
   const more = Math.exp(mx + (Math.log(goal) + GOOD_SOLVE * spread - my) / slope) - count;
   if (more <= 0 || more > FURTHEST * count) return null;
   const digits = 10 ** Math.max(0, Math.floor(Math.log10(more)));
