@@ -157,8 +157,9 @@ puzzle again.
 
 ### Games
 
-Both games take 60 seconds, and good streaks give you more time. The better you get, the further you fly through the
-tunnel, and it changes on the way: it becomes a checkerboard, a Pyraminx, a Megaminx and more.
+There are three games. **Scramble Tunnel** and **Case Rush** take 60 seconds, and good streaks give you more time. The
+better you get, the further you fly through the tunnel, and it changes on the way: it becomes a checkerboard, a Pyraminx, a
+Megaminx and more. **Turn Tide** has no time limit: it gets faster and faster, and you stay in for as long as you can.
 
 **Scramble Tunnel** is a game for faster scrambles. The app shows one turn after the other, and you do as many as you
 can. Hold the cube with white on top and green in front. Your first turn starts the clock.
@@ -183,8 +184,29 @@ green in front for every case and turn as if it looked the same. U2 starts the c
 - After a round, F2 opens its details: how long you took to find and to turn each case, what wrong tries and skipped
   cases cost you, and which cases were the slowest. For earlier rounds, click your best round or a point in the chart.
 
-After a round, U2 starts the next one and B4 ends the game. In Scramble Tunnel, F2 opens the timer so that you can solve
-the scrambled cube. Commands work as soon as your hands were still for a moment, so your last turns can't start
+**Turn Tide** is a game with music. Your cube hops along a path, one hop per beat, and every coloured tile is a turn.
+Hold the cube with white on top and green in front. U2 starts the run.
+
+- Turn at the moment the cube lands on the tile. A white frame closes around the tile, and it is closed exactly then. The
+  arrows on the cube show the layer and the direction.
+- Dark tiles and islands have no colour, so there is nothing to turn. The rows of an island count down to the next turn.
+- A half turn lies on a double tile. Do it in one go, either way: it counts as long as the beat falls into the movement
+  or close to it. After it, the cube jumps over a beat, so your hand has time to get back.
+- As long as you have lost stickers, a spare one floats above the last tile of every part. Turn it on the beat, and the
+  sticker is yours again.
+- The path leads through a real solve, with an island after each part: the cross, the four pairs and the last layer. Then
+  the path mixes the cube, and the next solve starts on another sea with another song.
+- Every island makes the music and the path a little faster, and the beat has to be hit a little better.
+- You have nine stickers. A turn that is wrong, missing or far off the beat costs one. The run is over when none is left.
+- There are six songs, and a run never begins with the same one as the run before. The button with the name of the song
+  plays another one.
+- After a wrong turn, the path starts with the turn that puts it right.
+- The bar in the corner shows whether your turns are early or late. The app learns how long your cube and your
+  loudspeakers take, so there is nothing to set up.
+- The space bar pauses, and so does leaving the window. U2 goes on.
+
+After a round, U2 starts the next one and B4 ends the game. In Scramble Tunnel and Turn Tide, F2 opens the timer so that
+you can solve the mixed cube. Commands work as soon as your hands were still for a moment, so your last turns can't start
 anything. If you leave the page or the cube disconnects during a round, the round isn't saved.
 
 ## Guest mode

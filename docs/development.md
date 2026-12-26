@@ -28,7 +28,8 @@
 | `src/data` | Database and backups |
 | `src/demoCube.ts` | The cube for trying the app without one |
 | `src/ui` | Pages and components (Preact) |
-| `src/view` | 3D cube and the tunnel of the games (three.js) |
+| `src/view` | 3D cube, the tunnel and the islands of the games (three.js) |
+| `src/music` | Music for Turn Tide, played by the browser without sound files |
 | `src/vendor` | Code from other projects |
 | `server` | Vite plugins for backups and the Bluetooth address |
 | `mac` | Mac app (Swift) |

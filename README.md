@@ -17,7 +17,7 @@ Chrome.
 - Trains F2L, OLL and PLL (full and 2-look), with reviews based on spaced repetition
 - Teaches long algorithms in parts
 - Has extra modes for the cross, guided solves and short puzzles
-- Has two games, one for faster scrambles and one for the last layer
+- Has three games: one for faster scrambles, one for the last layer, and one where you turn to the beat of the music
 - Keeps statistics for solves and for every algorithm
 
 During training, the app can be controlled with the cube. For example, U2 goes to the next case.
@@ -110,6 +110,15 @@ All pictures show sample data.
         <img src="docs/images/rush-light.webp" alt="Case Rush with the next OLL case on the cube">
       </picture>
       <p align="center">Case Rush</p>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/turn-tide-dark.webp">
+        <img src="docs/images/turn-tide-light.webp" width="50%" alt="Turn Tide with a cube on an island and the next turns on tiles in the water">
+      </picture>
+      <p align="center">Turn Tide</p>
     </td>
   </tr>
 </table>
