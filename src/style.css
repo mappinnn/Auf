@@ -429,6 +429,7 @@ label.check {
   font-stretch: 100%;
   letter-spacing: 0;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 /* The icon keeps its colours in light and dark: they are the real colours of a corner. */
@@ -1636,6 +1637,50 @@ dialog .numbers tbody th {
   align-items: start;
 }
 
+/* Boxes next to each other end together, and what is in them is on the same height. */
+.level {
+  align-items: stretch;
+}
+
+.level > .panel {
+  display: grid;
+  align-content: start;
+}
+
+.level > :is(.chart-card, .slowest) {
+  grid-row: span 3;
+  grid-template-rows: subgrid;
+}
+
+.level > .slowest {
+  row-gap: 0;
+}
+
+.level > .chart-card > :last-child:not(.muted) {
+  grid-row: 3;
+}
+
+/* As high as with the button that shows the table */
+.level > .chart-card > header {
+  min-height: 44px;
+}
+
+.level > .slowest > header {
+  min-height: 0;
+  margin-bottom: 12px;
+}
+
+/* A turn takes as much room as a case. */
+.level .slow-turns {
+  align-content: start;
+  gap: 2px;
+  margin: 8px 0;
+}
+
+.level .slow-turns li {
+  min-height: 56px;
+}
+
 .nothing {
   display: grid;
   gap: 14px;
@@ -2094,6 +2139,12 @@ button.tile:hover b {
   display: grid;
   align-content: start;
   gap: 8px;
+}
+
+.data-table {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
 }
 
 .legend {
@@ -5026,6 +5077,13 @@ button.rung[aria-pressed='true']:not(.quiet, .case-select) {
   }
 }
 
+/* Just wide enough for everything in one row, but not for the name of the cube */
+@media (min-width: 861px) and (max-width: 960px) {
+  .cube-name {
+    display: none;
+  }
+}
+
 @media (max-width: 860px) {
   .game-result {
     right: 16px;
@@ -5225,6 +5283,18 @@ button.rung[aria-pressed='true']:not(.quiet, .case-select) {
   .columns,
   .multiples {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .level > .still-empty {
+    display: none;
+  }
+
+  .level .slow-turns {
+    gap: 7px;
+  }
+
+  .level .slow-turns li {
+    min-height: 0;
   }
 
   .panel {

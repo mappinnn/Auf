@@ -22,24 +22,25 @@ export function GamePage() {
   const [turns, cases] = [slowTurns(turned), slowCases(solved, rushCases.value.chosen)];
   return (
     <>
-      <div class="columns">
+      {/* Each game keeps its side, so a box stays where it is when the other game has nothing to show yet. */}
+      <div class="columns level">
         <TunnelCard rounds={turned} />
         <RushCard rounds={solved} />
-      </div>
-      <div class="columns">
-        <Scores rounds={turned} title="Scramble Tunnel" one="turn" many="turns" />
-        <Scores rounds={solved} title="Case Rush" one="case" many="cases" />
-        {turns.length > 0 && (
-          <section class="panel">
-            <SlowTurns list={turns} />
-            <p class="muted">Your next round has more of {turns.length === 1 ? 'it' : 'them'}.</p>
-          </section>
+        {(turned.length >= FOR_A_CURVE || solved.length >= FOR_A_CURVE) && (
+          <>
+            <Scores rounds={turned} title="Scramble Tunnel" one="turn" many="turns" />
+            <Scores rounds={solved} title="Case Rush" one="case" many="cases" />
+          </>
         )}
-        {cases.length > 0 && (
-          <section class="panel">
-            <SlowCases list={cases} />
-            <p class="muted">Your next round has more of {cases.length === 1 ? 'it' : 'them'}.</p>
-          </section>
+        {(turns.length > 0 || cases.length > 0) && (
+          <>
+            <Slowest found={turns.length} title="Your slowest turns" none="No turn stands out so far.">
+              <SlowTurns list={turns} />
+            </Slowest>
+            <Slowest found={cases.length} title="The cases that cost you the most" none="No case stands out so far.">
+              <SlowCases list={cases} />
+            </Slowest>
+          </>
         )}
       </div>
       <label class="check">
@@ -47,6 +48,36 @@ export function GamePage() {
         Play tones in both games
       </label>
     </>
+  );
+}
+
+const FOR_A_CURVE = 2;
+
+/** Says that there is nothing to show yet. Only next to the other game, so not in a single column. */
+function Empty({ kind, title, children }: { kind: 'chart-card' | 'slowest'; title: string; children: ComponentChildren }) {
+  return (
+    <section class={`panel ${kind} still-empty`}>
+      <header>
+        <h2>{title}</h2>
+      </header>
+      <p class="muted">{children}</p>
+    </section>
+  );
+}
+
+function Slowest({ found, title, none, children }: { found: number; title: string; none: string; children: ComponentChildren }) {
+  if (!found) {
+    return (
+      <Empty kind="slowest" title={title}>
+        {none}
+      </Empty>
+    );
+  }
+  return (
+    <section class="panel slowest">
+      {children}
+      <p class="muted">Your next round has more of {found === 1 ? 'it' : 'them'}.</p>
+    </section>
   );
 }
 
@@ -104,7 +135,7 @@ function TunnelCard({ rounds }: { rounds: GameRound[] }) {
         and give you one more second. A wrong turn ends the row and has to go back first.
       </p>
       <p class="muted">
-        A round starts with R, U and F. The other sides come after {ALL_SIDES} turns, half turns after {HALF_TURNS}.
+        It starts with R, U and F. The other sides come after {ALL_SIDES} turns, half turns after {HALF_TURNS}.
       </p>
     </GameCard>
   );
@@ -148,7 +179,13 @@ function RushCard({ rounds }: { rounds: GameRound[] }) {
 }
 
 function Scores({ rounds, title, one, many }: { rounds: GameRound[]; title: string; one: string; many: string }) {
-  if (rounds.length < 2) return null;
+  if (rounds.length < FOR_A_CURVE) {
+    return (
+      <Empty kind="chart-card" title={title}>
+        Play two rounds, and your curve starts here.
+      </Empty>
+    );
+  }
   const scores = rounds.map(({ score }) => score);
   const line = scores.map((_, i) => {
     const latest = scores.slice(Math.max(0, i + 1 - RECENT), i + 1);
@@ -160,7 +197,7 @@ function Scores({ rounds, title, one, many }: { rounds: GameRound[]; title: stri
   return (
     <ChartCard
       title={title}
-      note={`Every point is a round, and the curve is the mean of your last ${RECENT}.${isRush ? ' Click on one to see its details.' : ''}`}
+      note={`Every point is a round, the curve is the mean of your last ${RECENT}.${isRush ? ' Click one for details.' : ''}`}
       table={() => ({
         head: ['Date', isRush ? 'Cases' : 'Turns', 'Longest streak', 'Mistakes'],
         rows: rounds.map(({ date, score, streak, mistakes }) => [formatDate(date), score, streak, mistakes]).reverse(),

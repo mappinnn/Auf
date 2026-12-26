@@ -36,7 +36,7 @@ const MAX_ROWS = 500;
 
 function DataTable({ head, rows }: TableData) {
   return (
-    <>
+    <div class="data-table">
       <div class="table-scroll tall">
         <table class="numbers">
           <thead>
@@ -58,7 +58,7 @@ function DataTable({ head, rows }: TableData) {
         </table>
       </div>
       {rows.length > MAX_ROWS && <p class="muted">The newest {MAX_ROWS} of {rows.length}. Choose a shorter time to see others.</p>}
-    </>
+    </div>
   );
 }
 
