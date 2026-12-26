@@ -1637,6 +1637,10 @@ dialog .numbers tbody th {
   align-items: start;
 }
 
+.games {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 /* Boxes next to each other end together, and what is in them is on the same height. */
 .level {
   align-items: stretch;
@@ -4265,6 +4269,242 @@ button.rung[aria-pressed='true']:not(.quiet, .case-select) {
   max-width: 48rem;
 }
 
+/* Turn Tide: the picture takes the whole screen, and words stay next to the cube in it. */
+
+.hop-stage {
+  position: absolute;
+  inset: 0;
+}
+
+.hop-stage canvas {
+  display: block;
+}
+
+.game.hop .shade {
+  background:
+    radial-gradient(ellipse 36% 26% at 0 4%, rgb(8 10 12 / 0.82), transparent),
+    radial-gradient(ellipse 36% 26% at 100% 4%, rgb(8 10 12 / 0.82), transparent),
+    linear-gradient(transparent 82%, rgb(8 10 12 / 0.72)),
+    linear-gradient(rgb(8 10 12 / 0.5), transparent 22%);
+}
+
+.game.hop[data-phase='ready'] .shade {
+  background: linear-gradient(rgb(8 10 12 / 0.9), rgb(8 10 12 / 0.6) 34%, transparent 62%, transparent 82%, rgb(8 10 12 / 0.72));
+}
+
+.game.hop[data-phase='pause'] .shade {
+  background: rgb(8 10 12 / 0.66);
+}
+
+.hop .flash.full {
+  animation-duration: 1.2s;
+}
+
+.hop .game-title > p {
+  max-width: 40rem;
+  margin-inline: auto;
+  text-wrap: balance;
+}
+
+.lives[data-low='true'] {
+  color: var(--low);
+}
+
+.lives[data-low='true'] i.on {
+  background: var(--low);
+  box-shadow: none;
+}
+
+.hop-solves {
+  position: absolute;
+  top: 108px;
+  right: 34px;
+  font-size: 1.125rem;
+  font-weight: 650;
+  text-shadow: 0 0 10px rgb(8 9 10 / 0.75);
+  pointer-events: none;
+}
+
+.hop-word {
+  position: absolute;
+  top: var(--y);
+  left: var(--x);
+  font-size: 1.75rem;
+  font-weight: 800;
+  font-stretch: 112%;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  text-shadow: 0 2px 14px rgb(8 9 10 / 0.9);
+  opacity: 0;
+  pointer-events: none;
+  translate: -50% -100%;
+  animation: hop-word 0.7s ease-out;
+}
+
+.hop-word[data-grade='perfect'] {
+  color: var(--go);
+}
+
+.hop-word:is([data-grade='early'], [data-grade='late'], [data-grade='missed'], [data-grade='wrong']) {
+  color: #ff8d84;
+  animation-duration: 1.3s;
+}
+
+.hop-word[data-grade='stray'] {
+  animation-duration: 1.3s;
+}
+
+@keyframes hop-word {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.8);
+  }
+
+  12%,
+  60% {
+    opacity: 1;
+    transform: none;
+  }
+
+  to {
+    opacity: 0;
+    transform: translateY(-14px);
+  }
+}
+
+/* When the latest turns came */
+.hop-scale {
+  position: absolute;
+  right: 32px;
+  bottom: 84px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-shadow: 0 0 10px rgb(8 9 10 / 0.9);
+  pointer-events: none;
+}
+
+.hop-scale div {
+  position: relative;
+  width: 230px;
+  height: 26px;
+  border-radius: 8px;
+  background: rgb(10 13 16 / 0.72);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
+}
+
+.hop-scale i {
+  position: absolute;
+  inset-block: 9px;
+  border-radius: 4px;
+}
+
+.hop-scale .good {
+  background: rgb(255 255 255 / 0.18);
+}
+
+.hop-scale .perfect {
+  background: color-mix(in srgb, var(--go) 55%, transparent);
+}
+
+.hop-scale b {
+  position: absolute;
+  inset-block: 3px;
+  width: 4px;
+  margin-left: -2px;
+  border-radius: 2px;
+  background: var(--ink);
+  opacity: 0.32;
+}
+
+.hop-scale b:last-child {
+  opacity: 1;
+}
+
+.hop-scale b:is([data-grade='early'], [data-grade='late']) {
+  background: var(--low);
+}
+
+.hop-pause {
+  position: absolute;
+  inset: 38% 16px auto;
+  display: grid;
+  gap: 18px;
+  justify-items: center;
+}
+
+.hop-pause h2 {
+  font-size: 2.75rem;
+  font-weight: 830;
+  font-stretch: 122%;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+
+.game.hop > footer {
+  justify-content: space-between;
+  gap: 16px;
+  padding-inline: 0;
+}
+
+.game.hop > footer button {
+  position: static;
+}
+
+.game.hop > footer p {
+  order: 1;
+  flex: 1;
+  color: var(--ink);
+}
+
+.hop-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.hop-music {
+  order: 2;
+}
+
+.hop-music small {
+  margin-left: 6px;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.hop-timing > div {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 56px;
+}
+
+.hop-timing i {
+  flex: 1;
+  border-radius: 2px 2px 0 0;
+  background: var(--low);
+}
+
+.hop-timing [data-grade='perfect'] {
+  background: var(--go);
+}
+
+.hop-timing [data-grade='good'] {
+  background: var(--muted);
+}
+
+.game-result .hop-timing p {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+  font-size: 0.8125rem;
+}
+
 /* The details of a round */
 
 [data-share='recognition'] {
@@ -4443,6 +4683,23 @@ button.rung[aria-pressed='true']:not(.quiet, .case-select) {
   }
 }
 
+@media (max-width: 860px), (max-height: 720px) {
+  .hop-solves {
+    top: 84px;
+    right: 18px;
+    font-size: 1rem;
+  }
+
+  .hop-scale {
+    right: 16px;
+    bottom: 72px;
+  }
+
+  .hop-word {
+    font-size: 1.375rem;
+  }
+}
+
 /* Room for the next four on the right */
 @media (max-width: 560px) {
   .next-turns {
@@ -4452,6 +4709,35 @@ button.rung[aria-pressed='true']:not(.quiet, .case-select) {
   /* A score with three digits reaches the face in the middle. */
   .game .score small {
     display: none;
+  }
+
+  .hop :is(.score, .time) b {
+    font-size: 2.5rem;
+  }
+
+  .hop .look-name,
+  .hop-solves {
+    top: 66px;
+  }
+
+  .hop-solves {
+    font-size: 0.875rem;
+  }
+
+  .game.hop > footer {
+    flex-wrap: wrap;
+    row-gap: 12px;
+  }
+
+  /* The first hints need its room. */
+  .hop:has(> footer p:not(:empty)) .hop-scale {
+    display: none;
+  }
+
+  .game.hop > footer p:not(:empty) {
+    order: -1;
+    flex-basis: 100%;
+    text-wrap: balance;
   }
 }
 
@@ -5442,6 +5728,21 @@ button.rung[aria-pressed='true']:not(.quiet, .case-select) {
   .game > footer {
     padding-inline: 88px 0;
     font-size: 0.8125rem;
+  }
+
+  /* The buttons need two lines here. */
+  .hop-scale {
+    bottom: 132px;
+  }
+
+  /* The name of the song would need another one. */
+  .hop-music span {
+    display: none;
+  }
+
+  .hop-music small {
+    margin: 0;
+    color: inherit;
   }
 
   /* The name says enough. */

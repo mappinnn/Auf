@@ -48,6 +48,12 @@ export function practiceTime(ms: number): string {
 /** "18.4 s". */
 export const inSeconds = (ms: number): string => `${(ms / 1000).toFixed(1)} s`;
 
+/** "0:42" or "3:05", for something that goes on for as long as possible. */
+export function lasting(ms: number): string {
+  const seconds = Math.floor(ms / 1000);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
 /** "12 s", "12.5 s" or "1:05", as exact as the distance between two such labels needs it. */
 export function axisTime(ms: number, step: number): string {
   const digits = step % 1000 === 0 ? 0 : step % 100 === 0 ? 1 : 2;

@@ -1,4 +1,5 @@
 import type { Facelets, Turn } from '../cube/model';
+import type { Leg } from '../game/legs';
 import type { Puzzle, PuzzleSource, PuzzleWish } from '../tactics/puzzle';
 import type { Scramble } from './solver';
 import type { Request } from './worker';
@@ -40,6 +41,11 @@ export class Scrambler {
   /** A puzzle from before, with its solutions. */
   puzzleFrom(source: PuzzleSource): Promise<Puzzle | null> {
     return this.ask<Puzzle | null>({ kind: 'puzzleFrom', source });
+  }
+
+  /** The parts of a solve, one after the other. */
+  legs(from: Facelets): Promise<Leg[] | null> {
+    return this.ask<Leg[] | null>({ kind: 'legs', from });
   }
 
   private ask<T>(request: Request): Promise<T> {

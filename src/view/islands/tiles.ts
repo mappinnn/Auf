@@ -1,0 +1,219 @@
+import * as THREE from 'three';
+import { isHit, type Tile } from '../../game/hop';
+import type { Face } from '../../cube/geometry';
+import { Letters } from './letters';
+import { reflects } from './mirror';
+import { clamp, COLORS, LIGHTS, smooth, tileGeometry } from './paint';
+import { Quads } from './quads';
+import { bendAt, slopeAt } from './road';
+
+const THICK = 0.42;
+const MOST = 160;
+const FLAT = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
+const X = new THREE.Vector3(1, 0, 0);
+const UP = new THREE.Vector3(0, 0, 1);
+const STONE = new THREE.Color('#27303f');
+const LINE = new THREE.Color('#9fb0d6');
+const WHITE = new THREE.Color('#ffffff');
+const DARK = new THREE.Color('#06080c');
+const PEARL = new THREE.Color('#dfe8ff');
+/** The same as the stickers that are left, at the top of the screen. */
+const LOST = new THREE.Color('#b7aaf6');
+/** White is brighter than the other colours, and would drown its letter. */
+const DIM = { U: 0.5, R: 1, F: 1, D: 0.75, L: 1, B: 1 };
+
+/** Where something lies on the way: to the side, and how far ahead of the cube. */
+export interface Spot {
+  x: number;
+  z: number;
+  /** Units ahead of the cube, negative behind it. */
+  ahead: number;
+  /** Below its usual height. */
+  down?: number;
+}
+
+/**
+ * All tiles on the way. A colour always means a turn. Everything else is dark: the beats without a turn, and the islands.
+ * Two tiles are special: a half turn lies on a second, wider tile, and a spare sticker floats above the tile it is on.
+ */
+export class Tiles {
+  readonly group = new THREE.Group();
+  private readonly slabs: THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+  private readonly spares: THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+  private readonly tops: Quads;
+  private readonly frames: Quads;
+  private readonly beams: Quads;
+  private readonly letters = new Letters(48);
+  private readonly helper = new THREE.Object3D();
+  private readonly color = new THREE.Color();
+  private readonly under = new THREE.Color();
+  private readonly leaning = new THREE.Quaternion();
+  private count = 0;
+  /** Letters are turned towards the camera, as far as that looks right on a tile. */
+  lean = 0;
+
+  constructor() {
+    const slab = tileGeometry(1, 0.17, THICK, 0.045);
+    slab.rotateX(-Math.PI / 2).translate(0, -THICK, 0);
+    this.slabs = new THREE.InstancedMesh(slab, reflects(new THREE.MeshStandardMaterial({ roughness: 0.4, metalness: 0.05 })), MOST);
+    this.slabs.setColorAt(0, new THREE.Color());
+    this.slabs.frustumCulled = false;
+    const sticker = tileGeometry(0.92, 0.2, 0.16, 0.05);
+    sticker.translate(0, 0, -0.08);
+    this.spares = new THREE.InstancedMesh(sticker, reflects(new THREE.MeshStandardMaterial({ color: LOST, emissive: LOST, emissiveIntensity: 0.55, roughness: 0.25 })), 6);
+    this.spares.frustumCulled = false;
+    // data: brightness of the edge, light of the whole tile, length compared to its width
+    this.tops = new Quads(MOST, `
+      void main() {
+        vec2 p = at * vec2(1., data.z); float d = box(p, vec2(.93, data.z - .07), .3); float w = fwidth(d) * 1.2; if (d > w) discard;
+        float body = 1. - smoothstep(-w, w, d); float rim = smoothstep(-.13, -.03, d);
+        gl_FragColor = vec4(tint.rgb * (rim * data.x + data.y * (.62 + rim * .9)) * body * tint.a, 1.);
+      }`);
+    // data: thickness of the line
+    this.frames = new Quads(6, `
+      void main() {
+        float d = box(at, vec2(.97), .32); float w = fwidth(d);
+        float line = smoothstep(-data.x - w, -data.x + w, d) * (1. - smoothstep(-w, w, d));
+        gl_FragColor = vec4(tint.rgb, line * tint.a); if (gl_FragColor.a < .01) discard;
+      }`, { additive: false, depthTest: false });
+    this.frames.mesh.renderOrder = 5;
+    this.beams = new Quads(16, 'void main() { float h = (at.y + 1.) * .5; gl_FragColor = vec4(tint.rgb * exp(-at.x * at.x * 5.) * pow(max(0., 1. - h), 2.2) * tint.a, 1.); }');
+    this.group.add(this.slabs, this.spares, this.tops.mesh, this.letters.mesh, this.frames.mesh, this.beams.mesh);
+  }
+
+  begin(): void {
+    this.count = this.spares.count = 0;
+    for (const part of [this.tops, this.frames, this.beams, this.letters]) part.begin();
+  }
+
+  /** Puts the helper on the way, where the world is bent. */
+  private put({ x, z, ahead, down = 0 }: Spot, above = 0): THREE.Object3D {
+    const { helper } = this;
+    const slope = slopeAt(ahead);
+    helper.position.set(x, bendAt(ahead) - down + above * Math.cos(slope), z + above * Math.sin(slope));
+    helper.quaternion.setFromAxisAngle(X, slope);
+    return helper;
+  }
+
+  private slab(spot: Spot, wide: number, long: number, color: THREE.Color): void {
+    if (this.count >= MOST) return;
+    const helper = this.put(spot);
+    helper.scale.set(wide, 1, long);
+    helper.updateMatrix();
+    this.slabs.setMatrixAt(this.count, helper.matrix);
+    this.slabs.setColorAt(this.count++, color);
+  }
+
+  private flat(spot: Spot, wide: number, long: number, above: number, lean = 0): THREE.Matrix4 {
+    const helper = this.put(spot, above);
+    helper.quaternion.multiply(FLAT);
+    if (lean) helper.quaternion.multiply(this.leaning.setFromAxisAngle(UP, lean));
+    helper.scale.set(wide / 2, long / 2, 1);
+    helper.updateMatrix();
+    return helper.matrix;
+  }
+
+  /**
+   * A turn.
+   *
+   * @param isNext whether it is the one to do now
+   * @param near from 0 to 1 on the way there: how much its letter stands out
+   * @param up from 0 to 1: how much of it is there
+   */
+  turn(spot: Spot, tile: Tile, { size, isNext, near, up, since }: { size: number; isNext: boolean; near: number; up: number; since: number }): void {
+    if (up <= 0.01) return;
+    const { face } = tile;
+    const isDone = isHit(tile);
+    const isLost = !!tile.grade && !isDone;
+    const { color } = this;
+    color.copy(COLORS[face]);
+    // White must not look like one of the grey tiles.
+    if (isLost) color.lerp(STONE, 0.86).multiplyScalar(0.55);
+    else if (isDone) color.multiplyScalar(0.55 + 0.6 * Math.exp(-since * 3));
+    else color.multiplyScalar(isNext ? 0.6 + 0.4 * DIM[face] : 0.6 + near * 0.22 + (face === 'U' ? 0.16 : 0));
+    if (!tile.way) {
+      // Two turns, two tiles.
+      const wide = size * 1.26;
+      const under = { ...spot, down: (spot.down ?? 0) + 0.3 };
+      this.slab(under, wide, wide, this.under.copy(color).multiplyScalar(0.42));
+      this.tops.add(this.flat(under, wide, wide, 0.012), LIGHTS[face], up * DIM[face] * (isLost ? 0.2 : 1), isNext ? 1 : 0.55, 0.05, 1);
+    }
+    this.slab(spot, size, size, color);
+    const glow = isDone ? 0.16 + Math.exp(-since * 4.5) * (tile.grade === 'perfect' ? 1.3 : 0.6) : isNext ? 0.24 : 0;
+    this.tops.add(this.flat(spot, size, size, 0.012), LIGHTS[face], up * (isDone ? 1 : DIM[face]), isLost ? 0.05 : isNext ? 1.1 : isDone ? 0.5 : 0.3, glow, 1);
+    if (isLost || (isDone && since > 0.25)) return;
+    const ink = face === 'U' || face === 'D' ? DARK : WHITE;
+    const alpha = (isDone ? 1 - since / 0.25 : 1) * smooth(0.4, 0.9, up);
+    this.letters.add(this.flat(spot, size * 1.05, size * 1.16, 0.03, this.lean), tile.name, ink, alpha * (isNext ? 1 : 0.88));
+  }
+
+  /** A beat on which nothing has to be turned. */
+  stone(spot: Spot, up: number, since: number): void {
+    if (up <= 0.01) return;
+    const light = since >= 0 ? Math.exp(-since * 5) : 0;
+    this.slab(spot, 0.95, 0.95, this.color.copy(STONE).multiplyScalar(0.8 + light));
+    this.tops.add(this.flat(spot, 0.95, 0.95, 0.012), LINE, up, 0.16 + light * 0.5, light * 0.2, 1);
+  }
+
+  /** One tile of an island. There is nothing to turn, so it has no colour. */
+  plot(spot: Spot, size: number, light: number, up: number): void {
+    if (up <= 0.01) return;
+    this.slab(spot, size, size, this.color.copy(STONE).lerp(PEARL, clamp(light) * 0.75).multiplyScalar(0.9 + light * 0.5));
+    this.tops.add(this.flat(spot, size, size, 0.012), LINE, up, 0.2 + light * 0.5, light * 0.12, 1);
+  }
+
+  /** A sticker that somebody has lost. It sways above its tile until it is picked up. */
+  spare(at: THREE.Vector3, turned: number, size: number): void {
+    const { helper, spares } = this;
+    if (spares.count >= 6) return;
+    helper.position.copy(at);
+    helper.rotation.set(-0.62, this.lean + turned, 0, 'YXZ');
+    helper.scale.setScalar(size);
+    helper.updateMatrix();
+    spares.setMatrixAt(spares.count++, helper.matrix);
+  }
+
+  /** A thin light under it, so it is seen from far away. */
+  column(spot: Spot, strength: number): void {
+    const helper = this.put(spot, 1.5);
+    helper.quaternion.identity();
+    helper.scale.set(0.7, 1.6, 1);
+    helper.updateMatrix();
+    this.beams.add(helper.matrix, LOST, strength);
+  }
+
+  /** A number of the countdown. */
+  number(spot: Spot, size: number, name: string, light: number, isDark: boolean): void {
+    this.letters.add(this.flat(spot, size, size * 1.1, 0.04, this.lean), name, isDark ? DARK : WHITE, light);
+  }
+
+  /** The frame that closes around the next tile. It fits exactly when the turn has to come. */
+  frame(spot: Spot, size: number, open: number): void {
+    const scale = size * (1.04 + open * 1.5);
+    this.frames.add(this.flat(spot, scale, scale, 0.06), WHITE, clamp((1 - open) * 3) * (0.55 + 0.45 * (1 - open)), (0.13 * size) / scale + 0.02);
+  }
+
+  /** Light that shoots up after a turn. */
+  beam(spot: Spot, size: number, face: Face, strength: number): void {
+    const helper = this.put(spot, 2.4);
+    helper.quaternion.identity();
+    helper.scale.set(size * 0.7, 2.5, 1);
+    helper.updateMatrix();
+    this.beams.add(helper.matrix, LIGHTS[face], strength);
+  }
+
+  end(): void {
+    this.slabs.count = this.count;
+    this.slabs.instanceMatrix.needsUpdate = this.slabs.instanceColor!.needsUpdate = this.spares.instanceMatrix.needsUpdate = true;
+    for (const part of [this.tops, this.frames, this.beams, this.letters]) part.end();
+  }
+
+  /** What lies flat on the tiles can't be seen in the water. */
+  get flats(): THREE.Object3D[] {
+    return [this.tops.mesh, this.letters.mesh, this.frames.mesh];
+  }
+
+  dispose(): void {
+    this.letters.dispose();
+  }
+}

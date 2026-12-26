@@ -12,6 +12,8 @@ import { CasePicture, groupName } from './casePicture';
 import { crossRun } from './cross';
 import { GuidedPage, GuidedScreen } from './guidedScreen';
 import { guidedRun } from './guided';
+import { hopRun } from './hop';
+import { HopScreen } from './hopScreen';
 import { gameRun } from './game';
 import { GamePage } from './gamePage';
 import { GameScreen } from './gameScreen';
@@ -50,6 +52,7 @@ export function TrainPage() {
   if (tacticRun.value) return <TacticsScreen />;
   if (gameRun.value) return <GameScreen />;
   if (rushRun.value) return <RushScreen />;
+  if (hopRun.value) return <HopScreen />;
   if (finished.value?.mode === 'train') return <Summary />;
   if (trainArea.value === 'cross') {
     return (
@@ -80,7 +83,7 @@ export function TrainPage() {
   if (trainArea.value === 'game') {
     return (
       <main class="page">
-        <PageHead title="Games">Two games of a minute each: one for faster scrambles, one for the last layer.</PageHead>
+        <PageHead title="Games">One for faster scrambles, one for the last layer, and one for a steady hand.</PageHead>
         <GamePage />
       </main>
     );

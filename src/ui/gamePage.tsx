@@ -2,58 +2,68 @@ import type { ComponentChildren } from 'preact';
 import { casesOf, slowCases } from '../game/cases';
 import type { GameRound, RushSet } from '../data/records';
 import { changeSettings, games, settings } from '../data/store';
-import { bestScore, RECENT, rushRounds, slowTurns, tunnelRounds } from '../game/pace';
+import { LIVES } from '../game/hop';
+import { bestScore, hardTurns, hopRounds, RECENT, rushRounds, slowTurns, tunnelRounds } from '../game/pace';
 import { ALL_SIDES, FACE, HALF_TURNS, LENGTH } from '../game/round';
 import { BONUS as ROW_BONUS, LENGTH as RUSH_LENGTH, ROW } from '../game/rush';
 import { ChartCard, LineChart } from './charts';
 import { startGame } from './game';
 import { SlowTurns } from './gameScreen';
+import { startHop } from './hop';
+import { HardTurns } from './hopScreen';
 import { Choice } from './parts';
 import { rushCases, startRush } from './rush';
 import { SlowCases } from './rushScreen';
-import { count, formatDate, inSeconds, shortDate } from './text';
+import { count, formatDate, inSeconds, lasting, shortDate } from './text';
 import { fastest } from './timer';
 import { shownRound } from './windows';
 
-/** Both games, before and after the rounds. */
+/** All games, before and after the rounds. */
 export function GamePage() {
   const { rush, gameSound } = settings.value;
-  const [turned, solved] = [tunnelRounds(games.value), rushRounds(games.value, rush)];
-  const [turns, cases] = [slowTurns(turned), slowCases(solved, rushCases.value.chosen)];
+  const [turned, solved, hopped] = [tunnelRounds(games.value), rushRounds(games.value, rush), hopRounds(games.value)];
+  const [turns, cases, hard] = [slowTurns(turned), slowCases(solved, rushCases.value.chosen), hardTurns(hopped)];
   return (
     <>
-      {/* Each game keeps its side, so a box stays where it is when the other game has nothing to show yet. */}
-      <div class="columns level">
+      {/* Each game keeps its column, so a box stays where it is when another game has nothing to show yet. */}
+      <div class="columns level games">
         <TunnelCard rounds={turned} />
         <RushCard rounds={solved} />
-        {(turned.length >= FOR_A_CURVE || solved.length >= FOR_A_CURVE) && (
+        <HopCard rounds={hopped} />
+        {[turned, solved, hopped].some(({ length }) => length >= FOR_A_CURVE) && (
           <>
             <Scores rounds={turned} title="Scramble Tunnel" one="turn" many="turns" />
             <Scores rounds={solved} title="Case Rush" one="case" many="cases" />
+            <Lengths rounds={hopped} />
           </>
         )}
-        {(turns.length > 0 || cases.length > 0) && (
+        {[turns, cases, hard].some(({ length }) => length > 0) && (
           <>
-            <Slowest found={turns.length} title="Your slowest turns" none="No turn stands out so far.">
+            <Slowest found={turns.length} title="Your slowest turns" none="No turn stands out so far." note={MORE}>
               <SlowTurns list={turns} />
             </Slowest>
-            <Slowest found={cases.length} title="The cases that cost you the most" none="No case stands out so far.">
+            <Slowest found={cases.length} title="The cases that cost you the most" none="No case stands out so far." note={MORE}>
               <SlowCases list={cases} />
+            </Slowest>
+            <Slowest found={hard.length} title="The turns you miss most" none="No turn stands out so far." note={() => 'Out of all tiles with that turn lately.'}>
+              <HardTurns list={hard} />
             </Slowest>
           </>
         )}
       </div>
       <label class="check">
         <input type="checkbox" checked={gameSound} onChange={() => changeSettings({ gameSound: !gameSound })} />
-        Play tones in both games
+        Play tones in Scramble Tunnel and Case Rush
       </label>
     </>
   );
 }
 
+const MORE = (found: number) => `Your next round has more of ${found === 1 ? 'it' : 'them'}.`;
+
 const FOR_A_CURVE = 2;
 
-/** Says that there is nothing to show yet. Only next to the other game, so not in a single column. */
+/** Says that there is nothing to show yet. Only next to the other games, so not in a single column. */
 function Empty({ kind, title, children }: { kind: 'chart-card' | 'slowest'; title: string; children: ComponentChildren }) {
   return (
     <section class={`panel ${kind} still-empty`}>
@@ -65,7 +75,7 @@ function Empty({ kind, title, children }: { kind: 'chart-card' | 'slowest'; titl
   );
 }
 
-function Slowest({ found, title, none, children }: { found: number; title: string; none: string; children: ComponentChildren }) {
+function Slowest({ found, title, none, note, children }: { found: number; title: string; none: string; note(found: number): string; children: ComponentChildren }) {
   if (!found) {
     return (
       <Empty kind="slowest" title={title}>
@@ -76,7 +86,7 @@ function Slowest({ found, title, none, children }: { found: number; title: strin
   return (
     <section class="panel slowest">
       {children}
-      <p class="muted">Your next round has more of {found === 1 ? 'it' : 'them'}.</p>
+      <p class="muted">{note(found)}</p>
     </section>
   );
 }
@@ -178,6 +188,37 @@ function RushCard({ rounds }: { rounds: GameRound[] }) {
   );
 }
 
+function HopCard({ rounds }: { rounds: GameRound[] }) {
+  const { hopMusic } = settings.value;
+  const best = bestScore(rounds);
+  const solves = Math.max(0, ...rounds.map(({ hop }) => hop!.solves));
+  return (
+    <GameCard
+      title="Turn Tide"
+      play={startHop}
+      figures={[['Longest run', best === null ? '-' : lasting(best * 1000), best === null ? 'Not played yet' : 'minutes'], ['Runs', rounds.length], ['Cubes solved', solves || '-', solves ? 'in one run' : undefined]]}
+    >
+      <p class="muted">
+        For steady hands: your cube hops from island to island, and every coloured tile is a turn. Do it right on the beat. The islands lead through a solve, then
+        the cube is mixed and the next solve begins.
+      </p>
+      <p class="muted">
+        Every island is faster than the last one. {LIVES} mistakes end the run, but there are spare stickers on the way.
+      </p>
+      <label class="check">
+        <input type="checkbox" checked={hopMusic} onChange={() => changeSettings({ hopMusic: !hopMusic })} />
+        Play music
+      </label>
+    </GameCard>
+  );
+}
+
+const meanLately = (scores: number[]) =>
+  scores.map((_, i) => {
+    const latest = scores.slice(Math.max(0, i + 1 - RECENT), i + 1);
+    return latest.reduce((sum, score) => sum + score, 0) / latest.length;
+  });
+
 function Scores({ rounds, title, one, many }: { rounds: GameRound[]; title: string; one: string; many: string }) {
   if (rounds.length < FOR_A_CURVE) {
     return (
@@ -187,10 +228,7 @@ function Scores({ rounds, title, one, many }: { rounds: GameRound[]; title: stri
     );
   }
   const scores = rounds.map(({ score }) => score);
-  const line = scores.map((_, i) => {
-    const latest = scores.slice(Math.max(0, i + 1 - RECENT), i + 1);
-    return latest.reduce((sum, score) => sum + score, 0) / latest.length;
-  });
+  const line = meanLately(scores);
   const isRush = !!rounds[0].rush;
   /** With a handful of cases, a half one makes a difference. */
   const round = (value: number) => (isRush ? value.toFixed(1) : String(Math.round(value)));
@@ -216,6 +254,46 @@ function Scores({ rounds, title, one, many }: { rounds: GameRound[]; title: stri
           name: `${many} lately`,
           mark: 'line',
           detail: `${scores[i]} ${scores[i] === 1 ? one : many}, ${count(rounds[i].mistakes, 'mistake')}${isPointed ? `, ${formatDate(rounds[i].date)}` : ''}`,
+          detailMark: 'dot',
+        })}
+      />
+    </ChartCard>
+  );
+}
+
+/** How long the runs over the islands were. */
+function Lengths({ rounds }: { rounds: GameRound[] }) {
+  if (rounds.length < FOR_A_CURVE) {
+    return (
+      <Empty kind="chart-card" title="Turn Tide">
+        Play two rounds, and your curve starts here.
+      </Empty>
+    );
+  }
+  const scores = rounds.map(({ score }) => score);
+  const line = meanLately(scores);
+  const text = (seconds: number) => lasting(Math.round(seconds) * 1000);
+  return (
+    <ChartCard
+      title="Turn Tide"
+      note={`Every point is a run, the curve is the mean of your last ${RECENT}.`}
+      table={() => ({
+        head: ['Date', 'Minutes', 'Cubes solved', 'Longest streak', 'Beats per minute'],
+        rows: rounds.map(({ date, score, streak, hop }) => [formatDate(date), text(score), hop!.solves, streak, hop!.bpm]).reverse(),
+      })}
+    >
+      <LineChart
+        label={`Length of ${rounds.length} runs`}
+        height={200}
+        line={line}
+        dots={scores}
+        end={text}
+        axisLabel={(i) => shortDate(rounds[i].date)}
+        read={(i, isPointed) => ({
+          value: text(line[i]),
+          name: 'minutes lately',
+          mark: 'line',
+          detail: `${text(scores[i])}, ${count(rounds[i].hop!.solves, 'cube')} solved${isPointed ? `, ${formatDate(rounds[i].date)}` : ''}`,
           detailMark: 'dot',
         })}
       />

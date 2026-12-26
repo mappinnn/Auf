@@ -1,7 +1,8 @@
 import type { GameRound, RushSet } from '../data/records';
 
-/** Rounds of the scramble game, and those of Case Rush with the same cases. */
-export const tunnelRounds = (rounds: GameRound[]): GameRound[] => rounds.filter(({ rush }) => !rush);
+/** Rounds of the scramble game, those of Turn Tide, and those of Case Rush with the same cases. */
+export const tunnelRounds = (rounds: GameRound[]): GameRound[] => rounds.filter(({ rush, hop }) => !rush && !hop);
+export const hopRounds = (rounds: GameRound[]): GameRound[] => rounds.filter(({ hop }) => hop);
 export const rushRounds = (rounds: GameRound[], set: RushSet): GameRound[] => rounds.filter(({ rush }) => rush?.set === set);
 
 /** Older rounds say little about how fast somebody is now. */
@@ -48,3 +49,31 @@ export const slowTurns = (rounds: GameRound[]): Pace[] =>
 
 /** Null before the first round. */
 export const bestScore = (rounds: GameRound[]): number | null => (rounds.length ? Math.max(...rounds.map(({ score }) => score)) : null);
+
+/** With fewer tiles of a kind, nobody can tell whether it is a hard one. */
+const ENOUGH_TILES = 8;
+/** Nobody hits every single one. */
+const OFTEN = 0.12;
+
+export interface Trouble {
+  /** Such as "B'". */
+  turn: string;
+  /** Part of them that went wrong lately, from 0 to 1. */
+  part: number;
+}
+
+/** The turns that went wrong most often in the latest runs over the islands. */
+export function hardTurns(rounds: GameRound[]): Trouble[] {
+  const sums = new Map<string, [number, number]>();
+  for (const { hop } of rounds.slice(-RECENT)) {
+    for (const [turn, [count, wrong]] of Object.entries(hop!.slips)) {
+      const [others, before] = sums.get(turn) ?? [0, 0];
+      sums.set(turn, [others + count, before + wrong]);
+    }
+  }
+  return [...sums]
+    .filter(([, [count, wrong]]) => count >= ENOUGH_TILES && wrong / count >= OFTEN)
+    .map(([turn, [count, wrong]]) => ({ turn, part: wrong / count }))
+    .sort((a, b) => b.part - a.part)
+    .slice(0, SLOWEST);
+}

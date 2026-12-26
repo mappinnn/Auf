@@ -483,6 +483,18 @@ describe('rounds of the games', () => {
     expect(count).toBe(4);
   });
 
+  it('keeps the runs over the islands, but none with broken numbers', async () => {
+    const page = await openPage(`hop-${run}`);
+    const hop = { hits: 40, solves: 1, bpm: 118, slips: { R: [12, 1], "B'": [3, 3] } };
+    const round = { ...gameRound, id: 'hop', turns: {}, hop };
+    const read = page.readBackup(JSON.stringify({
+      app: 'cube-timer',
+      games: [round, { ...round, hop: null }, { ...round, hop: { ...hop, bpm: 'fast' } }, { ...round, hop: { ...hop, slips: { R: [12, 1], X: [1, 1], "B'": 3 } } }],
+    }));
+    expect(read.data.games).toEqual([round, { ...round, hop: { ...hop, slips: { R: [12, 1] } } }]);
+    expect(read.damaged).toBe(2);
+  });
+
   it('of Case Rush keep their cases', async () => {
     const page = await openPage(`rush-${run}`);
     const rush = { set: 'two', cases: { 'pll-t': [2, 7000] }, missed: ['pll-h'] } as const;

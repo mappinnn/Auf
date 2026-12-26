@@ -2,6 +2,7 @@ import { caseById, solves as algSolves, type SetId } from '../algs/library';
 import { LEVELS } from '../cross/levels';
 import { FACES, type Face } from '../cube/geometry';
 import { isRealCube } from '../cube/validate';
+import { LEAST_DELAY, MOST_DELAY, USUAL_DELAY } from '../game/timing';
 import { STEP_IDS, type GuideStepId } from '../guide/steps';
 import { THEME_IDS, THEMES, type Theme } from '../tactics/themes';
 import { cleanRecording, type Recording } from '../timer/recording';
@@ -139,14 +140,14 @@ export interface GameRound {
   id: string;
   /** ISO date. */
   date: string;
-  /** Right turns, or solved cases. */
+  /** Right turns, solved cases, or seconds in Turn Tide. */
   score: number;
   /** The most of them in a row. */
   streak: number;
   mistakes: number;
   /** Milliseconds, with everything won on the way. */
   time: number;
-  /** For every kind of turn. Empty in Case Rush. */
+  /** For every kind of turn. Only in Scramble Tunnel. */
   turns: Sums;
   /** Only in Case Rush. */
   rush?: {
@@ -157,6 +158,16 @@ export interface GameRound {
     missed: string[];
     /** Every case in the order they came up. */
     tries?: RushTry[];
+  };
+  /** Only in Turn Tide. */
+  hop?: {
+    /** Turns on the beat. */
+    hits: number;
+    solves: number;
+    /** Beats per minute at the end. */
+    bpm: number;
+    /** For every kind of turn: how often it came up, and how often it went wrong. */
+    slips: Sums;
   };
 }
 
@@ -206,8 +217,12 @@ export interface Settings {
   tactics: Theme | 'mix';
   /** The time to reach, in milliseconds. */
   goal: number;
-  /** Tones in the games. */
+  /** Tones in Scramble Tunnel and Case Rush. */
   gameSound: boolean;
+  /** Music in Turn Tide. */
+  hopMusic: boolean;
+  /** How many milliseconds after the beat the turns of somebody who is right on it arrive there. */
+  hopDelay: number;
   /** Which cases come up in Case Rush. */
   rush: RushSet;
   /** Only cases that were solved from memory before. */
@@ -236,6 +251,8 @@ export const DEFAULT_SETTINGS: Settings = {
   tactics: 'mix',
   goal: 60_000,
   gameSound: false,
+  hopMusic: true,
+  hopDelay: USUAL_DELAY,
   rush: 'two',
   rushKnown: false,
 };
@@ -362,10 +379,16 @@ function readRushTry(value: unknown): RushTry | null {
   return { caseId, outcome, recognition, execution, lost, turns, mistakes };
 }
 
+const isTurn = (name: string) => /^[URFDLB][2']?$/.test(name);
+
 export function readGame(value: unknown): GameRound | null {
-  const { id, date, score, streak, mistakes, time, turns, rush } = (value ?? {}) as GameRound;
+  const { id, date, score, streak, mistakes, time, turns, rush, hop } = (value ?? {}) as GameRound;
   if (!isText(id) || !id || !isDate(date) || !isAmount(score) || score < 1 || !isAmount(streak) || !isAmount(mistakes) || !isTime(time)) return null;
-  const round = { id, date, score, streak, mistakes, time, turns: readSums(turns, (turn) => /^[URFDLB][2']?$/.test(turn)) };
+  const round = { id, date, score, streak, mistakes, time, turns: readSums(turns, isTurn) };
+  if (hop !== undefined) {
+    if (![hop?.hits, hop?.solves, hop?.bpm].every(isAmount)) return null;
+    return { ...round, hop: { hits: hop.hits, solves: hop.solves, bpm: hop.bpm, slips: readSums(hop.slips, isTurn) } };
+  }
   if (rush === undefined) return round;
   // Without knowing which cases came up, its score can't be compared with others.
   if (!isOneOf(rush?.set, RUSH_SETS)) return null;
@@ -411,7 +434,7 @@ const LEVEL_NUMBERS = LEVELS.map((_, i) => i);
 export function readSettings(value: unknown): Settings {
   const given = (typeof value === 'object' && value ? value : {}) as Partial<Settings>;
   const defaults = DEFAULT_SETTINGS;
-  const flag = (key: 'inspection' | 'inspectionCalls' | 'followRotation' | 'basicGrip' | 'showAlg' | 'trainAnyAngle' | 'reviewAnyAngle' | 'gameSound' | 'rushKnown') =>
+  const flag = (key: 'inspection' | 'inspectionCalls' | 'followRotation' | 'basicGrip' | 'showAlg' | 'trainAnyAngle' | 'reviewAnyAngle' | 'gameSound' | 'hopMusic' | 'rushKnown') =>
     typeof given[key] === 'boolean' ? given[key] : defaults[key];
   return {
     inspection: flag('inspection'),
@@ -436,6 +459,8 @@ export function readSettings(value: unknown): Settings {
     tactics: isOneOf(given.tactics, ['mix', ...THEME_IDS]) ? given.tactics! : defaults.tactics,
     goal: isAmount(given.goal) ? Math.min(MOST_GOAL, Math.max(LEAST_GOAL, Math.round(given.goal / 1000) * 1000)) : defaults.goal,
     gameSound: flag('gameSound'),
+    hopMusic: flag('hopMusic'),
+    hopDelay: Number.isFinite(given.hopDelay) ? Math.min(MOST_DELAY, Math.max(LEAST_DELAY, Math.round(given.hopDelay!))) : defaults.hopDelay,
     rush: isOneOf(given.rush, RUSH_SETS) ? given.rush! : defaults.rush,
     rushKnown: flag('rushKnown'),
     newPerDay: isAmount(given.newPerDay) ? Math.min(200, Math.round(given.newPerDay)) : defaults.newPerDay,

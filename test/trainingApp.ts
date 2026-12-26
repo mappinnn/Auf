@@ -5,6 +5,7 @@ import type { Attempt } from '../src/data/records';
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { FACES, NORMAL, rightOf, type Face, type Hold } from '../src/cube/geometry';
 import { applyTurn, SOLVED, type Facelets, type Turn } from '../src/cube/model';
+import { solveInLegs } from '../src/game/legs';
 import { findRoute, findRoutes, randomScramble } from '../src/scramble/solver';
 import { makePuzzle, puzzleFrom } from '../src/tactics/puzzle';
 
@@ -21,6 +22,7 @@ class FakeWorker {
         routes: () => findRoutes(from, targets, 8, 50),
         puzzle: () => makePuzzle(wish),
         puzzleFrom: () => puzzleFrom(source),
+        legs: () => solveInLegs(from),
       };
       this.onmessage({ data: { id, result: answers[kind]() } });
     });
