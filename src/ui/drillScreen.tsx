@@ -4,7 +4,7 @@ import { caseById, type SetId } from '../algs/library';
 import { attemptsByCase } from '../data/cases';
 import type { Attempt } from '../data/records';
 import { settings } from '../data/store';
-import type { Face } from '../cube/geometry';
+import type { Face, Hold } from '../cube/geometry';
 import { applyTurn, SOLVED, type Turn } from '../cube/model';
 import type { Stage } from '../cube/stages';
 import { meanValue } from '../timer/progress';
@@ -39,9 +39,10 @@ import {
   watchDrill,
 } from './drill';
 import { CaseInsights, OUTCOMES } from './insights';
-import { Choice, Icon, leaveButton, LiveCube, RunningText, useKeys } from './parts';
+import { HeldCube, HoldNote } from './holdHint';
+import { Choice, Icon, leaveButton, RunningText, useKeys } from './parts';
 import { count, describeChange } from './text';
-import { AlgSteps, describeTurn, TurnStrip, UndoHint } from './turns';
+import { AlgSteps, describeTurn, isAtStart, TurnStrip, UndoHint } from './turns';
 
 /** What a case asks for. */
 export const GOALS: Record<Stage, string> = {
@@ -87,7 +88,7 @@ export function DrillScreen() {
     <div class="workspace drill" onClick={leaveButton} data-phase={cube.value ? phase : 'offline'} data-revealed={revealed} data-running={isRunning}>
       <main>
         {cube.value ? <Task /> : <NoCube />}
-        <LiveCube />
+        <HeldCube ask={askedHold()} isQuiet={!!run.value?.attempts.length} />
         <RunningText class="clock" role="timer" running={isRunning} read={readClock} />
         <p class="hint" role="status">
           {notice.value || <Hint />}
@@ -102,6 +103,16 @@ export function DrillScreen() {
       </aside>
     </div>
   );
+}
+
+/** How to hold the cube, until the first turn. Later cases of a last layer go on with the cube as it is. */
+function askedHold(): Hold | null {
+  const { phase, setup, hold, revealed, started, isOnScreen, follows } = watchDrill();
+  if (isWaiting()) return null;
+  if (phase === 'setup') return isAtStart(setup!.current) ? hold : null;
+  if (phase !== 'case' || started || follows) return null;
+  if (isOnScreen) return settings.value.basicGrip || !run.value?.attempts.length ? hold : null;
+  return revealed ? hold : null;
 }
 
 /** What the turns on the buttons mean. Four of a kind go all the way round, so the cube stays as it is. */
@@ -304,7 +315,7 @@ function Task() {
           ) : guide!.done > 0 ? null : isOnScreen ? (
             <>Pretend your cube looks like this one and turn along.</>
           ) : (
-            <>Hold the cube with {COLOR_NAMES[hold.up]} on top and {COLOR_NAMES[hold.front]} in front.</>
+            <HoldNote {...hold}>Turn along.</HoldNote>
           )}
         </p>
       </div>
@@ -387,7 +398,7 @@ function SetupNote() {
   }
   return (
     <>
-      Hold the cube with {COLOR_NAMES[hold.up]} on top and {COLOR_NAMES[hold.front]} in front.
+      <HoldNote {...hold}>{describeTurn(current.turns[0], seen)}.</HoldNote>
       {current.turns.length > 14 && ' This way is longer than usual.'}
     </>
   );

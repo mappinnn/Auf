@@ -105,6 +105,20 @@ export const isCornerSolved = (facelets: Facelets, { corner }: Slot) => isPieceH
 export const isCrossSolved = (facelets: Facelets, { crossEdges }: CrossView) =>
   crossEdges.every((edge) => isPieceHome(facelets, edge));
 
+/** Where corners and edges lie next to each other: two pairs of stickers, which have the same colours if the two belong together. */
+const JOINTS = CORNERS.flatMap((corner) =>
+  EDGES.filter(({ faces }) => faces.every((face) => corner.faces.includes(face))).map((edge) =>
+    edge.faces.map((face, i) => [corner.stickers[corner.faces.indexOf(face)], edge.stickers[i]] as const),
+  ),
+);
+/** Of the 24 joints, a mixed cube has one on average, and more than this one time in a thousand. Four turns from solved, it has 8 or more. */
+const MOST_JOINTS = 5;
+
+/** Whether solving the cube is a whole solve. After a few turns, or with a part of it solved, it isn't. */
+export const isMixed = (facelets: Facelets): boolean =>
+  JOINTS.filter((pairs) => pairs.every(([a, b]) => facelets[a] === facelets[b])).length <= MOST_JOINTS &&
+  !Object.values(CROSS_VIEWS).some((view) => isCrossSolved(facelets, view));
+
 /** The colours of the piece that is in this place, no matter how it is turned. */
 export const colorsAt = (facelets: Facelets, { stickers }: Piece): string => stickers.map((i) => facelets[i]).sort().join('');
 

@@ -147,3 +147,23 @@ export function describeScore(score: number, best: number | null): string {
   if (score > best) return `New best, ${score - best} more than before`;
   return score === best ? 'As many as in your best round' : `Your best is ${best}`;
 }
+
+/**
+ * Which song plays, with a way to another one.
+ *
+ * @param coming the song that was asked for, until it plays
+ */
+export function MusicButtons({ song, coming, isOn, onNext, onToggle }: { song: string | null | undefined; coming?: string | null; isOn: boolean; onNext(): void; onToggle(): void }) {
+  return (
+    <div class="hop-actions game-music">
+      {song && (
+        <button type="button" onClick={onNext} title="Play another song">
+          <span>{coming ?? song}</span> <small>{coming ? 'Coming up' : 'Next song'}</small>
+        </button>
+      )}
+      <button type="button" onClick={onToggle}>
+        Music {isOn ? 'on' : 'off'}
+      </button>
+    </div>
+  );
+}

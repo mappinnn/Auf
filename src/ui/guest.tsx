@@ -28,15 +28,6 @@ export function enter(): void {
   enterGuest();
 }
 
-export function GuestButton() {
-  if (!canEnter()) return null;
-  return (
-    <button type="button" class="quiet guest-button" aria-label="Somebody else is solving" title="Somebody else is solving" onClick={enter}>
-      <Icon name="guest" />
-    </button>
-  );
-}
-
 /** Tells on every page that these aren't the user's results. */
 export function GuestBar() {
   if (!guest.value) return null;
@@ -87,7 +78,33 @@ function Goodbye() {
     setMine(next);
   };
   return (
-    <Dialog title={guest.value!.name.trim() ? `Thanks, ${guestName()}` : 'Thanks for solving'} onClose={close} class="goodbye">
+    <Dialog
+      class="goodbye"
+      title={guest.value!.name.trim() ? `Thanks, ${guestName()}` : 'Thanks for solving'}
+      onClose={close}
+      footer={
+        <>
+          <button
+            type="button"
+            class="primary"
+            onClick={() =>
+              void leave(
+                chosen.length ? { solves: chosen } : undefined,
+                chosen.length ? `Welcome back. ${count(chosen.length, 'solve')} moved to your statistics.` : 'Welcome back. From now on, everything counts for you again.',
+              )
+            }
+          >
+            {chosen.length ? `Back to me, with ${count(chosen.length, 'solve')}` : 'Back to me'}
+          </button>
+          <button type="button" onClick={close}>
+            Go on as guest
+          </button>
+          <button type="button" class="link push" onClick={() => void leave(guestData(), 'Welcome back. All of these results are yours now.')}>
+            It was all me, keep everything
+          </button>
+        </>
+      }
+    >
       {theirs.length > 0 && <Comparison theirs={theirs} own={ownData().solves} />}
       {solves.value.length > 0 && (
         <section>
@@ -107,26 +124,6 @@ function Goodbye() {
         </section>
       )}
       <Others left={theirs.length} />
-      <footer>
-        <button
-          type="button"
-          class="primary"
-          onClick={() =>
-            void leave(
-              chosen.length ? { solves: chosen } : undefined,
-              chosen.length ? `Welcome back. ${count(chosen.length, 'solve')} moved to your statistics.` : 'Welcome back. From now on, everything counts for you again.',
-            )
-          }
-        >
-          {chosen.length ? `Back to me, with ${count(chosen.length, 'solve')}` : 'Back to me'}
-        </button>
-        <button type="button" onClick={close}>
-          Go on as guest
-        </button>
-        <button type="button" class="link push" onClick={() => void leave(guestData(), 'Welcome back. All of these results are yours now.')}>
-          It was all me, keep everything
-        </button>
-      </footer>
     </Dialog>
   );
 }

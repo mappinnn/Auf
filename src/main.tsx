@@ -2,6 +2,8 @@ import { render } from 'preact';
 import { backUpAutomatically } from './data/backup';
 import { openStore, resumeGuest } from './data/store';
 import './style.css';
+import './shell.css';
+import './pages.css';
 import { App } from './ui/app';
 import { resumeCross } from './ui/cross';
 import { resumeRuns } from './ui/drill';

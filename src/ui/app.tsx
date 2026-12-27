@@ -1,44 +1,87 @@
-import { useEffect } from 'preact/hooks';
+import type { ComponentChild } from 'preact';
+import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { version } from '../../package.json';
 import { guest, place, storageProblem } from '../data/store';
 import { AddressDialog } from './addressDialog';
-import { Battery } from './battery';
+import { AlgorithmsPage } from './algorithmsPage';
+import { AllAlgorithmsPage, SessionReportPage, SessionsPage } from './algorithmsTab';
+import { isBusy, trainingNow } from './asides';
 import { CaseDialog } from './caseDialog';
-import { isTraining } from './asides';
-import { canConnect, connect, connecting, cube, disconnect, notice } from './cube';
-import { openReviews, run } from './drill';
-import { GoalPage } from './goalPage';
-import { GoodbyeDialog, GuestBar, GuestButton, guestName } from './guest';
+import { CrossPage } from './crossScreen';
+import { notice } from './cube';
+import { CubeMenu } from './cubeMenu';
+import { DeckPage } from './deckPage';
+import { openReviews, run, runs } from './drill';
+import { GamePage, GamesPage } from './gamePage';
+import { GoodbyeDialog, GuestBar, guestName } from './guest';
+import { GuidedPage } from './guidedScreen';
+import { LastLayerPage } from './lastLayerPage';
 import { Logo } from './logo';
+import { startAt } from './moving';
+import { GameNow, ReviewNow, TrainingNow } from './nowPages';
+import { fullName, UpLink } from './pageParts';
 import { Icon, Toast } from './parts';
+import { ProgressPage } from './progressPage';
 import { ReviewPage } from './reviewPage';
-import { page, type Page } from './route';
+import { follow, isNow, isPlain, page, pageOf, parent, SECTION_NAMES, section, SECTIONS, type Page, type Section } from './route';
 import { RoundDialog } from './roundDialog';
 import { SettingsDialog } from './settingsDialog';
 import { SolveDialog } from './solveDialog';
-import { StatisticsPage } from './statisticsPage';
+import { AllSolvesPage, LayerCasesPage } from './solvesTab';
+import { TacticsPage } from './tacticsScreen';
 import { TimerPage } from './timerPage';
 import { TrainPage } from './trainPage';
 import { settingsOpen } from './windows';
 
-const NAMES: Record<Page, string> = { timer: 'Timer', goal: 'Goal', train: 'Train', review: 'Review', statistics: 'Statistics' };
-const CONTENT: Record<Page, () => preact.ComponentChild> = {
+const PAGES: Record<Page, () => ComponentChild> = {
   timer: () => <TimerPage />,
-  goal: () => <GoalPage />,
   train: () => <TrainPage />,
+  'train/algorithms': () => <AlgorithmsPage />,
+  'train/last-layer': () => <LastLayerPage />,
+  'train/cross': () => <CrossPage />,
+  'train/guided': () => <GuidedPage />,
+  'train/puzzles': () => <TacticsPage />,
+  'train/now': () => <TrainingNow />,
   review: () => <ReviewPage />,
-  statistics: () => <StatisticsPage />,
+  'review/deck': () => <DeckPage />,
+  'review/now': () => <ReviewNow />,
+  games: () => <GamesPage />,
+  'games/turn-tide': () => <GamePage id="turn-tide" />,
+  'games/scramble-tunnel': () => <GamePage id="scramble-tunnel" />,
+  'games/case-rush': () => <GamePage id="case-rush" />,
+  'games/now': () => <GameNow />,
+  'progress/goal': () => <ProgressPage tab="progress/goal" />,
+  'progress/solves': () => <ProgressPage tab="progress/solves" />,
+  'progress/solves/all': () => <AllSolvesPage />,
+  'progress/solves/cases': () => <LayerCasesPage />,
+  'progress/algorithms': () => <ProgressPage tab="progress/algorithms" />,
+  'progress/algorithms/all': () => <AllAlgorithmsPage />,
+  'progress/algorithms/sessions': () => <SessionsPage />,
+  'progress/algorithms/sessions/report': () => <SessionReportPage />,
 };
 
 export function App() {
-  useEffect(() => {
-    scrollTo(0, 0);
-  }, [page.value]);
-  const title = [...(guest.value ? [guestName()] : []), ...(page.value === 'timer' ? [] : [NAMES[page.value]]), 'Auf'].join(' · ');
+  const path = page.value;
+  const drawn = useRef(path);
+  useLayoutEffect(() => {
+    scrollTo(0, startAt);
+    // The link that led here is gone with its page. Whoever uses the keyboard goes on at the title of the new one.
+    if (drawn.current !== path && !isNow(path) && document.activeElement === document.body) {
+      const title = document.querySelector<HTMLElement>('.content h1');
+      if (title) {
+        title.tabIndex = -1;
+        title.focus({ preventScroll: true });
+      }
+    }
+    drawn.current = path;
+  }, [path]);
+  const title = [...(guest.value ? [guestName()] : []), ...(path === 'timer' ? [] : [fullName(path)]), 'Auf'].join(' · ');
   useEffect(() => void (document.title = title), [title]);
+  /** A training or a game is on the screen, and nothing else matters. */
+  const isRunning = !!run.value || (path === 'train/now' && !!trainingNow()) || (path === 'games/now' && isBusy());
   return (
-    <div class="app" data-guest={guest.value ? place.value : undefined}>
-      <header class="top">
+    <div class="app" data-guest={guest.value ? place.value : undefined} data-running={isRunning}>
+      <header class="top" data-below={!!parent.value}>
         <span class="brand">
           <Logo size={26} />
           <span>
@@ -48,34 +91,12 @@ export function App() {
             </span>
           </span>
         </span>
+        <UpLink class="up" />
         <nav aria-label="Pages">
-          {(Object.keys(NAMES) as Page[]).map((id) => (
-            <a key={id} href={`#${id}`} aria-current={page.value === id ? 'page' : undefined}>
-              {NAMES[id]}
-              {id === 'review' && openReviews.value > 0 && <span class="badge">{openReviews.value}</span>}
-              {id === 'train' && isTraining() && page.value !== 'train' && (
-                <span class="waiting" role="img" aria-label="Your training is waiting" title="Your training is waiting" />
-              )}
-            </a>
-          ))}
+          <SectionLinks />
         </nav>
         <div class="connection">
-          {cube.value ? (
-            <>
-              <span class="cube-name">{cube.value.name}</span>
-              <Battery />
-              <button type="button" onClick={disconnect}>
-                Disconnect
-              </button>
-            </>
-          ) : (
-            canConnect && (
-              <button type="button" disabled={connecting.value} onClick={() => void connect()}>
-                {connecting.value ? 'Connecting' : 'Connect cube'}
-              </button>
-            )
-          )}
-          <GuestButton />
+          <CubeMenu />
           <button type="button" class="quiet" aria-label="Settings" onClick={() => void (settingsOpen.value = true)}>
             <Icon name="settings" />
           </button>
@@ -87,14 +108,18 @@ export function App() {
           {storageProblem.value}
         </p>
       )}
-      {notice.value && page.value !== 'timer' && !run.value && !(page.value === 'train' && isTraining()) && (
+      {notice.value && path !== 'timer' && !isRunning && (
         <p class="notice" role="status">
           {notice.value}
         </p>
       )}
-      <div class="content" key={page.value}>
-        {CONTENT[page.value]()}
+      {/* The tabs of the progress share their head, so it stays where it is. */}
+      <div class="content" key={path.split('/').length === 2 && section.value === 'progress' ? 'progress' : path}>
+        {PAGES[path]()}
       </div>
+      <nav class="tabs" aria-label="Pages">
+        <SectionLinks hasIcons />
+      </nav>
       <SolveDialog />
       <RoundDialog />
       <CaseDialog />
@@ -104,4 +129,46 @@ export function App() {
       <Toast />
     </div>
   );
+}
+
+const ICONS: Record<Section, string> = {
+  timer: 'M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 9v4l2.6 2M9.5 2.5h5',
+  train: 'M5.5 3.5h13a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2zM9.2 3.5v17M14.8 3.5v17M3.5 9.2h17M3.5 14.8h17',
+  review: 'M20 12a8 8 0 1 1-2.6-5.9M20.5 3v4.2h-4.2M8.8 12.2l2.3 2.3 4.2-4.6',
+  games: 'M8 7h8a5 5 0 0 1 4.9 4l.7 3.6a2.8 2.8 0 0 1-4.9 2.4L15 15H9l-1.7 2a2.8 2.8 0 0 1-4.9-2.4L3.1 11A5 5 0 0 1 8 7zM8.3 9.6v3M6.8 11.1h3M15.4 12.2h.01M17.4 10.2h.01',
+  progress: 'M3.5 17.5l5.6-6 3.8 3.4L20.5 7M15.5 6.8h5v5',
+};
+
+/** The five sections, in the header or at the bottom of a phone. */
+function SectionLinks({ hasIcons = false }: { hasIcons?: boolean }) {
+  const waiting = trainingNow();
+  return SECTIONS.map((id) => {
+    const target = () => pageOf(id, (id === 'train' && trainingNow() !== null) || (id === 'review' && !!runs.value.review));
+    return (
+      <a
+        key={id}
+        href={`#${target()}`}
+        aria-label={id === 'review' && openReviews.value > 0 ? `${SECTION_NAMES[id]}, ${openReviews.value} due` : undefined}
+        aria-current={section.value === id ? 'page' : undefined}
+        onClick={(event) => {
+          if (!isPlain(event)) return;
+          event.preventDefault();
+          const to = target();
+          if (to === page.value) scrollTo({ top: 0, behavior: 'smooth' });
+          else follow(to);
+        }}
+      >
+        {hasIcons && (
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" class="icon">
+            <path d={ICONS[id]} />
+          </svg>
+        )}
+        {SECTION_NAMES[id]}
+        {id === 'review' && openReviews.value > 0 && <span class="badge">{openReviews.value}</span>}
+        {id === 'train' && waiting !== null && page.value !== 'train/now' && (
+          <span class="waiting" role="img" aria-label="Your training is waiting" title={`Your training is waiting: ${waiting}`} />
+        )}
+      </a>
+    );
+  });
 }

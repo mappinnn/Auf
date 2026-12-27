@@ -2,21 +2,22 @@ import { FACES, OPPOSITE, type Face } from '../cube/geometry';
 import { applyTurn, applyTurns, formatTurn, simplify, SOLVED, type Facelets, type Turn } from '../cube/model';
 import type { Leg as Plan } from './legs';
 import { Tempo } from './tempo';
+import { blindIn, tideOf, triggerFor, triggersIn, type Tide } from './tides';
 
 /** Mistakes that somebody can make, one for each sticker of a face. */
 export const LIVES = 9;
 export const BAR = 4;
 /** The three rows of an island take a beat each, and with the last tile before them they fill a bar. */
 const CROSSING = 4;
-/** At home, there is time for a look at the solved cube. */
-const AT_HOME = 8;
+/** At home, there is time for a look at the solved cube. A fast song needs more beats for its end. */
+const homeOf = (bpm: number) => (bpm > 120 ? 12 : 8);
 /** Beats before the first turn. */
-const INTRO = 8;
+export const INTRO = 8;
 
 /** Seconds around the beat. */
 export const PERFECT = 0.065;
 /** What is further away was turned at the wrong moment. The first islands are patient, later ones less so. */
-const goodOf = (index: number) => Math.max(0.11, 0.19 - 0.0035 * index);
+const goodOf = (index: number) => Math.max(0.1, 0.18 - 0.004 * index);
 /** A right turn that comes even later still counts as made, so nothing has to be made up for. */
 const TOO_LATE = 0.12;
 /** A half turn begins before its beat and ends after it. */
@@ -36,14 +37,25 @@ const SHORT_LEAD = 0.8;
 /** But such turns can't put it off for ever. */
 const MOST_DELAY = 8;
 
+/** So many right turns in a row bring a lost sticker back. */
+export const ROW = 15;
+
 /** The first island is this fast, and every other one a little faster. */
 const FIRST_BPM = 96;
-const MORE_BPM = 2.2;
+const MORE_BPM = 2.6;
 const MOST_BPM = 190;
-/** Turns per second, by the number of islands. It grows slowly at first, so everybody gets into it. */
-const paceOf = (index: number) => 0.9 + 0.052 * index + 0.0015 * index ** 2;
+/** Turns per second, by the number of islands. A solve has eight of them. */
+const paceOf = (index: number) => 1.1 + 0.09 * index + 0.0025 * index ** 2;
 /** Beats of a bar on which the turns are, for each number of them. */
 const PATTERNS = [[], [0], [0, 2], [0, 1, 2], [0, 1, 2, 3], [0, 1, 2, 2.5, 3], [0, 0.5, 1, 2, 2.5, 3], [0, 0.5, 1, 1.5, 2, 2.5, 3], [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5]];
+const MOST_PER_BAR = PATTERNS.length - 1;
+/** With so many turns in a bar, all of them are as quick as a trigger. */
+const DENSE = 7;
+/** Beats between the turns of a trigger, and seconds that they need at least. They get shorter from island to island. */
+const HALF_BEAT = 0.5;
+const quickOf = (index: number) => Math.max(0.15, 0.23 - 0.004 * index);
+/** Beats for which a tile has to be in sight before it can go dark. */
+const IN_SIGHT = 4;
 const MIX_TURNS = 10;
 
 /** What a cube reports. A half turn arrives as two of these. */
@@ -63,7 +75,11 @@ export interface Tile {
   begun: { way: Way; time: number } | null;
   /** Nothing had to be turned for a moment before it. */
   isFirst: boolean;
-  /** A spare sticker lies on it, for whoever turns it on the beat. */
+  /** Its place in a trigger, beginning with 0. Null for a turn of its own. */
+  trigger: number | null;
+  /** Its letter goes dark before the cube lands. */
+  isBlind: boolean;
+  /** Whoever has made no mistake until there gets a sticker back. */
   hasSpare: boolean;
   /** Such as "R'" or "U2". */
   name: string;
@@ -82,11 +98,20 @@ export interface Leg {
   index: number;
   bpm: number;
   perBar: number;
+  /** Turns per second. */
+  pace: number;
   /** Seconds around the beat that are good enough. */
   good: number;
   /** The beat of its first turn. */
   start: number;
+  /** The beat on which its tempo begins. */
+  from: number;
   tiles: Tile[];
+  tide: Tide;
+  /** Triggers in it, at most. */
+  triggers: number;
+  /** The blind tiles, by the number of turns after them. */
+  blind: Set<number>;
 }
 
 export interface Listener {
@@ -101,40 +126,110 @@ export interface Listener {
 
 export type Solver = (from: Facelets) => Promise<Plan[] | null>;
 
+/** Beats per minute for a leg. `first` is the index of the first leg of its solve. */
+export type TempoOf = (leg: { round: number; index: number; first: number }) => number;
+
 export const isHit = ({ grade }: Tile): boolean => grade === 'perfect' || grade === 'good';
 const isFull = (beat: number) => Math.ceil(beat / BAR - 1e-6) * BAR;
 
-/** How fast a leg is. The tempo and the number of turns both grow, so most turns stay on full beats. */
-export function levelOf(index: number): Pick<Leg, 'bpm' | 'perBar' | 'good'> {
-  const bpm = Math.min(MOST_BPM, Math.round(FIRST_BPM + MORE_BPM * index));
-  return { bpm, perBar: Math.min(8, (paceOf(index) * 60 * BAR) / bpm), good: goodOf(index) };
+/** The tempo without a song. It grows together with the number of turns, so most turns stay on full beats. */
+export const tempoAt = (index: number): number => Math.min(MOST_BPM, Math.round(FIRST_BPM + MORE_BPM * index));
+
+/** With any slower tempo, not all turns of a leg would find a place in its bars. */
+export const leastTempo = (index: number): number => Math.min(MOST_BPM, (paceOf(index) * 60 * BAR) / MOST_PER_BAR);
+
+/** Turns per second at the tempo that a run has reached. */
+export const paceAt = (bpm: number): number => paceOf((bpm - FIRST_BPM) / MORE_BPM);
+
+/** How fast a leg is. The turns per second are the same with every tempo. */
+export function levelOf(index: number, bpm = tempoAt(index)): Pick<Leg, 'bpm' | 'perBar' | 'pace' | 'good'> {
+  const perBar = Math.min(MOST_PER_BAR, (paceOf(index) * 60 * BAR) / bpm);
+  return { bpm, perBar, pace: (perBar * bpm) / 60 / BAR, good: goodOf(index) };
+}
+
+type Place = Omit<Tile, 'time'>;
+
+/**
+ * Beats of a bar for the next turns, if there is a trigger among them. It begins on a full beat and leaves the hands half
+ * a beat to get ready for the next one. Everything counts in half beats.
+ *
+ * @param count how many turns the bar should have
+ * @param busy half beats at its beginning that are taken
+ */
+function slotsWith(triggers: Map<number, number>, turns: Turn[], from: number, count: number, busy: number): number[] {
+  const parts: { long: number; room: number; least: number }[] = [];
+  let taken = 0;
+  while (taken < count && from + taken < turns.length) {
+    const long = triggers.get(from + taken) ?? 1;
+    // A trigger stays in one piece, so it rather waits for the next bar.
+    if (long > 1 && taken && taken + long > count) break;
+    parts.push(long > 1 ? { long, room: 4, least: 4 } : { long, room: 2, least: turns[from + taken].amount === 2 ? 2 : 1 });
+    taken += long;
+  }
+  const isFull = () => busy + parts.reduce((sum, { room }) => sum + room, 0) > 2 * BAR;
+  // Single turns move together, the last ones first.
+  for (const part of [...parts].reverse()) if (isFull()) part.room = part.least;
+  while (isFull()) parts.pop();
+  let at = busy;
+  return parts.flatMap(({ long, room }) => {
+    const slots = Array.from({ length: long }, (_, i) => (at + i) * HALF_BEAT);
+    at += room;
+    return slots;
+  });
 }
 
 /** Puts turns on beats, from a beat on. */
-export function spread(turns: Turn[], from: number, perBar: number): Omit<Tile, 'time'>[] {
-  const left = turns.map((turn) => ({ face: turn.face, way: turn.amount === 2 ? null : turn.amount, name: formatTurn(turn) }));
-  const tiles: Omit<Tile, 'time'>[] = [];
+export function spread(turns: Turn[], from: number, perBar: number, { triggers: most = 0, tide = tideOf(0) }: Partial<Pick<Leg, 'triggers' | 'tide'>> = {}): Place[] {
+  const triggers = triggersIn(turns, { ...tide, triggers: most });
+  const tiles: Place[] = [];
+  const put = (beat: number) => {
+    const turn = turns[tiles.length];
+    const way = turn.amount === 2 ? null : turn.amount;
+    tiles.push({ face: turn.face, way, name: formatTurn(turn), beat, begun: null, isFirst: !tiles.length, trigger: null, isBlind: false, hasSpare: false, grade: null, off: 0, hitAt: 0 });
+  };
+  /** The first beat on which the next turn can be. */
+  const free = () => {
+    const last = tiles.at(-1);
+    return last && !last.way ? last.beat + AFTER_HALF : from;
+  };
   let owed = 0;
-  for (let bar = Math.floor(from / BAR); left.length; bar++) {
+  for (let bar = Math.floor(from / BAR); tiles.length < turns.length; bar++) {
     owed += perBar;
-    let count = Math.min(8, Math.max(1, Math.round(owed)));
-    owed -= count;
+    const left = turns.length - tiles.length;
+    let count = Math.min(MOST_PER_BAR, Math.max(1, Math.round(owed)));
     // Nobody wants a bar with a single turn at the end.
-    if (count < BAR && left.length === count + 1) count++;
+    if (count < BAR && left === count + 1) count++;
+    const isQuick = count < DENSE && [...triggers.keys()].some((first) => first >= tiles.length && first < tiles.length + count);
+    if (isQuick) {
+      const before = tiles.length;
+      const busy = Math.max(0, Math.ceil((free() - bar * BAR) / HALF_BEAT));
+      for (const slot of slotsWith(triggers, turns, before, count, busy)) put(bar * BAR + slot);
+      // What had no room comes later, but never much more at once.
+      owed = Math.min(owed - (tiles.length - before), 1);
+      continue;
+    }
+    owed -= count;
     for (const slot of PATTERNS[count]) {
       const beat = bar * BAR + slot;
-      const last = tiles.at(-1);
-      if (beat < from || !left.length || (last && !last.way && beat - last.beat < AFTER_HALF)) continue;
-      tiles.push({ ...left.shift()!, beat, begun: null, isFirst: !last, hasSpare: false, grade: null, off: 0, hitAt: 0 });
+      if (tiles.length < turns.length && beat >= free()) put(beat);
     }
+  }
+  for (const [first, long] of triggers) {
+    const own = tiles.slice(first, first + long);
+    if (own.at(-1)!.beat - own[0].beat <= (long - 1) * HALF_BEAT + 1e-6) own.forEach((tile, i) => (tile.trigger = i));
   }
   return tiles;
 }
 
-/** Turns that mix a solved cube well enough. */
+/** Turns that mix a solved cube well enough, with a trigger among them. */
 export function mixTurns(random: () => number, count = MIX_TURNS): Turn[] {
   const turns: Turn[] = [];
+  const trigger = 2 + Math.floor(random() * 4);
   while (turns.length < count) {
+    if (turns.length === trigger) {
+      turns.push(...triggerFor(random, turns.at(-1)!.face));
+      continue;
+    }
     const face = FACES[Math.floor(random() * 6)];
     const [before, last] = [turns.at(-2)?.face, turns.at(-1)?.face];
     // No side twice, also not with only the opposite one in between.
@@ -168,6 +263,8 @@ export class Hop {
   /** Everything from the first leg on, also what is done. */
   legs: Leg[] = [];
   readonly tempo = new Tempo(FIRST_BPM);
+  /** Every song has its own tempo. Without music, the tempo only depends on the way. */
+  tempoOf: TempoOf | null = null;
   /** Goes up when tiles have moved. */
   version = 0;
   /** Milliseconds between a turn and the moment when the app hears of it. */
@@ -181,6 +278,8 @@ export class Hop {
   private pausedAt = 0;
   private endedAt = 0;
   private isAsking = false;
+  /** The cube has corrected its position while the way was being worked out. */
+  private isCorrected = false;
   /** Up to this beat, the tempo is already used by the music. */
   private latest = 0;
   /** The last beat on which the way may go on after turns in a break. */
@@ -208,6 +307,7 @@ export class Hop {
   start(now = performance.now(), wait = 0.35): void {
     this.phase = 'play';
     this.startedAt = now + wait * 1000;
+    this.tempo.change(0, this.levelFor(0, 0).bpm);
     void this.ask(this.facelets);
   }
 
@@ -258,6 +358,7 @@ export class Hop {
   /** Finds the way from a position, and puts it in place of everything that isn't done. */
   private async ask(from: Facelets): Promise<void> {
     this.isAsking = true;
+    this.isCorrected = false;
     const round = this.legs[this.at]?.round ?? this.legs.at(-1)?.round ?? 0;
     // Until then, there is nothing to turn.
     this.legs = this.legs.slice(0, this.at + 1).filter(({ tiles }) => tiles.some(({ grade }) => grade));
@@ -284,9 +385,11 @@ export class Hop {
   /** Has the next round ready before it is needed. */
   private async extend(): Promise<void> {
     this.isAsking = true;
+    this.isCorrected = false;
     const last = this.legs.at(-1)!;
     const plans = await this.solveMixed();
     this.isAsking = false;
+    if (this.isCorrected && this.phase === 'play') return this.ask(this.facelets);
     if (this.phase !== 'play' || !plans || this.legs.at(-1) !== last) return;
     const from = this.legs.length;
     this.add(plans, last.round + 1);
@@ -294,39 +397,78 @@ export class Hop {
   }
 
   private add(plans: Plan[], round: number): void {
+    const tide = tideOf(round);
     for (const { kind, name, turns } of plans) {
       const index = (this.legs.at(-1)?.index ?? -1) + 1;
-      const level = levelOf(index);
-      this.legs.push({ kind, name, round, index, ...level, start: 0, tiles: spread(turns, 0, level.perBar).map((tile) => ({ ...tile, time: 0 })) });
+      const part = index - (this.legs.find((leg) => leg.round === round)?.index ?? index);
+      const blind = blindIn(turns, tide, part, this.random);
+      const tiles = spread(turns, 0, 1).map((tile) => ({ ...tile, time: 0 }));
+      this.legs.push({ kind, name, round, index, ...this.levelFor(index, round), start: 0, from: 0, tiles, tide, blind });
     }
+  }
+
+  private levelFor(index: number, round: number) {
+    const first = this.legs.find((leg) => leg.round === round)?.index ?? index;
+    const level = levelOf(index, this.tempoOf?.({ round, index, first }));
+    return { ...level, triggers: (HALF_BEAT * 60) / level.bpm < quickOf(index) ? 0 : tideOf(round).triggers };
+  }
+
+  /** Whether another song can begin with this bar: not in a trigger, and not before the hand is back from a half turn. */
+  canRetune(bar: number): boolean {
+    const tiles = this.legs.slice(this.at).flatMap((leg) => leg.tiles);
+    const next = tiles.findIndex(({ beat }) => beat >= bar);
+    const before = tiles[next - 1];
+    return !before || !(tiles[next].trigger || (!before.way && bar - before.beat < AFTER_HALF));
+  }
+
+  /** Another song has another tempo, from the beginning of a bar on. Turns before it stay where they are. */
+  retune(bar: number): void {
+    const isLater = ({ grade, beat }: Tile) => !grade && beat >= bar;
+    const from = this.legs.findIndex(({ tiles }, i) => i >= this.at && tiles.some(isLater));
+    if (from < 0) return;
+    for (const leg of this.legs.slice(from)) Object.assign(leg, this.levelFor(leg.index, leg.round));
+    const { tiles, start, bpm } = this.legs[from];
+    const done = tiles.filter((tile) => !isLater(tile));
+    this.tempo.forget(bar);
+    this.tempo.change(bar, bpm);
+    this.latest = Math.max(this.latest, bar);
+    this.place(from, done.length ? bar : start, { done, turns: turnsOf(tiles.filter(isLater)) });
   }
 
   /** The first beat of the leg after this one. */
   private after(leg: Leg): number {
     const end = leg.tiles.at(-1)?.beat ?? leg.start;
     const isHome = leg === this.legs.findLast(({ round }) => round === leg.round);
-    return isFull(end + (isHome ? AT_HOME : CROSSING));
+    // With a faster song, the hands get the same time to rest.
+    return isFull(end + (isHome ? homeOf(leg.bpm) : CROSSING * Math.max(1, leg.bpm / tempoAt(leg.index))));
   }
 
   /** Puts a leg and everything after it on their beats. What is done keeps its place. */
-  private place(from: number, start: number, turns?: Turn[]): void {
+  private place(from: number, start: number, rest?: { done: Tile[]; turns: Turn[] }): void {
     const { legs, tempo } = this;
     tempo.forget(this.latest);
     for (let i = 0; i < legs.length; i++) {
       const leg = legs[i];
       if (i < from) {
         // It stays where it is, but its tempo may still lie ahead.
-        if (leg.start - BAR > this.latest) tempo.change(leg.start - BAR, leg.bpm);
+        if (leg.from > this.latest) tempo.change(leg.from, leg.bpm);
         continue;
       }
-      const isRest = i === from && !!turns;
       const beat = i === from ? start : this.after(legs[i - 1]);
-      const done = isRest ? leg.tiles.filter(({ grade }) => grade) : [];
-      if (!isRest || !done.length) leg.start = beat;
-      // The three beats before the first turn have its tempo already.
-      if (!isRest || !done.length) tempo.change(Math.max(this.latest, leg.start - BAR), leg.bpm);
-      const rest = spread(turns && isRest ? turns : turnsOf(leg.tiles), beat, leg.perBar);
-      leg.tiles = [...done, ...rest.map((tile) => ({ ...tile, time: tempo.timeOf(tile.beat) }))];
+      const { done, turns } = (i === from && rest) || { done: [], turns: turnsOf(leg.tiles) };
+      if (!done.length) {
+        leg.start = beat;
+        // The three beats before the first turn have its tempo already. Within a bar, the tempo never changes.
+        leg.from = isFull(Math.max(this.latest, beat - BAR));
+        tempo.change(leg.from, leg.bpm);
+      }
+      const tiles = spread(turns, beat, leg.perBar, leg).map((tile, at) => {
+        // After a mistake, the next tiles are too close to be learned by heart.
+        const isSeen = !done.length || tile.beat - beat >= IN_SIGHT;
+        const isBlind = isSeen && tile.trigger === null && leg.blind.has(turns.length - 1 - at);
+        return { ...tile, isBlind, time: tempo.timeOf(tile.beat) };
+      });
+      leg.tiles = [...done, ...tiles];
     }
     this.putSpares();
     this.version++;
@@ -336,12 +478,12 @@ export class Hop {
   private goOnWith(turns: Turn[], now: number, lead: number, isSlip: boolean): void {
     const leg = this.legs[this.at];
     const soon = this.tempo.beatOf(this.time(now) + lead);
-    // Every second beat is good enough to begin on.
     const planned = leg.tiles.find(({ grade }) => !grade)?.beat ?? leg.start;
-    let start = Math.ceil(soon / 2) * 2;
+    // A leg begins with a bar. To go on with it, every second beat is good enough.
+    let start = leg.tiles.some(({ grade }) => grade) ? Math.ceil(soon / 2) * 2 : isFull(soon);
     if (isSlip) this.limit = start + MOST_DELAY;
     else start = Math.min(Math.max(start, planned), Math.max(this.limit, planned));
-    if (turns.length) this.place(this.at, start, turns);
+    if (turns.length) this.place(this.at, start, { done: leg.tiles.filter(({ grade }) => grade), turns });
     else {
       leg.tiles = leg.tiles.filter(({ grade }) => grade);
       this.version++;
@@ -350,9 +492,27 @@ export class Hop {
     }
   }
 
-  /** As long as stickers are lost, a spare one lies on the last turn of every part. */
+  /** As long as stickers are lost, a spare one lies where the row of right turns is long enough. */
   private putSpares(): void {
-    for (const { tiles } of this.legs.slice(this.at)) tiles.forEach((tile, i) => !tile.grade && (tile.hasSpare = this.lives < LIVES && i === tiles.length - 1));
+    let [row, lost] = [this.streak, LIVES - this.lives];
+    for (const tile of this.legs.slice(this.at).flatMap(({ tiles }) => tiles)) {
+      if (tile.grade) continue;
+      tile.hasSpare = ++row % ROW === 0 && lost > 0;
+      if (tile.hasSpare) lost--;
+    }
+  }
+
+  /** Whether a turn has finished a trigger without a mistake. */
+  endsTrigger(tile: Tile): boolean {
+    const tiles = this.leg?.tiles ?? [];
+    const at = tiles.indexOf(tile);
+    if (!tile.trigger || (tiles[at + 1]?.trigger ?? 0) > tile.trigger) return false;
+    return tiles.slice(at - tile.trigger, at + 1).every(isHit);
+  }
+
+  /** Right turns that are still missing for the next spare sticker. Null if none is lost. */
+  get untilSpare(): number | null {
+    return this.lives < LIVES && this.lives > 0 ? ROW - (this.streak % ROW) : null;
   }
 
   // Turns
@@ -362,7 +522,8 @@ export class Hop {
     const { tiles, good } = this.legs[this.at];
     const next = tiles[tiles.indexOf(tile) + 1]?.time ?? Infinity;
     if (tile.begun) return Math.min(tile.begun.time + SECOND_PART, next);
-    return tile.time + Math.min(good + TOO_LATE, (next - tile.time) / 2);
+    // A turn in time may still be on its way from the cube.
+    return tile.time + Math.min(good + TOO_LATE, (next - tile.time) * 0.9);
   }
 
   turn(turn: Turn, now = performance.now()): void {
@@ -439,7 +600,9 @@ export class Hop {
   /** The cube has corrected its position, so the way has to be found again. */
   correct(facelets: Facelets): void {
     this.facelets = facelets;
-    if (this.phase === 'play' && !this.isAsking) void this.ask(facelets);
+    if (this.phase !== 'play') return;
+    if (this.isAsking) this.isCorrected = true;
+    else void this.ask(facelets);
   }
 
   /**

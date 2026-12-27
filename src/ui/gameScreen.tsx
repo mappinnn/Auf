@@ -1,14 +1,17 @@
 import { formatTurn } from '../cube/model';
 import type { GameRound } from '../data/records';
-import { games } from '../data/store';
+import { games, settings } from '../data/store';
 import { slowTurns, tunnelRounds, type Pace } from '../game/pace';
 import { BONUS, LENGTH } from '../game/round';
 import { cube, notice } from './cube';
 import { NoCube, SignButton } from './drillScreen';
 import { again, endGame, gameReceiver, leaveGame, solveScramble, watchGame } from './game';
-import { Clock, describeScore, FaceMeter, Flashes, LookName, Reach, Score, useTunnel } from './gameParts';
+import { Clock, describeScore, FaceMeter, Flashes, LookName, MusicButtons, Reach, Score, useTunnel } from './gameParts';
+import { HoldHint } from './holdHint';
 import { leaveButton, LiveCube } from './parts';
+import { anotherSong, raceSong, toggleSong } from './raceMusic';
 import { inSeconds } from './text';
+import { canSolveNow, SCRAMBLE_HOLD } from './timer';
 
 /** Turns come one after the other, and the cube flies through a tunnel meanwhile. */
 export function GameScreen() {
@@ -22,8 +25,10 @@ export function GameScreen() {
       <Flashes full={round.faces} miss={round.mistakes} />
       {round.phase === 'play' && <Numbers />}
       {!result && round.phase === 'ready' && <Welcome />}
+      {isReady && round.phase === 'ready' && <HoldHint {...SCRAMBLE_HOLD} />}
       {isReady && <NextTurns />}
       {result ? <Result result={result} /> : <Below />}
+      {isReady && <MusicButtons song={round.phase === 'ready' ? raceSong.value?.name : null} isOn={settings.value.gameMusic} onNext={anotherSong} onToggle={toggleSong} />}
     </main>
   );
 }
@@ -39,11 +44,7 @@ function Welcome() {
   return (
     <div class="game-title">
       <h1>Scramble Tunnel</h1>
-      <p>
-        As many correct turns as you can in {LENGTH / 1000} seconds. Your first turn starts the clock.
-        <br />
-        Hold the cube with white on top and green in front.
-      </p>
+      <p>As many correct turns as you can in {LENGTH / 1000} seconds. Your first turn starts the clock.</p>
     </div>
   );
 }
@@ -160,7 +161,7 @@ function Result({ result }: { result: GameRound }) {
         <SignButton sign="U2" isMain onClick={again}>
           Play again
         </SignButton>
-        {cube.value && (
+        {cube.value && canSolveNow.value && (
           <SignButton sign="F2" onClick={solveScramble}>
             Solve this scramble
           </SignButton>

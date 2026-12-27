@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { crossOf } from '../src/algs/library';
 import { HOLDS } from '../src/cube/geometry';
-import { applyTurns } from '../src/cube/model';
+import { applyTurns, parseTurns, SOLVED } from '../src/cube/model';
 import { breakDown, methodName, stageTimes, stepsOf } from '../src/timer/breakdown';
 import { readRecording } from '../src/timer/recording';
 import { robotSolve } from './robot';
@@ -40,6 +40,20 @@ describe('the method of a solve', () => {
       expect(wrong.length).toBeLessThanOrEqual(4);
     });
   }
+
+  it('is not misled by another colour whose first two layers are done for a moment by luck', () => {
+    const solves = [
+      { scramble: "L2 U2 R2 D L2 F2 D' U2 F2 D L2 F' L' R2 B' F2 D B' D2 R2 U", pairs: false, looks: false, up: 'R' },
+      { scramble: "D2 L2 F2 R2 F2 U' F2 U' F2 U B D' F' U' F' L U' B R F' R' F'", pairs: false, looks: true, up: 'B' },
+      { scramble: "B2 F2 R2 U R2 U2 L2 D F2 U' L2 F' D R D2 B U L D R B U'", pairs: true, looks: true, up: 'B' },
+    ];
+    for (const { scramble, pairs, looks, up } of solves) {
+      for (const hold of HOLDS.filter((each) => each.up === up)) {
+        const { recording } = robotSolve({ pairs, looks, think: 1, turn: 0.2 }, hold, () => 0.5, applyTurns(SOLVED, parseTurns(scramble)));
+        expect(breakDown(recording)!.cross).toBe(crossOf(hold));
+      }
+    }
+  });
 
   it('finds every step where the robot finished it', () => {
     for (let i = 0; i < 40; i++) {

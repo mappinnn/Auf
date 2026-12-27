@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { isHit, type Tile } from '../../game/hop';
 import type { Face } from '../../cube/geometry';
-import { Letters } from './letters';
+import { HIDDEN, Letters } from './letters';
 import { reflects } from './mirror';
 import { clamp, COLORS, LIGHTS, smooth, tileGeometry } from './paint';
 import { Quads } from './quads';
@@ -11,14 +11,24 @@ const THICK = 0.42;
 const MOST = 160;
 const FLAT = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
 const X = new THREE.Vector3(1, 0, 0);
-const UP = new THREE.Vector3(0, 0, 1);
 const STONE = new THREE.Color('#27303f');
 const LINE = new THREE.Color('#9fb0d6');
 const WHITE = new THREE.Color('#ffffff');
-const DARK = new THREE.Color('#06080c');
+const NIGHT = new THREE.Color('#0a0d15');
+const DARK = new THREE.Color('#2a3246');
+/** Letters have a touch of the colour of their tile. */
+const INKS: Record<Face, THREE.Color> = {
+  U: DARK, R: new THREE.Color('#ffeef0'), F: new THREE.Color('#eafff3'), D: new THREE.Color('#463100'), L: new THREE.Color('#fff2e8'), B: new THREE.Color('#ecf3ff'),
+};
+/** How far they stand out from it. */
+const RAISED = 0.13;
 const PEARL = new THREE.Color('#dfe8ff');
 /** The same as the stickers that are left, at the top of the screen. */
 const LOST = new THREE.Color('#b7aaf6');
+/** How much wider than its tiles the ribbon of a trigger is. */
+const RIBBON = 1.34;
+const RIBBON_DOWN = 0.2;
+const UP = new THREE.Vector3(0, 1, 0);
 /** White is brighter than the other colours, and would drown its letter. */
 const DIM = { U: 0.5, R: 1, F: 1, D: 0.75, L: 1, B: 1 };
 
@@ -34,7 +44,8 @@ export interface Spot {
 
 /**
  * All tiles on the way. A colour always means a turn. Everything else is dark: the beats without a turn, and the islands.
- * Two tiles are special: a half turn lies on a second, wider tile, and a spare sticker floats above the tile it is on.
+ * Some tiles are special: a half turn lies on a second, wider tile, a white ribbon holds the turns of a trigger together,
+ * a blind tile turns over before the cube lands, and a spare sticker floats above the tile it is on.
  */
 export class Tiles {
   readonly group = new THREE.Group();
@@ -43,13 +54,13 @@ export class Tiles {
   private readonly tops: Quads;
   private readonly frames: Quads;
   private readonly beams: Quads;
-  private readonly letters = new Letters(48);
+  private readonly letters = new Letters(24);
   private readonly helper = new THREE.Object3D();
   private readonly color = new THREE.Color();
   private readonly under = new THREE.Color();
-  private readonly leaning = new THREE.Quaternion();
+  private readonly yaw = new THREE.Quaternion();
   private count = 0;
-  /** Letters are turned towards the camera, as far as that looks right on a tile. */
+  /** Spare stickers are turned towards the camera. */
   lean = 0;
 
   constructor() {
@@ -104,10 +115,9 @@ export class Tiles {
     this.slabs.setColorAt(this.count++, color);
   }
 
-  private flat(spot: Spot, wide: number, long: number, above: number, lean = 0): THREE.Matrix4 {
+  private flat(spot: Spot, wide: number, long: number, above: number): THREE.Matrix4 {
     const helper = this.put(spot, above);
     helper.quaternion.multiply(FLAT);
-    if (lean) helper.quaternion.multiply(this.leaning.setFromAxisAngle(UP, lean));
     helper.scale.set(wide / 2, long / 2, 1);
     helper.updateMatrix();
     return helper.matrix;
@@ -119,9 +129,11 @@ export class Tiles {
    * @param isNext whether it is the one to do now
    * @param near from 0 to 1 on the way there: how much its letter stands out
    * @param up from 0 to 1: how much of it is there
+   * @param over from 0 to 1: how far it has turned over, so that nobody sees its letter any more
    */
-  turn(spot: Spot, tile: Tile, { size, isNext, near, up, since }: { size: number; isNext: boolean; near: number; up: number; since: number }): void {
+  turn(spot: Spot, tile: Tile, { size, isNext, near, up, since, over }: { size: number; isNext: boolean; near: number; up: number; since: number; over: number }): void {
     if (up <= 0.01) return;
+    if (over > 0) return this.blind(spot, tile, size, up, over);
     const { face } = tile;
     const isDone = isHit(tile);
     const isLost = !!tile.grade && !isDone;
@@ -142,9 +154,33 @@ export class Tiles {
     const glow = isDone ? 0.16 + Math.exp(-since * 4.5) * (tile.grade === 'perfect' ? 1.3 : 0.6) : isNext ? 0.24 : 0;
     this.tops.add(this.flat(spot, size, size, 0.012), LIGHTS[face], up * (isDone ? 1 : DIM[face]), isLost ? 0.05 : isNext ? 1.1 : isDone ? 0.5 : 0.3, glow, 1);
     if (isLost || (isDone && since > 0.25)) return;
-    const ink = face === 'U' || face === 'D' ? DARK : WHITE;
-    const alpha = (isDone ? 1 - since / 0.25 : 1) * smooth(0.4, 0.9, up);
-    this.letters.add(this.flat(spot, size * 1.05, size * 1.16, 0.03, this.lean), tile.name, ink, alpha * (isNext ? 1 : 0.88));
+    // After its turn, a letter goes down like a key.
+    const height = isDone ? 1 - since / 0.25 : 1;
+    this.write(spot, size, tile.name, this.under.copy(INKS[face]).multiplyScalar(isNext ? 1 : 0.9), COLORS[face], height * smooth(0.4, 0.9, up), height);
+  }
+
+  /** It turns over like a card, and its back is black. */
+  private blind(spot: Spot, tile: Tile, size: number, up: number, over: number): void {
+    const { face } = tile;
+    const isBack = over > 0.5;
+    const long = size * Math.max(0.06, Math.abs(Math.cos(over * Math.PI)));
+    this.slab(spot, size, long, this.color.copy(isBack ? NIGHT : COLORS[face]).multiplyScalar(isBack ? 1 : 0.8));
+    this.tops.add(this.flat(spot, size, long, 0.012), isBack ? WHITE : LIGHTS[face], up * (isBack ? 1 : DIM[face]), isBack ? 0.9 : 0.4, 0, long / size);
+    this.write(spot, size, isBack ? HIDDEN : tile.name, isBack ? WHITE : INKS[face], isBack ? NIGHT : COLORS[face], smooth(0.5, 0, Math.min(over, 1 - over)), 1);
+  }
+
+  /** The ribbon below a trigger, from one tile to the next. */
+  ribbon(from: Spot, to: Spot, size: number, up: number): void {
+    if (up <= 0.01 || this.count >= MOST) return;
+    const [x, z] = [to.x - from.x, to.z - from.z];
+    const wide = size * RIBBON;
+    const down = Math.max(from.down ?? 0, to.down ?? 0) + RIBBON_DOWN;
+    const helper = this.put({ x: from.x + x / 2, z: from.z + z / 2, ahead: (from.ahead + to.ahead) / 2, down });
+    helper.quaternion.multiply(this.yaw.setFromAxisAngle(UP, Math.atan2(x, z)));
+    helper.scale.set(wide, 1, Math.hypot(x, z) + wide);
+    helper.updateMatrix();
+    this.slabs.setMatrixAt(this.count, helper.matrix);
+    this.slabs.setColorAt(this.count++, this.color.copy(PEARL).multiplyScalar(0.35 + 0.75 * up));
   }
 
   /** A beat on which nothing has to be turned. */
@@ -182,9 +218,11 @@ export class Tiles {
     this.beams.add(helper.matrix, LOST, strength);
   }
 
-  /** A number of the countdown. */
-  number(spot: Spot, size: number, name: string, light: number, isDark: boolean): void {
-    this.letters.add(this.flat(spot, size, size * 1.1, 0.04, this.lean), name, isDark ? DARK : WHITE, light);
+  /** It lies straight on its tile and is a little longer than wide, because it is seen from the side. */
+  private write(spot: Spot, size: number, name: string, ink: THREE.Color, ground: THREE.Color, alpha: number, height = 1): void {
+    // Seen from in front, what stands out seems to be further back.
+    const front = { ...spot, z: spot.z + RAISED * 0.45, ahead: spot.ahead - RAISED * 0.45 };
+    this.letters.add((part) => this.flat(front, size, size * 1.1, 0.02 + part * height * RAISED), name, ink, ground, alpha);
   }
 
   /** The frame that closes around the next tile. It fits exactly when the turn has to come. */

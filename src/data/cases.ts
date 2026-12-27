@@ -43,6 +43,8 @@ export interface SeenCase {
   looking: number;
   /** Only the turning, like in training. */
   time: number;
+  /** Of the whole solve. */
+  solve: number;
 }
 
 /** Older solves say little about how fast somebody is now, and there may be thousands of them. */
@@ -53,13 +55,30 @@ export const casesInSolves = computed(() => {
   const found = new Map<string, SeenCase[]>();
   for (const solve of solves.value.slice(-LATEST)) {
     for (const { algCase, recognition, start, end } of breakdownOf(solve)?.cases ?? []) {
-      const seen = { date: solve.date, looking: recognition, time: end - start - recognition };
+      const seen = { date: solve.date, looking: recognition, time: end - start - recognition, solve: solve.time };
       const list = found.get(algCase.id);
       if (list) list.push(seen);
       else found.set(algCase.id, [seen]);
     }
   }
   return found;
+});
+
+/** Fewer steps than this say nothing about whether somebody knows the full sets. */
+const ENOUGH = 10;
+/** With 2-look, a step takes one look in about one of ten solves, by luck. */
+const MOSTLY = 0.8;
+
+/** Cases of full OLL and PLL in the latest solves of somebody who usually solves the whole step in one look. */
+export const solvedWhole = computed((): ReadonlySet<string> => {
+  const breakdowns = solves.value.slice(-LATEST).flatMap((solve) => breakdownOf(solve) ?? []);
+  return new Set(
+    (['oll', 'pll'] as const).flatMap((id) => {
+      const steps = breakdowns.flatMap(({ steps: all }) => all.filter((step) => step.id === id && !step.skipped && step.algCase));
+      const whole = steps.filter(({ parts }) => parts.length === 0);
+      return steps.length >= ENOUGH && whole.length >= steps.length * MOSTLY ? whole.map(({ algCase }) => algCase!.id) : [];
+    }),
+  );
 });
 
 /** Usual time in training up to a moment. Later training doesn't make an earlier solve slow. */
@@ -74,7 +93,7 @@ function slowSolveOf(caseId: string, until = EVER): SeenCase | undefined {
   const list = casesInSolves.value.get(caseId);
   if (!list) return undefined;
   const reviewed = attemptsByCase.value.get(caseId)?.findLast(({ grade, date }) => grade && date < until)?.date ?? '';
-  return list.find(({ date, looking, time }) => date > reviewed && date < until && isSlow(looking + time, usualTime(caseId, date)));
+  return list.find(({ date, looking, time, solve }) => date > reviewed && date < until && isSlow(looking + time, usualTime(caseId, date), solve));
 }
 
 /** The card as it came up in a review. What is stored with the answer doesn't know about slow solves. */

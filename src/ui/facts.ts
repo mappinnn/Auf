@@ -1,11 +1,11 @@
 import { computed } from '@preact/signals';
 import { setById } from '../algs/library';
 import { crossLength } from '../cross/table';
-import { algsOf, attemptsByCase, breakdownOf } from '../data/cases';
+import { algsOf, attemptsByCase, breakdownOf, solvedWhole } from '../data/cases';
 import { solves } from '../data/store';
 import { analyse, type Analysis } from '../timer/analysis';
 import type { Breakdown } from '../timer/breakdown';
-import { adviceFor, pickAdvice, praiseFor, type Advice, type Knowledge, type SolveFacts, type Topic } from '../timer/coach';
+import { adviceFor, pickAdvice, praiseFor, remarkOn, type Advice, type Knowledge, type SolveFacts, type Topic } from '../timer/coach';
 import { pausesOf } from '../timer/pauses';
 import { readRecording, type Recording } from '../timer/recording';
 import type { Solve } from '../timer/stats';
@@ -45,13 +45,14 @@ export function analysisOf(solve: Solve): Analysis | null {
   return analysis;
 }
 
-/** Whether the last try of a case was from memory. */
+/** Whether the last try of a case was from memory. Without any, a case of the full sets may be known from solves. */
 export const isKnown = (caseId: string): boolean => {
   const last = attemptsByCase.value.get(caseId)?.at(-1);
-  return !!last && isFromMemory(last);
+  return last ? isFromMemory(last) : solvedWhole.value.has(caseId);
 };
 
-const knownIn = (set: 'oll2' | 'pll2') => setById(set).cases.filter(({ id }) => isKnown(id)).length;
+/** How many cases of a set are known. */
+export const knownIn = (set: 'oll2' | 'pll2' | 'oll' | 'pll') => setById(set).cases.filter(({ id }) => isKnown(id)).length;
 
 export const knowledge = computed<Knowledge>(() => {
   const byCase = attemptsByCase.value;
@@ -66,13 +67,17 @@ export const knowledge = computed<Knowledge>(() => {
 const LOOK_BACK = 60;
 const HEARD = 6;
 
-/** What to say after a solve: something that went well, and the one thing to change. */
-export function coachFor(solve: Solve): { advice: Advice | null; praise: string | null } | null {
+/** What to say after a solve: something that went well, and the one thing to change. The remark is for solves with neither. */
+export function coachFor(solve: Solve): { advice: Advice | null; praise: string | null; remark: string } | null {
   const facts = factsOf(solve);
   if (!facts) return null;
   const all = solves.value;
   const at = all.findIndex(({ id }) => id === solve.id);
   const earlier = all.slice(Math.max(0, at - LOOK_BACK), Math.max(0, at)).flatMap((other) => factsOf(other) ?? []);
   const heard = earlier.slice(-HEARD).map((other): Topic | null => adviceFor(other, knowledge.value)[0]?.topic ?? null);
-  return { advice: pickAdvice(adviceFor(facts, knowledge.value), heard), praise: praiseFor(facts, earlier, at > LOOK_BACK ? LOOK_BACK : null) };
+  return {
+    advice: pickAdvice(adviceFor(facts, knowledge.value), heard),
+    praise: praiseFor(facts, earlier, at > LOOK_BACK ? LOOK_BACK : null),
+    remark: remarkOn(facts, earlier),
+  };
 }

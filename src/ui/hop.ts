@@ -1,27 +1,29 @@
-import { batch, signal } from '@preact/signals';
-import { SOLVED } from '../cube/model';
-import type { GameRound } from '../data/records';
+import { batch, computed, signal } from '@preact/signals';
+import { HOP_RULES, type GameRound } from '../data/records';
 import { addGame, changeSettings, games, place, settings } from '../data/store';
-import { Hop, isHit, type Grade, type Listener, type Tile } from '../game/hop';
+import { Hop, isHit, tempoAt, type Grade, type Listener, type Tile } from '../game/hop';
 import { bestScore, hopRounds } from '../game/pace';
 import { BeatDelay, CubeClock } from '../game/timing';
-import { Music } from '../music/music';
+import { Music, overture } from '../music/music';
+import { Setlist } from '../music/setlist';
 import { ALL_THE_WAY, HALF_WAY, type Meaning } from '../train/signs';
 import type { IslandShow } from '../view/islands/show';
 import { register, replaceOthers } from './asides';
 import { confirmHold, cube, expectHold, facelets, isReceiving, learnPicture, notice, seenByUser, stopDemo, stopPretending, type TurnReceiver } from './cube';
 import { tell } from './parts';
-import { goTo, trainArea } from './route';
+import { goTo, leaveNow } from './route';
 import { BREATH, Breather, SignListener, STILL } from './signs';
-import { SCRAMBLE_HOLD, scrambler, solveAsItIs } from './timer';
+import { play } from './sound';
+import { areOpen, closeSound, openSpeakers, openStudio, restSpeakers } from './speakers';
+import { canSolveNow, SCRAMBLE_HOLD, scrambler, solveAsItIs } from './timer';
 
 /** What the last turn was like, for a moment next to the cube. */
 export interface Word {
   grade: Grade | 'stray';
   /** Seconds from the beat, if that matters. */
   off: number | null;
-  /** It gave a sticker back. */
-  hasSpare: boolean;
+  /** It gave a sticker back, or was the last turn of a clean trigger. */
+  extra: 'spare' | 'trigger' | null;
   /** Counts them. */
   id: number;
 }
@@ -38,8 +40,11 @@ export interface HopRun {
   isListening: boolean;
   /** The latest ones, the newest at the end. */
   words: Word[];
-  /** The name of the song. */
+  /** The name of the song, and of the one that somebody has asked for. */
   song: string | null;
+  coming: string | null;
+  /** It lasts longer than any before. */
+  isBest: boolean;
 }
 
 export const hopRun = signal<HopRun | null>(null);
@@ -55,7 +60,9 @@ const update = () => void updates.value++;
 const change = (changes: Partial<HopRun>) => void (hopRun.value = { ...hopRun.value!, ...changes });
 
 const training = register({
+  isGame: true,
   isOpen: () => !!hopRun.value,
+  name: () => 'Turn Tide',
   parting: () => '',
   close: endHop,
 });
@@ -64,8 +71,7 @@ export function startHop(): void {
   batch(() => {
     const parting = replaceOthers(training);
     if (parting) tell(parting);
-    trainArea.value = 'game';
-    goTo('train');
+    goTo('games/now');
     begin();
   });
 }
@@ -73,9 +79,10 @@ export function startHop(): void {
 export function endHop(): void {
   batch(() => {
     halt();
-    closeSound();
+    silence();
     hopRun.value = null;
     update();
+    leaveNow('games', 'games/turn-tide');
   });
 }
 
@@ -100,50 +107,51 @@ export function showOn(next: IslandShow | null): void {
   if (next && hopRun.value) next.begin(hopRun.value.hop);
 }
 
-let speakers: AudioContext | null = null;
 let music: Music | null = null;
-let quiet = 0;
+/** The songs of the next run. */
+let setlist: Setlist | null = null;
 /** How long the last sounds ring, in milliseconds. */
 const RING = 3500;
 
-function openSound(): void {
-  clearTimeout(quiet);
-  music = null;
+/** Chooses the first song, and makes its beginning while nobody plays. */
+function tuneUp(): void {
+  const studio = settings.value.hopMusic ? openStudio() : null;
+  setlist = studio && new Setlist();
+  if (setlist) studio!.want(overture(setlist));
+}
+
+/** The band begins with the run, or joins one that is under way. */
+function strikeUp(hop: Hop): void {
   if (!settings.value.hopMusic) return;
-  try {
-    speakers ??= new AudioContext({ latencyHint: 'interactive' });
-    void speakers.resume();
-    music = new Music(speakers);
-  } catch (error) {
-    console.warn('No sound', error);
-  }
+  if (!setlist) tuneUp();
+  const [studio, speakers] = [openStudio(), openSpeakers()];
+  if (!setlist || !studio || !speakers) return;
+  music = new Music(speakers, studio, setlist, hop.phase === 'play');
+  hop.tempoOf = setlist.tempoOf;
+  setlist = null;
 }
 
-/** An open connection to the speakers would keep them awake. */
-function restSound(after = 0): void {
-  clearTimeout(quiet);
-  quiet = window.setTimeout(() => void speakers?.suspend(), after);
-}
-
-function closeSound(): void {
-  clearTimeout(quiet);
-  void speakers?.close();
-  speakers = music = null;
+function silence(): void {
+  music = setlist = null;
+  closeSound();
 }
 
 export function toggleMusic(): void {
   const hopMusic = !settings.value.hopMusic;
   changeSettings({ hopMusic });
-  if (hopRun.value?.hop.phase !== 'play') return;
-  if (!hopMusic) closeSound();
+  const hop = hopRun.value?.hop;
+  if (!hopMusic) {
+    silence();
+    if (hop) hop.tempoOf = null;
+  } else if (hop?.phase !== 'play') tuneUp();
   else {
-    openSound();
-    if (hopRun.value.hop.isPaused) restSound();
+    strikeUp(hop);
+    if (hop.isPaused) restSpeakers();
   }
 }
 
 /** Another song, from the next bar on. */
-export const nextSong = () => music?.skip();
+export const nextSong = () => music?.skip(hopRun.value!.hop);
 
 // A run
 
@@ -153,8 +161,8 @@ let lastWord = 0;
 /** So many turns can be seen on the scale at once. */
 const WORDS = 12;
 
-function say(grade: Word['grade'], off: number | null = null, hasSpare = false): void {
-  change({ words: [...hopRun.value!.words, { grade, off, hasSpare, id: ++lastWord }].slice(-WORDS) });
+function say(grade: Word['grade'], off: number | null = null, extra: Word['extra'] = null): void {
+  change({ words: [...hopRun.value!.words, { grade, off, extra, id: ++lastWord }].slice(-WORDS) });
 }
 
 /** What the player hears late, or the cube tells late, is always late by about the same. */
@@ -168,12 +176,13 @@ const listener: Listener = {
   hit(tile) {
     show?.hit(tile);
     music?.hit();
-    say(tile.grade!, tile.off, tile.hasSpare);
+    say(tile.grade!, tile.off, tile.hasSpare ? 'spare' : hopRun.value!.hop.endsTrigger(tile) ? 'trigger' : null);
     learn(tile);
   },
   slip(tile, slip) {
     show?.slip(tile);
     music?.slip();
+    play('slip', !!music);
     const isTurn = slip === 'early' || slip === 'late';
     say(slip, isTurn ? tile.off : null);
     if (isTurn) learn(tile);
@@ -185,7 +194,7 @@ const listener: Listener = {
     const { hop } = hopRun.value!;
     const isHome = hop.leg?.round !== leg.round;
     show?.leg(leg, isHome);
-    if (isHome) music?.home(hop, leg.round);
+    if (isHome) music?.home(hop);
   },
   over() {
     show?.over();
@@ -198,8 +207,10 @@ const listener: Listener = {
 function begin(): void {
   halt();
   const hop = new Hop(facelets.value, (from) => scrambler.legs(from), listener);
-  hopRun.value = { hop, best: bestScore(hopRounds(games.value)), place: place.value, result: null, isListening: true, words: [], song: null };
+  hopRun.value = { hop, best: bestScore(hopRounds(games.value)), place: place.value, result: null, isListening: true, words: [], song: null, coming: null, isBest: false };
   show?.begin(hop);
+  music = null;
+  if (!setlist) tuneUp();
   if (cube.value && isReceiving(hopReceiver)) {
     stopPretending();
     expectHold(SCRAMBLE_HOLD);
@@ -219,7 +230,7 @@ export function go(): void {
     clock = new CubeClock();
     delay = new BeatDelay(cube.value!.isDemo ? 0 : settings.value.hopDelay);
     hop.delay = delay.value;
-    openSound();
+    strikeUp(hop);
     hop.start();
     update();
   });
@@ -231,17 +242,26 @@ export function togglePause(): void {
   batch(() => {
     if (hop.isPaused) {
       signs.stop();
-      clearTimeout(quiet);
-      void speakers?.resume();
+      if (music) openSpeakers();
       music?.goOn();
       hop.goOn();
     } else {
       hop.pause();
-      restSound();
+      restSpeakers();
       signs.start();
     }
     update();
   });
+}
+
+/** What changes on its own while the run goes on. */
+function look(hop: Hop, now: number): void {
+  const run = hopRun.peek()!;
+  const [song, coming] = [music?.song ?? null, music?.coming ?? null];
+  if (song !== run.song || coming !== run.coming) change({ song, coming });
+  if (run.isBest || run.best === null || Math.floor(hop.time(now)) <= run.best) return;
+  show?.best();
+  change({ isBest: true });
 }
 
 /** Goes on with every frame. */
@@ -252,9 +272,8 @@ export function frame(now: number): Hop | null {
     const { hits, mistakes, version, phase } = hop;
     // The music needs to know that nothing changes any more shortly before it plays.
     batch(() => hop.update(now, (music?.ahead ?? 0) + 0.06));
-    if (speakers?.state === 'running') music?.update(hop, now);
-    const song = music?.song ?? null;
-    if (song !== hopRun.peek()!.song) change({ song });
+    if (areOpen()) music?.update(hop, now);
+    look(hop, now);
     if (hits !== hop.hits || mistakes !== hop.mistakes || version !== hop.version || phase !== hop.phase) update();
   }
   return hop;
@@ -277,19 +296,20 @@ function finish(): void {
   const result: GameRound = {
     id: crypto.randomUUID(),
     date: new Date().toISOString(),
-    score: Math.max(1, Math.round(seconds)),
+    score: Math.max(1, Math.floor(seconds)),
     streak: hop.longest,
     mistakes: hop.mistakes,
     time: Math.round(seconds * 1000),
     turns: {},
-    hop: { hits: hop.hits, solves: hop.solves, bpm: Math.round(hop.tempo.bpmAt(hop.beat())), slips: slipsOf(hop) },
+    hop: { hits: hop.hits, solves: hop.solves, bpm: tempoAt(hop.leg?.index ?? 0), slips: slipsOf(hop), rules: HOP_RULES },
   };
   batch(() => {
     if (hop.hits) void addGame(result);
     if (hop.hits && cube.value && !cube.value.isDemo) changeSettings({ hopDelay: Math.round(delay.value) });
     change({ result: hop.hits ? result : null, isListening: false });
     breather.wait(BREATH);
-    restSound(RING);
+    restSpeakers(RING);
+    tuneUp();
     update();
   });
 }
@@ -299,9 +319,15 @@ const breather = new Breather(() => {
   signs.start();
 });
 
-/** The cube is somewhere in the middle of a solve. */
+/** Once the cross is done, the rest wouldn't be a whole solve any more. */
+export const isSolvable = computed(() => {
+  const { phase, leg } = hopRun.value?.hop ?? {};
+  return phase === 'over' && !!cube.value && canSolveNow.value && (leg?.kind === 'mix' || leg?.kind === 'cross');
+});
+
+/** The cube is well mixed when the run ends, so that a solve can begin. */
 export function solveIt(): void {
-  if (hopRun.value?.hop.phase === 'over' && cube.value && facelets.value !== SOLVED) batch(solveAsItIs);
+  if (isSolvable.value) batch(solveAsItIs);
 }
 
 /** Mostly another run, sometimes a solve. */
@@ -359,14 +385,14 @@ export const hopReceiver: TurnReceiver = {
         }
         if (notice.value) notice.value = "The cube disconnected in the middle of your run, so this one isn't saved. Turn a side to wake it, then connect again.";
       }
-      closeSound();
+      silence();
       begin();
     });
   },
   handOver() {
     if (hopRun.value?.hop.phase === 'play') tell("This run isn't saved, because somebody else is playing now.");
     batch(() => {
-      closeSound();
+      silence();
       begin();
     });
   },

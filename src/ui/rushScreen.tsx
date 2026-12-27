@@ -1,13 +1,14 @@
-import { games } from '../data/store';
+import { games, settings } from '../data/store';
 import { slowCases, type SlowCase } from '../game/cases';
 import { rushRounds } from '../game/pace';
 import { BONUS, LENGTH } from '../game/rush';
-import { COLOR_NAMES } from '../view/colors';
 import { CasePicture } from './casePicture';
 import { cube, notice } from './cube';
 import { GOALS, NoCube, SignButton } from './drillScreen';
-import { Clock, describeScore, FaceMeter, Flashes, LookName, Reach, Score, useTunnel } from './gameParts';
+import { Clock, describeScore, FaceMeter, Flashes, LookName, MusicButtons, Reach, Score, useTunnel } from './gameParts';
+import { HoldHint } from './holdHint';
 import { leaveButton, LiveCube } from './parts';
+import { anotherSong, raceSong, toggleSong } from './raceMusic';
 import { drill, endRush, go, leaveRush, POINTS, restart, reveal, rushCases, rushReceiver, skip, toggleDetails, watchRush } from './rush';
 import { inSeconds } from './text';
 import { AlgSteps } from './turns';
@@ -27,6 +28,7 @@ export function RushScreen() {
       {!isOver && <div class="shade" />}
       <Flashes full={round.score} miss={round.mistakes + round.missed.length} />
       {round.phase === 'play' && <Numbers />}
+      {cube.value && round.phase === 'ready' && <HoldHint {...drill.hold} />}
       {countdown !== null && (
         <p class="countdown" role="status" key={countdown}>
           {countdown}
@@ -34,6 +36,9 @@ export function RushScreen() {
       )}
       {!isOver && round.phase === 'ready' && countdown === null && <Welcome />}
       {isOver ? <Result /> : <Below />}
+      {!isOver && cube.value && (
+        <MusicButtons song={round.phase === 'ready' && countdown === null ? raceSong.value?.name : null} isOn={settings.value.gameMusic} onNext={anotherSong} onToggle={toggleSong} />
+      )}
     </main>
   );
 }
@@ -46,14 +51,12 @@ function Welcome() {
       </div>
     );
   }
-  const { up, front } = drill.hold;
   return (
     <div class="game-title">
       <h1>Case Rush</h1>
       <p>
-        As many last layer cases as you can in {LENGTH / 1000} seconds. Pretend that your cube looks like the one on the screen.
-        <br />
-        Hold it with {COLOR_NAMES[up]} on top and {COLOR_NAMES[front]} in front for every case.
+        As many last layer cases as you can in {LENGTH / 1000} seconds. Pretend that your cube looks like the one on the screen, and
+        hold it like this for every case.
       </p>
     </div>
   );

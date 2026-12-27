@@ -38,7 +38,7 @@ import ScriptingBridge
 
   /// Closes all pages. A window with nothing else in it closes as well.
   func close() {
-    for page in find() { _ = page.tab.perform(#selector(Closable.close)) }
+    for page in find() where page.tab.responds(to: #selector(Closable.close)) { _ = page.tab.perform(#selector(Closable.close)) }
   }
 
   private func find() -> [Page] {
@@ -47,7 +47,7 @@ import ScriptingBridge
       app.timeout = 5 * 60 // In ticks, so 5 seconds.
       return elements("windows", of: app).flatMap { window in
         elements("tabs", of: window).enumerated().compactMap { index, tab in
-          guard (tab.value(forKey: "URL") as? String)?.hasPrefix(address) == true else { return nil }
+          guard (value("URL", of: tab) as? String)?.hasPrefix(address) == true else { return nil }
           return Page(app: app, window: window, tab: tab, index: index + 1)
         }
       }
@@ -55,6 +55,11 @@ import ScriptingBridge
   }
 
   private func elements(_ name: String, of object: SBObject) -> [SBObject] {
-    (object.value(forKey: name) as? SBElementArray)?.get() as? [SBObject] ?? []
+    (value(name, of: object) as? SBElementArray)?.get() as? [SBObject] ?? []
+  }
+
+  /// A Chrome that has just ended doesn't know its own properties any more, and asking for one would raise an exception.
+  private func value(_ name: String, of object: SBObject) -> Any? {
+    object.responds(to: Selector(name)) ? object.value(forKey: name) : nil
   }
 }

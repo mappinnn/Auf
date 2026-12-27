@@ -43,9 +43,14 @@ export class DemoCube implements CubeSource {
     this.onEvent({ type: 'state', facelets: SOLVED });
   }
 
-  async disconnect(): Promise<void> {
+  /** Nothing turns it any more. */
+  stop(): void {
     clearInterval(this.playing);
     document.removeEventListener('keydown', this.onKey);
+  }
+
+  async disconnect(): Promise<void> {
+    this.stop();
     this.onEvent({ type: 'disconnect' });
   }
 

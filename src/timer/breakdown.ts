@@ -1,6 +1,6 @@
 import { identify, type AlgCase, type SetId } from '../algs/library';
 import { FACES, OPPOSITE, type Face } from '../cube/geometry';
-import { applyTurn, formatTurns, isOpposite, simplify, SOLVED, type Facelets, type Turn } from '../cube/model';
+import { applyTurn, asMade, formatTurns, isOpposite, simplify, SOLVED, type Facelets, type Turn } from '../cube/model';
 import { areTopCornersPlaced, areTopEdgesPlaced, CROSS_VIEWS, isCornerSolved, isCrossSolved, isSlotSolved } from '../cube/pieces';
 import { parseAlg, resolve } from '../cube/notation';
 import { holdsWithTop, isReached } from '../cube/stages';
@@ -122,8 +122,9 @@ export function breakDown(recording: Recording, learned = NOTHING_LEARNED): Brea
 
   const found = FACES.map((cross) => milestones(states, cross)).filter((m) => m !== null);
   if (found.length === 0) return null;
-  // The colour whose first two layers are done first is the one that was solved on purpose.
-  const best = found.reduce((a, b) => (b.pairs[3] < a.pairs[3] || (b.pairs[3] === a.pairs[3] && b.start < a.start) ? b : a));
+  // The colour that was solved on purpose has its cross and its first two layers early. The first two layers alone
+  // don't tell, because now and then those of another colour are done for a moment by luck.
+  const best = found.reduce((a, b) => (b.start + b.pairs[3] < a.start + a.pairs[3] ? b : a));
   const { cross, start, corners, edgesByThen, pairs } = best;
 
   const span = (from: number, to: number) => measure(turns, from, to);
@@ -262,6 +263,8 @@ function caseAt(states: Facelets[], from: number, to: number, set: SetId, cross:
 
 /** Quarter turns that an algorithm for the corners of a 2-look OLL has at most. Turning them one by one takes more. */
 const LONGEST_OLL = 16;
+/** Quarter turns of an E permutation at most, with the top lined up before and after it. Small steps take 32 or more. */
+const LONGEST_E = 24;
 
 /** When the small steps of a last layer were done, as a number of quarter turns. */
 interface SmallSteps {
@@ -281,6 +284,8 @@ interface SmallSteps {
 function smallSteps(states: Facelets[], from: number, cross: Face): SmallSteps | null {
   const view = CROSS_VIEWS[cross];
   let [edges, placed, corners] = [-1, -1, -1];
+  /** When the top had one colour for the last time before the end, or -1. */
+  let oriented = -1;
   for (let i = from; i < states.length; i++) {
     if (!isReached(states[i], 'oll-edges', cross)) continue;
     if (edges < 0) edges = i;
@@ -289,8 +294,11 @@ function smallSteps(states: Facelets[], from: number, cross: Face): SmallSteps |
       // breaks the top up again.
       if (!isReached(states[i], 'pll', cross)) {
         [placed, corners] = [-1, -1];
+        oriented = i;
         continue;
       }
+      // An E permutation breaks the top up for a moment while the edges stay in their places, but it is a PLL.
+      if (oriented >= 0 && i - oriented <= LONGEST_E && identify(states[oriented], 'pll', cross)?.id === 'pll-e') return null;
       // Everything may be in its place by luck as soon as the cross on top is done. One algorithm is an OLL then.
       if (corners >= 0) return corners > edges || i - corners > LONGEST_OLL ? { edges, placed, corners } : null;
       // All corners were the right way up by luck as soon as they were in their places.
@@ -345,4 +353,5 @@ function measure(turns: RecordedTurn[], from: number, to: number): Span {
   };
 }
 
-export const countTurns = (turns: Turn[]): number => simplify(turns).length;
+/** A half turn counts once, and a turn that was taken back counts like any other. */
+export const countTurns = (turns: Turn[]): number => asMade(turns).length;

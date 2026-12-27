@@ -10,12 +10,12 @@ import { trainingHold } from '../train/hold';
 import { Lesson, type LessonState } from '../train/lesson';
 import { randomTarget } from '../train/setup';
 import { AFTERWARDS, ALL_THE_WAY, HALF_WAY } from '../train/signs';
-import { KEEP, isTraining, keepApart, register, replaceOthers } from './asides';
+import { KEEP, isBusy, keepApart, register, replaceOthers } from './asides';
 import { cube, isReceiving, stopDemo, stopPretending, type TurnReceiver } from './cube';
 import { trainCases } from './drill';
 import { Hands } from './hands';
 import { tell } from './parts';
-import { goTo, trainArea } from './route';
+import { goTo, leaveNow } from './route';
 import { SignListener } from './signs';
 
 export interface LessonRun {
@@ -52,6 +52,7 @@ let isBetween = false;
 
 const training = register({
   isOpen: () => !!lessonRun.value,
+  name: () => `${currentCase().label}, in parts`,
   parting() {
     const { lesson } = lessonRun.value!;
     return lesson.part > 0 || !lesson.isShown ? `This replaces your lesson for ${currentCase().label}.` : '';
@@ -65,8 +66,7 @@ export function learnCases(ids: string[]): void {
   batch(() => {
     const parting = replaceOthers(training);
     if (parting) tell(parting);
-    trainArea.value = 'algorithms';
-    goTo('train');
+    goTo('train/now');
     begin(ids, 0);
   });
 }
@@ -75,6 +75,7 @@ export function endLessons(): void {
   batch(() => {
     halt();
     lessonRun.value = null;
+    leaveNow('train');
   });
 }
 
@@ -271,7 +272,7 @@ globalThis.addEventListener?.('pagehide', () => {
 export function resumeLesson(): void {
   try {
     const { cases, at, start, lesson, time } = JSON.parse(sessionStorage.getItem(SAVED) ?? '{}') as Partial<SavedLesson>;
-    if (!cases || at === undefined || !start || !lesson || !time || Date.now() - time > KEEP || isTraining()) return;
+    if (!cases || at === undefined || !start || !lesson || !time || Date.now() - time > KEEP || isBusy()) return;
     // A newer version of the app may not know all of the cases, or have another algorithm for this one.
     if (!cases.every((id) => caseById(id)) || chosenAlg(caseById(cases[at])!) !== lesson.alg) return;
     lessonRun.value = { cases, at, start, lesson: Lesson.resume(lesson), last: null, isTipped: false };

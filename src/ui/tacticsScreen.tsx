@@ -14,7 +14,9 @@ import { CubePicture } from './casePicture';
 import { ChartCard, LineChart } from './charts';
 import { cube, notice, playDemo, receiveTurns } from './cube';
 import { NoCube, SignButton } from './drillScreen';
-import { Icon, leaveButton, LiveCube, useKeys } from './parts';
+import { HeldCube, HoldNote } from './holdHint';
+import { Figures, Hero, HowItWorks } from './pageParts';
+import { Chips, Icon, leaveButton, useKeys } from './parts';
 import { shownTurns } from './playback';
 import {
   again,
@@ -36,7 +38,8 @@ import {
   watchTactic,
 } from './tactics';
 import { count, formatDate, shortDate } from './text';
-import { TurnList, TurnStrip, UndoHint } from './turns';
+import { PuzzlePicture } from './trainPictures';
+import { isAtStart, TurnList, TurnStrip, UndoHint } from './turns';
 
 /** What to do, as short as "White to play and win". */
 export function describePuzzle({ theme, turns, cross, slot }: Pick<Puzzle, 'theme' | 'turns' | 'cross' | 'slot'>): string {
@@ -86,10 +89,9 @@ export function TacticsScreen() {
     <div class="workspace drill tactic" onClick={leaveButton} data-phase={cube.value ? phase : 'offline'}>
       <main>
         {cube.value ? <Task /> : <NoCube />}
-        <div class="board">
-          <LiveCube />
+        <HeldCube ask={askedHold()} isQuiet={!!tacticRun.value?.tries.length}>
           {cube.value && <Behind />}
-        </div>
+        </HeldCube>
         <p class="hint" role="status">
           {notice.value || <Below />}
         </p>
@@ -105,6 +107,12 @@ export function TacticsScreen() {
       </aside>
     </div>
   );
+}
+
+/** How to hold the cube, until the first turn. */
+function askedHold(): Hold | null {
+  const { phase, turns, way, hold } = watchTactic();
+  return phase === 'try' && !tacticRun.value?.isDone && (way ? isAtStart(way) : !turns.length) ? hold : null;
 }
 
 /** The three sides that the big picture doesn't show. */
@@ -180,7 +188,9 @@ function Task() {
         ) : turns.length ? (
           'You can take turns back at any time.'
         ) : (
-          `Hold your cube with ${COLOR_NAMES[hold.up]} on top and ${COLOR_NAMES[hold.front]} in front, whatever else it shows.`
+          <HoldNote {...hold} how={`Hold your cube with ${COLOR_NAMES[hold.up]} on top and ${COLOR_NAMES[hold.front]} in front, whatever else it shows.`}>
+            It doesn't matter what else your cube shows.
+          </HoldNote>
         )}
       </p>
     </section>
@@ -325,6 +335,8 @@ function Today() {
 
 const THEME_OPTIONS: [Theme | 'mix', string][] = [['mix', 'All kinds'], ...THEME_IDS.map((id): [Theme, string] => [id, THEMES[id].name])];
 
+const describeTheme = (theme: Theme | 'mix') => (theme === 'mix' ? 'Cross, pairs and whole cubes take turns.' : `${THEMES[theme].about}.`);
+
 function ThemeChoice() {
   const { tactics: chosen } = settings.value;
   return (
@@ -336,7 +348,7 @@ function ThemeChoice() {
           </option>
         ))}
       </select>
-      <p class="muted">{chosen === 'mix' ? 'Cross, pairs and whole cubes take turns.' : `${THEMES[chosen].about}.`}</p>
+      <p class="muted">{describeTheme(chosen)}</p>
     </>
   );
 }
@@ -386,29 +398,34 @@ const RECENT = 8;
 /** The page before and after the puzzles. */
 export function TacticsPage() {
   const list = tactics.value;
+  const { tactics: chosen } = settings.value;
   const missed = list.filter(({ solved }) => !solved).slice(-RECENT);
   return (
-    <>
-      <section class="panel tactic-start">
-        <header>
-          <h2>{leftToday.value === DAILY ? `${DAILY} puzzles a day` : leftToday.value ? `${count(leftToday.value, 'puzzle')} left today` : 'Done for today'}</h2>
-          <button type="button" class="primary" onClick={() => startTactics()}>
-            {leftToday.value === 0 ? 'More puzzles' : list.length ? 'Go on' : 'Start with an easy one'}
+    <main class="page">
+      <Hero
+        text="Short puzzles that train your eyes instead of your hands. There is no clock, and only the first try counts."
+        picture={<PuzzlePicture />}
+        start={
+          <button type="button" class="primary big" onClick={() => startTactics()}>
+            {leftToday.value === 0 ? 'More puzzles' : list.length ? 'Next puzzle' : 'Start with an easy one'}
           </button>
-        </header>
-        <div class="guide-options">
-          <Standing />
-          <section class="help-choice">
-            <h2>Puzzles about</h2>
-            <ThemeChoice />
-          </section>
-        </div>
-        <p class="muted">
-          Like chess puzzles, but with your cube as the controller: you see a position and turn what you think is right. There is no clock, and only the first
-          try counts. Every puzzle shows the fewest turns that are possible. The rating starts at {FIRST_RATING}, and how hard a puzzle is, is an estimate from its turns and the number of
-          ways to solve it.
-        </p>
-      </section>
+        }
+        end={<Today />}
+      >
+        <Chips label="Which puzzles come up" value={chosen} options={THEME_OPTIONS} onChange={changeTheme} />
+        <p class="muted">{describeTheme(chosen)}</p>
+      </Hero>
+      {list.length > 0 && (
+        <section class="panel">
+          <Figures
+            list={[
+              { name: 'Rating', value: rating.value, note: `best ${ratings.value.reduce((a, b) => Math.max(a, b))}` },
+              { name: 'Days in a row', value: streak.value },
+              { name: 'Puzzles', value: list.length, note: `${list.filter(({ solved }) => solved).length} solved at the first try` },
+            ]}
+          />
+        </section>
+      )}
       <RatingChart />
       {list.length > 0 && <Kinds />}
       {missed.length > 0 && (
@@ -419,7 +436,14 @@ export function TacticsPage() {
           </div>
         </section>
       )}
-    </>
+      <HowItWorks>
+        <p>
+          Like chess puzzles, but with your cube as the controller: you see a position and turn what you think is right. Every puzzle shows the fewest turns that are possible. A
+          day counts for your row once you have done {DAILY}.
+        </p>
+        <p>The rating starts at {FIRST_RATING}, and how hard a puzzle is, is an estimate from its turns and the number of ways to solve it.</p>
+      </HowItWorks>
+    </main>
   );
 }
 

@@ -1,5 +1,6 @@
 import { batch, computed, signal } from '@preact/signals';
 import type { SetId } from '../algs/library';
+import { recounted } from '../timer/recording';
 import type { Solve } from '../timer/stats';
 import type { Card } from '../train/review';
 import { Database, isOutdated, KEYS, type Table } from './db';
@@ -168,8 +169,8 @@ async function load(db: Database): Promise<{ data: Data; failed: Set<Table> }> {
   };
   const keep = <T>(values: (T | null)[]) => values.filter((value) => value !== null);
   const data = {
-    solves: (await read<Solve>('solves')).sort(byDate),
-    attempts: (await read<Attempt>('attempts')).sort(byDate),
+    solves: (await read<Solve>('solves')).map(recounted).sort(byDate),
+    attempts: (await read<Attempt>('attempts')).map(recounted).sort(byDate),
     cards: keep((await read('cards')).map(readCard)),
     choices: keep((await read('choices')).map(readChoice)),
     crosses: keep((await read('crosses')).map(readCross)).sort(byDate),

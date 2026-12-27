@@ -44,7 +44,7 @@ describe('a whole last layer', () => {
     const app = await openTraining('broken-layer');
     await solveOll(app);
     app.turn(app.solution().slice(0, 3));
-    app.goTo('statistics');
+    app.goTo('progress');
     app.goTo('train');
     await app.ready();
     const before = app.store.attempts.value.length;
@@ -241,7 +241,8 @@ describe('training', () => {
       return (face: Face, count = 2) => {
         const layer = FACES.find((side) => asSeenBy(held, { face: side, amount: 1 }).face === face)!;
         app.turn(Array.from({ length: count }, () => ({ face: layer, amount: 1 })));
-        return sleep(400);
+        // Turns that follow within 400 ms would still belong to the case.
+        return sleep(450);
       };
     }
 
@@ -655,7 +656,7 @@ describe('training', () => {
       app.training.setUpAgain();
       await app.ready();
       app.turn(app.solution().slice(0, 2));
-      app.goTo('statistics');
+      app.goTo('progress');
       app.goTo('train');
       await app.ready();
       app.turn(app.solution());
@@ -729,7 +730,7 @@ describe('training', () => {
     await app.ready();
     const { id } = app.drill.task!.item;
     app.turn(app.solution());
-    app.goTo('statistics');
+    app.goTo('progress');
     app.goTo('train');
     await sleep(30);
     expect([app.training.isWaiting(), app.drill.phase]).toEqual([true, 'idle']);

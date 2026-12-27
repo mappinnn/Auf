@@ -105,7 +105,7 @@ describe('the scramble game on the page', () => {
       }
       await wait(400);
       expect(game.gameRun.value).toMatchObject({ result });
-      expect(route.page.value).toBe('train');
+      expect(route.page.value).toBe('games/now');
       await wait(700);
       expect(game.gameRun.value!.isListening).toBe(true);
       game.again();
@@ -128,7 +128,7 @@ describe('the scramble game on the page', () => {
     await wait(1500);
     await sign('B', 4);
     expect(game.gameRun.value).toBeNull();
-    expect(route.trainArea.value).toBe('game');
+    expect(route.page.value).toBe('games/scramble-tunnel');
 
     game.startGame();
     await sign('B', 4);

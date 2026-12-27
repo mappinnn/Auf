@@ -184,3 +184,17 @@ describe('a guest', () => {
     }
   });
 });
+
+describe('the demo cube', () => {
+  it('makes room for the real cube, so that its solves are saved', async () => {
+    const { store, cube } = await openTraining('demo-then-real');
+    cube.startDemo();
+    expect(store.isDemo.value).toBe(true);
+    await cube.connect();
+    expect(cube.cube.value).toMatchObject({ isDemo: false });
+    expect(store.isDemo.value).toBe(false);
+    await store.addSolve(solve(40_000));
+    const again = await openTraining('demo-then-real');
+    expect(again.store.solves.value).toMatchObject([{ time: 40_000 }]);
+  });
+});

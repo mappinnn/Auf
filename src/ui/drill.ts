@@ -19,8 +19,9 @@ import { clock, updateClock } from './clock';
 import { confirmHold, cube, expectHold, facelets, isReceiving, rotationBefore, stopDemo, stopPretending, type TurnReceiver } from './cube';
 import { basicGrip, Hands } from './hands';
 import { tell } from './parts';
-import { goTo, page } from './route';
+import { goTo, leaveNow, page } from './route';
 import { SignListener } from './signs';
+import { play } from './sound';
 import { scrambler } from './timer';
 
 /** A training or review that is going on. */
@@ -53,7 +54,7 @@ export interface Run {
 /** A training and a review can both be under way. Each waits while the other page is open. */
 export const runs = signal<Record<Run['mode'], Run | null>>({ train: null, review: null });
 /** The run of the current page. */
-export const run = computed(() => (page.value === 'train' || page.value === 'review' ? runs.value[page.value] : null));
+export const run = computed(() => (page.value === 'train/now' ? runs.value.train : page.value === 'review/now' ? runs.value.review : null));
 const changeRun = (mode: Run['mode'], next: Run | null) => void (runs.value = { ...runs.value, [mode]: next });
 const isOpen = (now: Run | null): now is Run => !!now && (now.current !== null || now.layer !== null);
 /** The run that just ended, for its summary. */
@@ -98,6 +99,7 @@ export const openReviews = computed(() => queue.value.learning.length + queue.va
 
 const training = register({
   isOpen: () => !!runs.value.train,
+  name: () => runs.value.train!.title,
   parting: () => (runs.value.train!.attempts.length ? `This replaces your training "${runs.value.train!.title}". Its results are saved.` : ''),
   close() {
     if (serving === 'train') halt();
@@ -108,25 +110,33 @@ const training = register({
 function replaceTraining(): void {
   const parting = [training.isOpen() && training.parting(), replaceOthers(training)].filter(Boolean).join(' ');
   if (parting) tell(parting);
-  goTo('train');
+  goTo('train/now');
 }
 
 export function trainCases(ids: string[], title?: string): void {
   if (ids.length === 0) return;
-  replaceTraining();
-  start(newRun('train', title ?? (ids.length === 1 ? caseById(ids[0])!.label : `${ids.length} cases`), ids));
+  // One change of the page, even if another training or a game makes room.
+  batch(() => {
+    replaceTraining();
+    start(newRun('train', title ?? (ids.length === 1 ? caseById(ids[0])!.label : `${ids.length} cases`), ids));
+  });
 }
 
 export const LAYER_NAMES: Record<LayerKind, string> = { two: '2-look OLL and PLL', full: 'Full OLL and PLL' };
 
 /** Trains whole last layers: OLL and then PLL on the same cube. */
 export function trainLayers(kind: LayerKind): void {
-  replaceTraining();
-  start(newRun('train', LAYER_NAMES[kind], [], kind));
+  batch(() => {
+    replaceTraining();
+    start(newRun('train', LAYER_NAMES[kind], [], kind));
+  });
 }
 
 export function startReview(): void {
-  start(newRun('review', 'Review', []));
+  batch(() => {
+    goTo('review/now');
+    start(newRun('review', 'Review', []));
+  });
 }
 
 const newRun = (mode: Run['mode'], title: string, cases: string[], layer?: LayerKind): Run => ({
@@ -243,7 +253,7 @@ export function resumeRuns(): void {
   }
 }
 
-// A summary is for the moment after the training. Later, the page starts with the cases again.
+// A report is for the moment after the training.
 page.subscribe(() => void (finished.value = null));
 
 export function endRun(): void {
@@ -254,6 +264,8 @@ export function endRun(): void {
     finished.value = ended.attempts.length ? ended : null;
     changeRun(ended.mode, null);
     update();
+    // Without a result, there is nothing to report.
+    if (!finished.value) leaveNow(ended.mode);
   });
 }
 
@@ -354,9 +366,32 @@ function startWaiting(): void {
   signs.start(grip ? 0 : [1, 2, 3].find((amount) => applyTurn(position, { face: hold.up, amount } as Turn) === SOLVED));
 }
 
+/** The screen says at once that a case isn't solved. The sound waits until the hands rest, because the algorithm may go on. */
+const REST = 1000;
+let restTimer = 0;
+/** One sound for each try is enough. */
+let hasMissed = false;
+const isMissed = () => drill.phase === 'case' && !drill.revealed && (drill.shouldBeSolved || drill.rightTop !== null);
+
+function waitForRest(): void {
+  clearTimeout(restTimer);
+  if (hasMissed || !isMissed()) return;
+  restTimer = window.setTimeout(() => {
+    if (!isMissed()) return;
+    hasMissed = true;
+    play('missed');
+  }, REST);
+}
+
+function forgetMiss(): void {
+  clearTimeout(restTimer);
+  hasMissed = false;
+}
+
 /** Stops whatever the drill does or waits for. */
 function halt(): void {
   request++;
+  forgetMiss();
   signs.stop();
   stopDemo();
   drill.stop();
@@ -468,6 +503,7 @@ export const receiver: TurnReceiver = {
       }
       if (phase === 'setup' && drill.phase === 'case') confirmHold(drill.hold);
       else hands.turnPicture(hold);
+      waitForRest();
       update();
     });
   },
@@ -583,6 +619,8 @@ function finishCase(result: DrillResult): void {
       isDone: !layer,
     });
   });
+  forgetMiss();
+  play('solved');
   startWaiting();
 }
 

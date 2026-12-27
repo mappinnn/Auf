@@ -7,7 +7,10 @@ vi.mock('../src/view/cubeView', async () => (await import('./trainingApp')).fake
 vi.mock('../src/bluetooth/connect', async () => (await import('./trainingApp')).fakeConnection);
 
 beforeEach(() => void vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'], shouldAdvanceTime: true }));
-afterEach(() => void vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 const STEP = 10;
@@ -64,7 +67,7 @@ describe('Turn Tide on the page', () => {
     const { result } = game.hopRun.value!;
     expect(result).toMatchObject({ streak: hop().longest, mistakes: 9, turns: {}, hop: { hits: hop().hits, solves: 0 } });
     expect(result!.hop!.hits).toBeGreaterThan(8);
-    expect(result!.score).toBe(Math.round(result!.time / 1000));
+    expect(result!.score).toBe(Math.floor(result!.time / 1000));
     const tiles = Object.values(result!.hop!.slips).reduce(([count, wrong], [a, b]) => [count + a, wrong + b], [0, 0]);
     expect(tiles).toEqual([hop().hits + 9, 9]);
     const { Database } = await import('../src/data/db');
@@ -105,7 +108,9 @@ describe('Turn Tide on the page', () => {
   });
 
   it('never takes the last turns for commands, but the ones after them', async () => {
-    const { app, game, hop, sign, turn, playToTheEnd, route, facelets } = await open('signs');
+    // How far a run gets depends on how the cube is mixed.
+    vi.spyOn(Math, 'random').mockImplementation(seeded(7));
+    const { app, game, hop, sign, turn, playToTheEnd, route } = await open('signs');
     await sign('U', 2);
     await playToTheEnd();
     const { result } = game.hopRun.value!;
@@ -122,8 +127,26 @@ describe('Turn Tide on the page', () => {
     await playToTheEnd();
     expect(app.store.games.value).toHaveLength(2);
     await wait(1500);
-    const { SOLVED } = await import('../src/cube/model');
-    expect(facelets.value).not.toBe(SOLVED);
+    // A part of the cube was solved in the run, so the rest is nothing for the timer.
+    expect(['pair', 'oll', 'pll']).toContain(hop().leg?.kind);
+    expect(game.isSolvable.value).toBe(false);
+    await sign('F', 2);
+    expect(route.page.value).toBe('games/now');
+  });
+
+  it('hands the cube over to the timer only if it is mixed and nothing is solved yet', async () => {
+    const { app, game, hop, sign, route } = await open('hand-over');
+    const { parseTurns } = await import('../src/cube/model');
+    // The run begins with a mixed cube, and ends before the cross is done.
+    app.turn(parseTurns("R U2 F' L D B2 R' F L2 U' B D' R F2 L' U R2 B' D L"), 0);
+    await wait(1500);
+    await sign('U', 2);
+    while (hop().phase === 'play') {
+      game.frame(performance.now());
+      await wait(STEP);
+    }
+    await wait(1500);
+    expect([hop().leg?.kind, game.isSolvable.value]).toEqual(['cross', true]);
     await sign('F', 2);
     expect(route.page.value).toBe('timer');
   });

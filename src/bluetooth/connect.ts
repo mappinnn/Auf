@@ -78,6 +78,7 @@ export async function connectCube(options: ConnectOptions): Promise<CubeSource |
   }
 
   const name = device.name ?? 'GAN cube';
+  if (gan.isGan251Device(name)) throw new ConnectError(`${name} is a 2x2 cube. Auf only works with 3x3 cubes.`);
   options.onProgress(`Connecting to ${name}`);
 
   // The cube stops advertising once it is connected, so this has to come first.

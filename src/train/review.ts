@@ -3,6 +3,8 @@
  * the interval, a miss sends the card back to the start.
  */
 
+import { noticeable } from '../timer/pauses';
+
 export type Grade = 'again' | 'hard' | 'good' | 'easy';
 
 export interface Card {
@@ -111,11 +113,16 @@ export function schedule(card: Card | null, caseId: string, grade: Grade, now: n
   }
 }
 
-/** So many milliseconds longer than in training, and somebody had to think or went wrong. */
-const SLOWER = 5000;
+/** So many times as long as a stop that counts, on top of the time in training, and somebody had to think or went wrong. */
+const SLOWER = 5;
 
-/** Whether a case took somebody much longer in a real solve than usual in training. Unknown without a time from there. */
-export const isSlow = (time: number, usual: number | null): boolean => usual !== null && time >= usual + SLOWER;
+/**
+ * Whether a case took somebody much longer in a real solve than usual in training: five seconds in a slow solve, and
+ * less in a faster one. Unknown without a time from training.
+ *
+ * @param solve time of the whole solve
+ */
+export const isSlow = (time: number, usual: number | null, solve: number): boolean => usual !== null && time >= usual + SLOWER * noticeable(solve);
 
 /**
  * A card after its case was slow in a solve: it comes back on the next day, and the breaks after that are short again,

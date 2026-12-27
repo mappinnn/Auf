@@ -5,11 +5,11 @@ import { startCross } from './cross';
 import { trainCases, trainLayers } from './drill';
 import { coachFor, isKnown } from './facts';
 import { Icon } from './parts';
-import { showSolve } from './solveDialog';
 import { count } from './text';
+import { showSolve } from './windows';
 
 /** Cases of a set that the user can't solve from memory yet. All of them once they know every one. */
-function openCases(id: 'oll2' | 'pll2'): string[] {
+export function openCases(id: 'oll2' | 'pll2' | 'oll' | 'pll'): string[] {
   const ids = setById(id).cases.map((item) => item.id);
   const open = ids.filter((caseId) => !isKnown(caseId));
   return open.length ? open : ids;
@@ -22,7 +22,7 @@ export function exerciseName(exercise: Exercise): string {
     case 'cases':
       return exercise.ids.length === 1 ? 'Train this case' : `Train these ${exercise.ids.length}`;
     case 'set':
-      return `Train ${count(openCases(exercise.set).length, exercise.set === 'oll2' ? 'OLL case' : 'PLL case')}`;
+      return `Train ${count(openCases(exercise.set).length, exercise.set.startsWith('oll') ? 'OLL case' : 'PLL case')}`;
     case 'layers':
       return 'Train last layers';
     case 'replay':
@@ -52,7 +52,7 @@ export function startExercise(exercise: Exercise, solve?: Solve): void {
 export function CoachNote({ solve, onStart }: { solve: Solve; onStart?: (exercise: Exercise) => void }) {
   const coach = coachFor(solve);
   if (!coach) return null;
-  const { advice, praise } = coach;
+  const { advice, praise, remark } = coach;
   return (
     <section class="coach" aria-label="How to get faster">
       <div>
@@ -67,7 +67,7 @@ export function CoachNote({ solve, onStart }: { solve: Solve; onStart?: (exercis
             <p>{advice.text}</p>
           </>
         ) : (
-          !praise && <p>Nothing stands out. That was a smooth solve.</p>
+          !praise && <p>{remark}</p>
         )}
       </div>
       {advice && (

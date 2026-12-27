@@ -4,14 +4,16 @@ import type { CubeEvent, CubeSource } from '../bluetooth/source';
 import { FACES, sameHold, type Face, type Hold } from '../cube/geometry';
 import { applyTurn, SOLVED, type Facelets, type Turn } from '../cube/model';
 import type { Piece } from '../cube/pieces';
+import { checkHold, type Asked, type Holding } from '../cube/holdCheck';
 import { atFirst, HoldSensor, rather, turning, withTop, type Held, type Likely } from '../cube/holdSensor';
-import type { Quaternion } from '../cube/rotation';
+import { isApart, type Quaternion } from '../cube/rotation';
 import { enterDemo, guest, leaveDemo, settings } from '../data/store';
 import { DemoCube } from '../demoCube';
 import { withEitherHand, type HeldWay } from '../train/grip';
 import { asSeenBy } from '../train/setup';
 import type { Meaning, Seen } from '../train/signs';
 import { CubeView } from '../view/cubeView';
+import { play, prepareSounds } from './sound';
 
 /** The connected cube, shared by all pages. */
 export const cube = signal<CubeSource | null>(null);
@@ -98,7 +100,6 @@ export function stopPretending(): boolean {
   liveView().view.show(facelets.value);
   return true;
 }
-export const resetView = () => liveView().view.resetOrientation();
 
 /** How the cube was turned as a whole lately, as its sensor measures it. */
 let rotations: { at: number; rotation: Quaternion }[] = [];
@@ -134,6 +135,42 @@ export function lastMoment(length = MOMENT): Quaternion[] {
 
 /** The most likely way in which the cube is held now. */
 export const heldNow = (likely: Likely): Held | null => heldDuring(lastMoment(), likely)?.[0] ?? null;
+
+/** So long, the cube has to be held in the same way until the page believes it. */
+const STILL = 300;
+
+/** How far the cube is held as asked for. Null if there is none, or if it has no sensor. */
+export function holdingNow(asked: Asked, before: Holding | null): Holding | null {
+  if (!cube.value) return null;
+  // The demo cube turns along with the picture.
+  if (cube.value.isDemo) return { top: true, front: true, isLevel: false, seen: null };
+  const moment = lastMoment(STILL);
+  return moment.length ? checkHold(asked, moment, sensor, before) : null;
+}
+
+/** The cube is on its way to another hold if it turns by more degrees than this in a moment. */
+const MOVES = 7;
+/** The picture is straight enough if it is off by no more degrees than this. */
+const STRAIGHT = 12;
+
+/**
+ * The picture shows how the cube is really held, even if the page asks for something else. Returns false as long as the
+ * hands still move, because then the picture would end up crooked.
+ */
+export function showHeld(hold: Hold): boolean {
+  const moment = lastMoment(STILL);
+  if (!moment.length || isApart(moment[0], moment.at(-1)!, MOVES)) return false;
+  if (settings.value.followRotation && !isPretending) liveView().view.turnTo(hold, STRAIGHT);
+  return true;
+}
+
+/** The user says that the cube is held like this now. Everything the turns have told before was wrong. */
+export function teachHold(hold: Hold): void {
+  const rotation = rotationBefore(0);
+  if (!rotation) return;
+  sensor.forget();
+  sensor.learn(rotation, rather([hold], 0.95));
+}
 
 /**
  * What the user calls a layer of the real cube. It counts how the cube is probably held, and also which layers mean
@@ -260,6 +297,8 @@ function handleEvent(event: CubeEvent): void {
         liveView().view.show(SOLVED);
       } else {
         notice.value = 'The cube disconnected. Turn a side to wake it, then connect again.';
+        // Whoever is looking at something else has put it away.
+        if (!isLeaving && !document.hidden) play('lost');
       }
       cube.value = null;
       battery.value = null;
@@ -274,12 +313,17 @@ function handleEvent(event: CubeEvent): void {
 
 function useCube(source: CubeSource): void {
   notice.value = '';
+  // Otherwise the turns of the real cube would count as demo times, and nothing would be saved.
+  if (!source.isDemo) leaveDemo();
+  if (cube.value instanceof DemoCube) cube.value.stop();
   facelets.value = source.facelets;
   forgetRotations();
   liveView().view.ignoreGyro();
   liveView().view.show(source.facelets);
   cube.value = source;
+  isLeaving = false;
   receiver?.moved();
+  prepareSounds();
   void keepScreenOn();
 }
 
@@ -310,7 +354,12 @@ export function startDemo(): void {
   useCube(new DemoCube(handleEvent));
 }
 
-export const disconnect = () => void cube.value?.disconnect();
+/** Whether the user wants the cube to go. */
+let isLeaving = false;
+export function disconnect(): void {
+  isLeaving = true;
+  void cube.value?.disconnect();
+}
 
 /** Tells the cube that it is solved, in case it has lost track. Returns whether that worked. */
 export async function markSolved(): Promise<boolean> {

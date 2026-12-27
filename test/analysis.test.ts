@@ -7,7 +7,7 @@ import { CROSS_VIEWS, isCornerSolved, isCrossSolved, isSlotSolved } from '../src
 import { isReached } from '../src/cube/stages';
 import { analyse, nameOf, type Analysis } from '../src/timer/analysis';
 import { breakDown, type Breakdown } from '../src/timer/breakdown';
-import { pausesOf } from '../src/timer/pauses';
+import { noticeable, pausesOf } from '../src/timer/pauses';
 import { readRecording, type Recording } from '../src/timer/recording';
 import { asSeenBy } from '../src/train/setup';
 import { robotSolve } from './robot';
@@ -35,7 +35,7 @@ const SHORT_CROSS = "R F' L2";
 const find = ({ lines }: Analysis, name: string) => lines.find((line) => nameOf(line) === name)!;
 
 /** Whatever happened in a solve, this has to be true. */
-function check({ lines, detours, breakdown: { cross }, recording, states }: Looked) {
+function check({ lines, detours, breakdown: { cross, steps }, recording, states }: Looked) {
   const turns = readRecording(recording);
   // Every turn is in exactly one line and in one of its moves.
   expect(lines[0].from).toBe(0);
@@ -67,7 +67,7 @@ function check({ lines, detours, breakdown: { cross }, recording, states }: Look
     expect(mark).toBe(change < 0 ? 'closer' : change > 0 ? 'away' : 'idle');
   }
   detours.forEach((detour, i) => {
-    expect(detour.time).toBeGreaterThanOrEqual(1000);
+    expect(detour.time).toBeGreaterThanOrEqual(noticeable(steps.at(-1)!.end));
     if (i) expect(detour.time).toBeLessThanOrEqual(detours[i - 1].time);
     if (!detour.wrong) return expect(detour.better.length).toBeLessThan(detour.turns);
     expect(detour.better.length).toBeLessThanOrEqual(detour.turns);
@@ -124,7 +124,8 @@ describe('the analysis of a solve', () => {
     expect(first.better!.length).toBeLessThanOrEqual(4);
     expect(first.isClean).toBe(false);
     expect(find(analysis, 'Pair 3')).toMatchObject({ better: null, isClean: true });
-    expect(analysis.detours.map(({ line }) => line)).toEqual([first]);
+    // The pair falls into place early, so the rest of these turns belongs to the second one.
+    expect(analysis.detours.map(({ line }) => line)).toEqual([first, find(analysis, 'Pair 2')]);
     expect(analysis.detours[0]).toMatchObject({ index: first.from, turns: first.turns, wrong: null, better: first.better });
   });
 

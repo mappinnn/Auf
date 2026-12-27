@@ -1,6 +1,7 @@
-import { appendTurn, applyTurn, formatTurns, SOLVED, type Facelets, type Turn } from '../cube/model';
+import { applyTurn, formatTurns, SOLVED, type Facelets, type Turn } from '../cube/model';
 import type { Quaternion } from '../cube/rotation';
 import { ScrambleTracker } from '../scramble/tracker';
+import { countTurns } from './breakdown';
 import { turnTimes, type TimedTurn } from './duration';
 import { MotionRecorder } from './motion';
 import { createRecording, type Recording } from './recording';
@@ -20,7 +21,7 @@ export interface SolveResult {
   scramble: string;
   /** Milliseconds that the scramble took. */
   scrambled?: number;
-  /** Number of turns; a half turn counts once. */
+  /** Number of turns, also of those that were taken back. A half turn counts once. */
   turns: number;
   recording: Recording;
 }
@@ -55,7 +56,6 @@ export class SolveSession {
   private startedFrom: Facelets = SOLVED;
   private timed: TimedTurn[] = [];
   private turns: Turn[] = [];
-  private solution: Turn[] = [];
   private readonly motion = new MotionRecorder();
 
   constructor(
@@ -114,13 +114,11 @@ export class SolveSession {
       this.startedFrom = before;
       this.timed = [];
       this.turns = [];
-      this.solution = [];
     }
 
     if (this.phase === 'solving') {
       this.timed.push({ cubeTime, hostTime, noticed: this.now() });
       this.turns.push(turn);
-      this.solution = appendTurn(this.solution, turn);
       if (this.facelets === SOLVED) this.finish();
       // Turned too far while scrambling, and back again: the solve hasn't begun, and the inspection goes on.
       else if (this.facelets === this.startedFrom && this.turns.length <= SLIP_TURNS) this.phase = 'ready';
@@ -140,7 +138,7 @@ export class SolveSession {
   }
 
   get turnCount(): number {
-    return this.solution.length;
+    return countTurns(this.turns);
   }
 
   /** Milliseconds left to inspect, negative when overdue. Null without inspection. */
@@ -163,7 +161,7 @@ export class SolveSession {
       penalty: this.penalty(),
       scramble: this.scramble,
       ...(this.scrambleTime === null ? {} : { scrambled: this.scrambleTime }),
-      turns: this.solution.length,
+      turns: countTurns(this.turns),
       recording: { ...createRecording(this.startedFrom, this.turns, times), ...(motion ? { motion } : {}) },
     };
     this.reset();

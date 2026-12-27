@@ -7,13 +7,15 @@ import { CasePicture } from './casePicture';
 import { cube, notice, playDemo, receiveTurns } from './cube';
 import { NoCube, SignButton } from './drillScreen';
 import { currentCase, drill, endLessons, isWaiting, leaveLesson, lessonReceiver, next, repeat, restart, reveal, watchLesson } from './lesson';
-import { Icon, leaveButton, LiveCube, useKeys } from './parts';
+import { HeldCube } from './holdHint';
+import { Icon, leaveButton, useKeys } from './parts';
 import { changeReviews } from './reviews';
 import { UndoHint } from './turns';
 
 /** An algorithm, learned part by part. */
 export function LessonScreen() {
-  watchLesson();
+  const { last, isTipped } = watchLesson();
+  const asks = drill.phase === 'case' && !drill.started;
   useEffect(() => {
     const stop = receiveTurns(lessonReceiver);
     return () => {
@@ -37,7 +39,7 @@ export function LessonScreen() {
     <div class="workspace lesson" onClick={leaveButton}>
       <main>
         {cube.value ? <Task /> : <NoCube />}
-        <LiveCube />
+        <HeldCube ask={asks ? drill.hold : null} isQuiet={!!last && !isTipped} />
         <p class="hint" role="status">
           {notice.value}
         </p>

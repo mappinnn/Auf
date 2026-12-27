@@ -1,3 +1,4 @@
+import { signal } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { version } from '../../package.json';
 import { FACES } from '../cube/geometry';
@@ -5,136 +6,127 @@ import { backupState, choosePlace, createBackup, lookForPlaces, places, readBack
 import { changeSettings, importData, isEmpty, place, settings } from '../data/store';
 import { trainingHold } from '../train/hold';
 import { COLOR_NAMES } from '../view/colors';
-import { canConnect, connect, connecting, cube, disconnect, liveView, markSolved, resetView } from './cube';
+import { liveView } from './cube';
 import { runs } from './drill';
-import { isTraining } from './asides';
-import { Battery } from './battery';
+import { isBusy } from './asides';
+import { GoalChoice } from './goalChoice';
 import { canEnter, enter, guestName } from './guest';
-import { Dialog, noteNow, tell } from './parts';
+import { Choice, Dialog, Icon, Picker, Switch } from './parts';
+import { play } from './sound';
 import { count, daysAgo, timeOfDay } from './text';
 import { settingsOpen } from './windows';
 
+const GROUPS = { solving: Solving, training: Training, cube: Cube, data: DataSection };
+type Group = keyof typeof GROUPS;
+const group = signal<Group>('solving');
+
 export function SettingsDialog() {
   if (!settingsOpen.value) return null;
-  const { inspection, inspectionCalls, followRotation, cross, basicGrip } = settings.value;
-  const { up, front } = trainingHold(cross);
-  const isBusy = isTraining() || !!runs.value.review;
-  const mark = async () => {
-    const before = noteNow();
-    const isDone = await markSolved();
-    if (!isDone) return tell("Your cube didn't answer. Turn a side and try again.");
-    // A training may have told already what this means for it.
-    if (noteNow() === before) tell('Your cube counts as solved now.');
-  };
-  // How it goes and what went wrong shows on the page.
-  const connectHere = () => {
-    settingsOpen.value = false;
-    void connect();
-  };
+  const Open = GROUPS[group.value];
   return (
-    <Dialog title="Settings" onClose={() => void (settingsOpen.value = false)}>
-      {place.value === 'guest' && <p class="muted">What you change here is only for {guestName() === 'Your guest' ? 'your guest' : guestName()}. Your own settings are back when you are.</p>}
-      <section class="checks column">
-        <h3>Timer</h3>
-        <label>
-          <input
-            type="checkbox"
-            checked={inspection}
-            onChange={() => changeSettings({ inspection: !inspection })}
-          />
-          15 seconds of inspection
-        </label>
-        <label>
-          <input
-            type="checkbox"
-            checked={inspection && inspectionCalls}
-            disabled={!inspection}
-            onChange={() => changeSettings({ inspectionCalls: !inspectionCalls })}
-          />
-          Say when 8 and 12 seconds are over
-        </label>
-      </section>
-      <section>
-        <h3>Training</h3>
-        <label class="number">
-          Colour of your cross
-          <select
-            value={cross}
-            disabled={isBusy}
-            onChange={(event) => changeSettings({ cross: event.currentTarget.value as (typeof FACES)[number] })}
-          >
-            {FACES.map((face) => (
-              <option key={face} value={face}>
-                {COLOR_NAMES[face]}
-              </option>
-            ))}
-          </select>
-        </label>
-        {isBusy && (
-          <p class="muted">End your {isTraining() ? 'training' : 'review'} to change this.</p>
+    <Dialog class="wide settings-dialog" title="Settings" onClose={() => void (settingsOpen.value = false)}>
+      <Choice
+        label="Settings for"
+        value={group.value}
+        options={[['solving', 'Solving'], ['training', 'Training'], ['cube', 'Cube'], ['data', 'Data']]}
+        onChange={(value) => void (group.value = value)}
+      />
+      <div class="settings-group">
+        {place.value === 'guest' && group.value !== 'data' && (
+          <p class="muted">What you change here is only for {guestName() === 'Your guest' ? 'your guest' : guestName()}. Your own settings are back when you are.</p>
         )}
-        <label class="check">
-          <input type="checkbox" checked={basicGrip} onChange={() => changeSettings({ basicGrip: !basicGrip })} />
-          Always count {COLOR_NAMES[up]} as top and {COLOR_NAMES[front]} as front
-        </label>
-        <p class="muted">
+        <Open />
+        <p class="muted settings-version">Auf {version}</p>
+      </div>
+    </Dialog>
+  );
+}
+
+function Solving() {
+  const { inspection, inspectionCalls, sounds } = settings.value;
+  return (
+    <section>
+      <Switch isOn={inspection} onChange={() => changeSettings({ inspection: !inspection })}>
+        15 seconds of inspection
+      </Switch>
+      <Switch isOn={inspection && inspectionCalls} isOff={!inspection} onChange={() => changeSettings({ inspectionCalls: !inspectionCalls })}>
+        Say when 8 and 12 seconds are over
+      </Switch>
+      <Switch
+        isOn={sounds}
+        onChange={() => {
+          changeSettings({ sounds: !sounds });
+          play('solved');
+        }}
+      >
+        Play sounds
+        <small>For a new best time, for solved and missed cases, in the games and when the cube disconnects. A cross with closed eyes always has them.</small>
+      </Switch>
+      <div class="setting">
+        <span>Your goal</span>
+        <GoalChoice />
+      </div>
+    </section>
+  );
+}
+
+function Training() {
+  const { cross, basicGrip } = settings.value;
+  const { up, front } = trainingHold(cross);
+  const isTraining = isBusy();
+  const isUnderWay = isTraining || !!runs.value.review;
+  return (
+    <section>
+      <div class="setting">
+        <span>
+          Colour of your cross
+          {isUnderWay && <small>End your {isTraining ? 'training' : 'review'} to change this.</small>}
+        </span>
+        <Picker label="Colour of your cross" value={cross} isOff={isUnderWay} options={FACES.map((face) => [face, COLOR_NAMES[face]])} onChange={(value) => changeSettings({ cross: value })} />
+      </div>
+      <Switch isOn={basicGrip} onChange={() => changeSettings({ basicGrip: !basicGrip })}>
+        Always count {COLOR_NAMES[up]} as top and {COLOR_NAMES[front]} as front
+        <small>
           {basicGrip
             ? 'Hold the cube like this when you start a case and when you use commands like U2 or R4.'
             : 'The app works out how you hold the cube. This can go wrong now and then.'}
-        </p>
-      </section>
-      <section class="checks column">
-        <h3>Cube</h3>
-        <label>
-          <input
-            type="checkbox"
-            checked={followRotation}
-            onChange={() => {
-              changeSettings({ followRotation: !followRotation });
-              liveView().view.ignoreGyro();
-            }}
-          />
-          The 3D cube follows my hands
-        </label>
-        <div class="actions start">
-          {/* On narrow screens there is no room for these in the header. */}
-          <button type="button" class="narrow-only" disabled={connecting.value || (!cube.value && !canConnect)} onClick={cube.value ? disconnect : connectHere}>
-            {cube.value ? 'Disconnect' : 'Connect cube'}
-          </button>
-          <Battery />
-          <button type="button" disabled={!cube.value} onClick={resetView}>
-            Reset view
-          </button>
-          <button type="button" disabled={!cube.value} onClick={mark}>
-            Mark as solved
-          </button>
-        </div>
-        <p class="muted">
-          Reset the view while you hold the cube the way the app asks for. If the colours don't match your cube, solve it
-          and mark it as solved.
-        </p>
-      </section>
+        </small>
+      </Switch>
+    </section>
+  );
+}
+
+function Cube() {
+  const { followRotation } = settings.value;
+  return (
+    <section>
+      <Switch
+        isOn={followRotation}
+        onChange={() => {
+          changeSettings({ followRotation: !followRotation });
+          liveView().view.ignoreGyro();
+        }}
+      >
+        The 3D cube follows my hands
+        <small>If it doesn't match your cube, tap the name or the battery of your cube at the top. There you can reset the view or mark the cube as solved.</small>
+      </Switch>
       {canEnter() && (
-        // The header has no room for this on narrow screens.
-        <section class="narrow-only">
-          <h3>Guest</h3>
-          <p class="muted">While somebody else is solving, nothing counts for you.</p>
-          <div class="actions start">
-            <button
-              type="button"
-              onClick={() => {
-                settingsOpen.value = false;
-                enter();
-              }}
-            >
-              Somebody else is solving
-            </button>
-          </div>
-        </section>
+        <button
+          type="button"
+          class="setting"
+          onClick={() => {
+            settingsOpen.value = false;
+            enter();
+          }}
+        >
+          <span>
+            Somebody else is solving
+            <small>Then nothing counts for you</small>
+          </span>
+          <Icon name="open" />
+        </button>
       )}
-      <DataSection />
-      <p class="muted">Auf {version}</p>
-    </Dialog>
+    </section>
   );
 }
 
@@ -175,7 +167,7 @@ function DataSection() {
 
   return (
     <section>
-      <h3>Your data</h3>
+      <h3>Backup</h3>
       <p class="muted">
         The app writes a backup to the <code>backups</code> folder next to it every day, in case Chrome's data gets deleted.
         {at && ` Last one at ${at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}: `}
@@ -222,7 +214,7 @@ function SecondPlace() {
   };
   return (
     <div class="second-place">
-      <h4>Second place</h4>
+      <h3>Second place</h3>
       {second && !isChoosing ? (
         <>
           <p class="muted">

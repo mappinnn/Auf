@@ -199,7 +199,7 @@ describe('Case Rush on the page', () => {
     await wait(1500);
     await sign('B', 4);
     expect(rush.rushRun.value).toBeNull();
-    expect(route.trainArea.value).toBe('game');
+    expect(route.page.value).toBe('games/case-rush');
   });
 
   it('opens the details of a round with the cube, and closes them again', async () => {

@@ -43,7 +43,7 @@ export function Difference({ time, usual }: { time: number; usual: number }) {
   const isFaster = time < usual;
   return (
     <span class={`difference ${isFaster ? 'good' : 'bad'}`}>
-      {isFaster ? '▼' : '▲'} {(by / 1000).toFixed(1)} s {isFaster ? 'faster' : 'slower'}
+      {isFaster ? '▼' : '▲'} {(by / 1000).toFixed(1)} s<span class="faster"> {isFaster ? 'faster' : 'slower'}</span>
     </span>
   );
 }

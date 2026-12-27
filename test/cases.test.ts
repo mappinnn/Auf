@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { HOLDS } from '../src/cube/geometry';
-import { broughtBack, cardBefore, casesInSolves, reviewCards, usualTime } from '../src/data/cases';
+import { broughtBack, cardBefore, casesInSolves, reviewCards, solvedWhole, usualTime } from '../src/data/cases';
 import type { Attempt } from '../src/data/records';
 import { attempts, cards, solves } from '../src/data/store';
 import { createRecording, readRecording } from '../src/timer/recording';
 import type { Solve } from '../src/timer/stats';
 import { dayOf, startOfDay, type Card } from '../src/train/review';
-import { CROSS, F_SUNE, HEADLIGHTS, LINE, PAIRS, solveWith, UA } from './solveWith';
+import { CROSS, F_SUNE, HEADLIGHTS, LINE, PAIRS, solveWith, T_PERM, UA } from './solveWith';
 
 const DAY = 86_400_000;
 const NOON = new Date(2026, 2, 10, 12).getTime();
@@ -45,6 +45,21 @@ describe('reviews that learn from solves', () => {
     expect(cards.value.get(SUNE)).toEqual(card(10));
     solves.value = [];
     expect(reviewCards.value.get(SUNE)).toEqual(card(10));
+  });
+
+  it('bring it back after less in a fast solve', () => {
+    // At a third of the time, the solve takes about four seconds, and one and a half more are a lot.
+    const quick = (thinking: number): Solve => {
+      const { recording, time, ...rest } = solveOn(NOON, thinking);
+      const turns = readRecording(recording!);
+      const times = turns.map((turn) => turn.time / 3);
+      return { ...rest, time: time / 3, recording: createRecording(recording!.start, turns.map(({ turn }) => turn), times) };
+    };
+    attempts.value = [1, 2, 3].map((days) => attemptOn(NOON - days * DAY, { execution: 600 }));
+    solves.value = [quick(3000)];
+    expect(broughtBack.value.size).toBe(0);
+    solves.value = [quick(6000)];
+    expect(broughtBack.value.has(SUNE)).toBe(true);
   });
 
   it('leave a case alone that was fine', () => {
@@ -91,5 +106,24 @@ describe('reviews that learn from solves', () => {
     cards.value = new Map();
     solves.value = [solveOn(NOON, 8000)];
     expect(reviewCards.value.size).toBe(0);
+  });
+});
+
+describe('cases known from solves', () => {
+  const solveOf = (parts: string[], i: number): Solve => {
+    const { recording } = solveWith([CROSS, ...PAIRS, ...parts], HOLDS[0]);
+    return { id: `s${i}`, date: new Date(NOON + i).toISOString(), time: 20_000, turns: 60, penalty: 'none', scramble: '', recording };
+  };
+
+  it('are those of somebody who solves OLL and PLL in one look each', () => {
+    solves.value = Array.from({ length: 9 }, (_, i) => solveOf([F_SUNE, T_PERM], i));
+    expect(solvedWhole.value.size).toBe(0);
+    solves.value = Array.from({ length: 10 }, (_, i) => solveOf([F_SUNE, T_PERM], i));
+    expect([...solvedWhole.value].sort()).toEqual(['oll-27', 'pll-t']);
+  });
+
+  it('are not those that came up by luck with 2-look', () => {
+    solves.value = Array.from({ length: 20 }, (_, i) => solveOf(i % 4 ? [LINE, F_SUNE, HEADLIGHTS, UA] : [F_SUNE, T_PERM], i));
+    expect(solvedWhole.value.size).toBe(0);
   });
 });

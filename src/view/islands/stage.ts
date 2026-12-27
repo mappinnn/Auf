@@ -7,6 +7,8 @@ import { IslandShow } from './show';
 const LONGEST_STEP = 0.05;
 /** A frame at 60 per second may take a little longer before the picture gets coarser. */
 const SLOW = 1 / 52;
+/** A frame counts for this much at most, in seconds. */
+const LONGEST_WAIT = 0.12;
 
 /** Draws the islands into a page, as long as it is there. */
 export class IslandStage {
@@ -60,8 +62,9 @@ export class IslandStage {
 
   /** Draws fewer pixels if the computer is too slow. */
   private keepUp(seconds: number): void {
-    if (seconds > 0.12 || document.hidden) return;
-    this.slowFor = Math.max(0, this.slowFor + (seconds > SLOW ? seconds : -seconds * 0.5));
+    if (document.hidden) return;
+    // A single long break says nothing, many of them do.
+    this.slowFor = Math.max(0, this.slowFor + (seconds > SLOW ? Math.min(seconds, LONGEST_WAIT) : -seconds * 0.5));
     if (this.slowFor < 1.5 || this.sharpness <= 1) return;
     this.sharpness = Math.max(1, this.sharpness * 0.8);
     this.slowFor = 0;

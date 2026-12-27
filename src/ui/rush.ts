@@ -7,7 +7,7 @@ import type { GameRound, RushSet } from '../data/records';
 import { addGame, games, place, settings } from '../data/store';
 import { casesOf, FEWEST, knownCases, rushPool } from '../game/cases';
 import { bestScore, rushRounds } from '../game/pace';
-import { OVERTIME, ROW, Rush } from '../game/rush';
+import { OVERTIME, Rush } from '../game/rush';
 import type { DrillResult } from '../train/drill';
 import { trainingHold } from '../train/hold';
 import { randomTarget, type TopTurns } from '../train/setup';
@@ -16,10 +16,11 @@ import { register, replaceOthers } from './asides';
 import { cube, isReceiving, notice, pretend, stopDemo, stopPretending, type TurnReceiver } from './cube';
 import { Hands } from './hands';
 import { tell } from './parts';
-import { goTo, trainArea } from './route';
+import { closeSong, endSong, raceSong, slipSong, startSong, tuneUp } from './raceMusic';
+import { goTo, leaveNow } from './route';
 import { scenery, showState } from './scenery';
 import { BREATH, Breather, SignListener, STILL } from './signs';
-import { play, playStreak } from './sound';
+import { play } from './sound';
 import { closeWindows, showCase, shownCase, shownRound } from './windows';
 
 export interface RushRun {
@@ -93,7 +94,9 @@ function update(): void {
 const change = (changes: Partial<RushRun>) => void (rushRun.value = { ...rushRun.value!, ...changes });
 
 const training = register({
+  isGame: true,
   isOpen: () => !!rushRun.value,
+  name: () => 'Case Rush',
   parting: () => '',
   close: endRush,
 });
@@ -102,8 +105,7 @@ export function startRush(): void {
   batch(() => {
     const parting = replaceOthers(training);
     if (parting) tell(parting);
-    trainArea.value = 'game';
-    goTo('train');
+    goTo('games/now');
     begin();
   });
 }
@@ -111,8 +113,10 @@ export function startRush(): void {
 export function endRush(): void {
   batch(() => {
     halt();
+    closeSong();
     rushRun.value = null;
     update();
+    leaveNow('games', 'games/case-rush');
   });
 }
 
@@ -154,6 +158,7 @@ function begin(): void {
     pretend(SOLVED, hold);
     signs.start();
   }
+  tuneUp();
   update();
 }
 
@@ -176,11 +181,15 @@ function count(left: number): void {
   batch(() => {
     if (left) {
       change({ countdown: left });
+      play('count');
       nextTimer = window.setTimeout(count, COUNT, left - 1);
     } else {
       nextTimer = 0;
       change({ countdown: null });
-      rushRun.value!.round.start(performance.now());
+      const { round } = rushRun.value!;
+      round.start(performance.now());
+      play('go', !!raceSong.value);
+      startSong({ left: () => round.left(performance.now()), isOpen: isTurning });
       watchTime();
       present();
     }
@@ -236,10 +245,7 @@ function finishCase(result: DrillResult): void {
   tail = { left: lineUp(drill), until: performance.now() + SWAP + TAIL };
   const answer = round.solve(performance.now(), isHelped, result);
   if (answer === 'helped') change({ note: 'Solved with help, so this one has no point.' });
-  else {
-    scenery?.full();
-    if (settings.value.gameSound) void playStreak(round.streak, ROW);
-  }
+  else scenery?.full();
   goOn();
 }
 
@@ -277,7 +283,8 @@ export function restart(note = ''): void {
     const wasRevealed = drill.revealed;
     round.miss();
     scenery?.miss();
-    if (settings.value.gameSound) void play('missed');
+    slipSong();
+    play('broken', !!raceSong.value);
     change({ note });
     if (round.check(performance.now())) return finish();
     hands.show(taskFor(round.current!), start, hold);
@@ -311,11 +318,13 @@ function watchTime(): void {
   endTimer = window.setTimeout(checkTime, round.isOvertime(now) ? OVERTIME : round.left(now));
 }
 
+/** Whoever is in the middle of a case may finish it. */
+const isTurning = () => drill.phase === 'case' && drill.started && !drill.revealed;
+
 function checkTime(): void {
   const { round } = rushRun.value!;
   batch(() => {
-    const isTurning = drill.phase === 'case' && drill.started && !drill.revealed;
-    if (round.check(performance.now(), isTurning)) finish();
+    if (round.check(performance.now(), isTurning())) finish();
     else {
       watchTime();
       update();
@@ -326,6 +335,9 @@ function checkTime(): void {
 function finish(): void {
   const { round, set } = rushRun.value!;
   halt();
+  endSong();
+  // A song has an end of its own.
+  if (!raceSong.value) play('over');
   const { score, longest, mistakes, length, times, missed, tries } = round;
   const result: GameRound = {
     id: crypto.randomUUID(),

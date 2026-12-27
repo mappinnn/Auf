@@ -16,11 +16,12 @@ Chrome.
 - Replays every solve in 3D and shows long pauses, wrong turns and shorter ways
 - Trains F2L, OLL and PLL (full and 2-look), with reviews based on spaced repetition
 - Teaches long algorithms in parts
-- Has extra modes for the cross, guided solves and short puzzles
+- Has trainings for the cross and the last layer, guided solves and short puzzles
 - Has three games: one for faster scrambles, one for the last layer, and one where you turn to the beat of the music
-- Keeps statistics for solves and for every algorithm
+- Keeps statistics for solves and for every algorithm, and shows how far you are from your goal
 
-During training, the app can be controlled with the cube. For example, U2 goes to the next case.
+During training, the app can be controlled with the cube. For example, U2 goes to the next case. The pages also fit a
+narrow window.
 
 ## Installation
 
@@ -74,49 +75,56 @@ All pictures show sample data.
     </td>
     <td width="50%">
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/images/statistics-dark.webp">
-        <img src="docs/images/statistics-light.webp" alt="Statistics page with averages and a graph of 200 solves">
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/progress-dark.webp">
+        <img src="docs/images/progress-light.webp" alt="Progress page with averages and a graph of 200 solves">
       </picture>
-      <p align="center">Statistics</p>
+      <p align="center">Progress</p>
     </td>
   </tr>
   <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/algorithms-dark.webp">
+        <img src="docs/images/algorithms-light.webp" alt="Algorithms page with three picked cases of 2-look OLL">
+      </picture>
+      <p align="center">Algorithms</p>
+    </td>
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/images/review-dark.webp">
-        <img src="docs/images/review-light.webp" alt="Review of an F2L case with the times of the last weeks">
+        <img src="docs/images/review-light.webp" alt="Review of a case with the times of the last weeks">
       </picture>
       <p align="center">Algorithm review</p>
     </td>
+  </tr>
+  <tr>
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/images/guided-dark.webp">
-        <img src="docs/images/guided-light.webp" alt="Guided solve at the first pair, with its corner and edge highlighted">
+        <img src="docs/images/guided-light.webp" alt="Guided solve with the corner and edge of a pair highlighted">
       </picture>
       <p align="center">Guided solve</p>
     </td>
-  </tr>
-  <tr>
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/images/tunnel-dark.webp">
-        <img src="docs/images/tunnel-light.webp" alt="Scramble Tunnel with the next turns and cubes flying by">
+        <img src="docs/images/tunnel-light.webp" alt="Scramble Tunnel with the next turns and a tunnel of stickers">
       </picture>
       <p align="center">Scramble Tunnel</p>
     </td>
+  </tr>
+  <tr>
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/images/rush-dark.webp">
-        <img src="docs/images/rush-light.webp" alt="Case Rush with the next OLL case on the cube">
+        <img src="docs/images/rush-light.webp" alt="Case Rush with the next case on the cube and other cubes flying by">
       </picture>
       <p align="center">Case Rush</p>
     </td>
-  </tr>
-  <tr>
-    <td colspan="2" align="center">
+    <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/images/turn-tide-dark.webp">
-        <img src="docs/images/turn-tide-light.webp" width="50%" alt="Turn Tide with a cube on an island and the next turns on tiles in the water">
+        <img src="docs/images/turn-tide-light.webp" alt="Turn Tide with a cube on an island and the next turn in the water">
       </picture>
       <p align="center">Turn Tide</p>
     </td>

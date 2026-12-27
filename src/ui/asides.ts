@@ -44,6 +44,10 @@ export function keepApart<T>({ read, stop, write, fresh, back }: Aside<T>): () =
 /** Only one training at a time, because all of them use the same cube. Whoever starts one closes the others. */
 export interface Training {
   isOpen(): boolean;
+  /** Games end when somebody leaves them. Everything else waits. */
+  isGame?: boolean;
+  /** What is waiting, such as "Cross". */
+  name(): string;
   /** What to tell when another one takes its place. Empty if nothing gets lost. */
   parting(): string;
   close(): void;
@@ -65,5 +69,7 @@ export function replaceOthers(mine: Training): string {
   return words.join(' ');
 }
 
-/** Whether a training is under way, shown or waiting. */
-export const isTraining = (): boolean => trainings.some((training) => training.isOpen());
+/** Whether a training or a game is under way. */
+export const isBusy = (): boolean => trainings.some((training) => training.isOpen());
+/** What is trained at the moment, shown or waiting. */
+export const trainingNow = (): string | null => trainings.find((training) => !training.isGame && training.isOpen())?.name() ?? null;

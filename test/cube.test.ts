@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { FACES, HOLDS, rotateHold, type Hold } from '../src/cube/geometry';
-import { applyTurns, formatTurns, parseTurns, seenFrom, SOLVED } from '../src/cube/model';
+import { applyTurns, asMade, formatTurns, parseTurns, seenFrom, SOLVED } from '../src/cube/model';
 import { formatAlg, NotationError, parseAlg, performAlg, resolve } from '../src/cube/notation';
+import { isMixed } from '../src/cube/pieces';
 import { isReached } from '../src/cube/stages';
 import { isRealCube } from '../src/cube/validate';
 import Cube from '../src/vendor/cubejs/cube.js';
@@ -39,10 +40,47 @@ describe('turning the cube', () => {
   });
 });
 
+describe('the turns of a cube that tells quarter turns', () => {
+  const made = (quarters: string) => formatTurns(asMade(parseTurns(quarters)));
+
+  it('are put together to half turns', () => {
+    expect(made("R R U' U' F")).toBe('R2 U2 F');
+    // Both sides of a middle layer at the same time.
+    expect(made("R L' R L' U")).toBe('R2 L2 U');
+    expect(made('R U R')).toBe('R U R');
+    expect(made("R R R'")).toBe("R2 R'");
+  });
+
+  it('stay when they are taken back', () => {
+    expect(made("R R' U")).toBe("R R' U");
+    expect(made("L U B B' U' L'")).toBe("L U B B' U' L'");
+  });
+});
+
+describe('a mixed cube', () => {
+  const after = (turns: string) => isMixed(applyTurns(SOLVED, parseTurns(turns)));
+
+  it('is far from solved', () => {
+    expect(after("R U2 F' L D B2 R' F L2 U' B D' R F2 L' U R2 B' D L")).toBe(true);
+    for (const turns of ['', 'R', "R U'", "R U F'", "R U F' L"]) expect(after(turns)).toBe(false);
+    // One algorithm is left, or the first two layers are.
+    expect(after("R U R' U R U2 R'")).toBe(false);
+    expect(after("R U R' U' L' U' L U B U B' U' F U2 F'")).toBe(false);
+  });
+
+  it('has no cross', () => {
+    // The cross at the bottom stays, whatever is done with the pairs.
+    const slots = "R U R' U' F' U' F U L U L' U2 B U' B' ";
+    expect(after(slots.repeat(5) + "R U' R' U L' U L")).toBe(false);
+  });
+});
+
 describe('notation', () => {
   it('reads brackets, repeats, wide turns and typographic quotes', () => {
     expect(formatAlg(parseAlg("(U R U’ R')3"))).toBe("U R U' R' U R U' R' U R U' R'");
     expect(formatAlg(parseAlg("Rw U2' [r’ F] R3"))).toBe("r U2 r' F R'");
+    // The keyboard of a phone writes capital letters.
+    expect(formatAlg(parseAlg("Y R U X2 Z'"))).toBe("y R U x2 z'");
   });
 
   it('explains what is wrong', () => {

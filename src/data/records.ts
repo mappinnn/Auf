@@ -5,7 +5,7 @@ import { isRealCube } from '../cube/validate';
 import { LEAST_DELAY, MOST_DELAY, USUAL_DELAY } from '../game/timing';
 import { STEP_IDS, type GuideStepId } from '../guide/steps';
 import { THEME_IDS, THEMES, type Theme } from '../tactics/themes';
-import { cleanRecording, type Recording } from '../timer/recording';
+import { cleanRecording, recounted, type Recording } from '../timer/recording';
 import type { Solve } from '../timer/stats';
 import type { Outcome } from '../train/drill';
 import type { LayerKind } from '../train/layer';
@@ -168,8 +168,12 @@ export interface GameRound {
     bpm: number;
     /** For every kind of turn: how often it came up, and how often it went wrong. */
     slips: Sums;
+    /** Missing in runs from before 1.9.0. Those were easier, so nobody can compare them with later ones. */
+    rules?: typeof HOP_RULES;
   };
 }
+/** Goes up when Turn Tide gets harder or easier. */
+export const HOP_RULES = 2;
 
 /** What the user decided about a case. */
 export interface Choice {
@@ -217,8 +221,10 @@ export interface Settings {
   tactics: Theme | 'mix';
   /** The time to reach, in milliseconds. */
   goal: number;
-  /** Tones in Scramble Tunnel and Case Rush. */
-  gameSound: boolean;
+  /** Short sounds, such as the one for a new best time. */
+  sounds: boolean;
+  /** Music in Scramble Tunnel and Case Rush. */
+  gameMusic: boolean;
   /** Music in Turn Tide. */
   hopMusic: boolean;
   /** How many milliseconds after the beat the turns of somebody who is right on it arrive there. */
@@ -250,15 +256,16 @@ export const DEFAULT_SETTINGS: Settings = {
   guide: 'look',
   tactics: 'mix',
   goal: 60_000,
-  gameSound: false,
+  sounds: true,
+  gameMusic: true,
   hopMusic: true,
   hopDelay: USUAL_DELAY,
   rush: 'two',
   rushKnown: false,
 };
 
-/** Goals between 10 seconds and 10 minutes make sense. */
-export const LEAST_GOAL = 10_000;
+/** Goals between 3 seconds and 10 minutes make sense. */
+export const LEAST_GOAL = 3000;
 export const MOST_GOAL = 600_000;
 
 export interface Data {
@@ -297,7 +304,7 @@ export function readSolve(value: unknown): Solve | null {
   const { id, date, time, penalty, scramble, scrambled, turns, recording: given } = (value ?? {}) as Solve;
   if (!isText(id) || !id || !isDate(date) || !isTime(time) || !isAmount(turns)) return null;
   const recording = cleanRecording(given);
-  return {
+  return recounted({
     id,
     date,
     time,
@@ -306,7 +313,7 @@ export function readSolve(value: unknown): Solve | null {
     ...(isTime(scrambled) ? { scrambled } : {}),
     turns,
     ...(recording ? { recording } : {}),
-  };
+  });
 }
 
 export function readAttempt(value: unknown): Attempt | null {
@@ -316,7 +323,7 @@ export function readAttempt(value: unknown): Attempt | null {
   if (!isOneOf(mode, ['train', 'review']) || !isOneOf(outcome, ['solved', 'detour', 'helped', 'guided'])) return null;
   if (!isAmount(recognition) || !isTime(execution) || !isAmount(turns)) return null;
   const card = readCard(before);
-  return {
+  return recounted({
     id, date, caseId, mode, outcome, recognition, execution, turns,
     ...(isOneOf(grade, ['again', 'hard', 'good', 'easy']) ? { grade } : {}),
     ...(before === null || card?.caseId === caseId ? { before: card } : {}),
@@ -325,7 +332,7 @@ export function readAttempt(value: unknown): Attempt | null {
     ...(isText(layer) && layer ? { layer } : {}),
     ...(isAmount(finish) ? { finish } : {}),
     ...recordingsOf(value),
-  };
+  });
 }
 
 export function readCard(value: unknown): Card | null {
@@ -340,12 +347,12 @@ export function readCross(value: unknown): CrossTry | null {
   if (!isText(id) || !id || !isDate(date) || !isText(session) || !isOneOf(cross, FACES)) return null;
   if (!Number.isInteger(level) || !LEVELS[level] || !isAmount(best) || !isAmount(turns) || !isTime(time)) return null;
   if (!isOneOf(outcome, ['solved', 'helped', 'missed'])) return null;
-  return {
+  return recounted({
     id, date, session, cross, level, best, turns, time, outcome,
     ...(isRepeat === true ? { isRepeat } : {}),
     ...(isBlind === true ? { isBlind } : {}),
     ...recordingsOf(value),
-  };
+  });
 }
 
 export function readGuided(value: unknown): GuidedSolve | null {
@@ -387,7 +394,8 @@ export function readGame(value: unknown): GameRound | null {
   const round = { id, date, score, streak, mistakes, time, turns: readSums(turns, isTurn) };
   if (hop !== undefined) {
     if (![hop?.hits, hop?.solves, hop?.bpm].every(isAmount)) return null;
-    return { ...round, hop: { hits: hop.hits, solves: hop.solves, bpm: hop.bpm, slips: readSums(hop.slips, isTurn) } };
+    const { hits, solves, bpm, slips, rules } = hop;
+    return { ...round, hop: { hits, solves, bpm, slips: readSums(slips, isTurn), ...(rules === HOP_RULES && { rules }) } };
   }
   if (rush === undefined) return round;
   // Without knowing which cases came up, its score can't be compared with others.
@@ -434,7 +442,7 @@ const LEVEL_NUMBERS = LEVELS.map((_, i) => i);
 export function readSettings(value: unknown): Settings {
   const given = (typeof value === 'object' && value ? value : {}) as Partial<Settings>;
   const defaults = DEFAULT_SETTINGS;
-  const flag = (key: 'inspection' | 'inspectionCalls' | 'followRotation' | 'basicGrip' | 'showAlg' | 'trainAnyAngle' | 'reviewAnyAngle' | 'gameSound' | 'hopMusic' | 'rushKnown') =>
+  const flag = (key: 'inspection' | 'inspectionCalls' | 'followRotation' | 'basicGrip' | 'showAlg' | 'trainAnyAngle' | 'reviewAnyAngle' | 'sounds' | 'gameMusic' | 'hopMusic' | 'rushKnown') =>
     typeof given[key] === 'boolean' ? given[key] : defaults[key];
   return {
     inspection: flag('inspection'),
@@ -458,7 +466,8 @@ export function readSettings(value: unknown): Settings {
     guide: isOneOf(given.guide, ['ask', 'look', 'turns']) ? given.guide! : defaults.guide,
     tactics: isOneOf(given.tactics, ['mix', ...THEME_IDS]) ? given.tactics! : defaults.tactics,
     goal: isAmount(given.goal) ? Math.min(MOST_GOAL, Math.max(LEAST_GOAL, Math.round(given.goal / 1000) * 1000)) : defaults.goal,
-    gameSound: flag('gameSound'),
+    sounds: flag('sounds'),
+    gameMusic: flag('gameMusic'),
     hopMusic: flag('hopMusic'),
     hopDelay: Number.isFinite(given.hopDelay) ? Math.min(MOST_DELAY, Math.max(LEAST_DELAY, Math.round(given.hopDelay!))) : defaults.hopDelay,
     rush: isOneOf(given.rush, RUSH_SETS) ? given.rush! : defaults.rush,

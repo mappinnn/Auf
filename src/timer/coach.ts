@@ -1,6 +1,7 @@
 import type { AlgCase } from '../algs/library';
-import { wayOf, type Breakdown, type Step, type StepId } from './breakdown';
-import { totalOf, type Pause } from './pauses';
+import { STAGE_NAMES, STAGES, stageTimes, wayOf, type Breakdown, type StageId, type Step, type StepId } from './breakdown';
+import { noticeable, totalOf, type Pause } from './pauses';
+import { meanValue } from './progress';
 
 /** Looks at a single solve like somebody who sits next to you: what went well, and the one thing to change. */
 
@@ -9,7 +10,7 @@ export type Topic = 'cross' | 'flow' | 'last-layer' | 'case' | 'detour';
 export type Exercise =
   | { kind: 'cross' }
   | { kind: 'cases'; ids: string[] }
-  | { kind: 'set'; set: 'oll2' | 'pll2' }
+  | { kind: 'set'; set: 'oll2' | 'pll2' | 'oll' | 'pll' }
   | { kind: 'layers' }
   /** Look at this moment of the solve again. */
   | { kind: 'replay'; index: number };
@@ -46,9 +47,11 @@ export interface Knowledge {
 const seconds = (ms: number) => (ms / 1000).toFixed(1);
 const plural = (number: number, noun: string) => `${number} ${number === 1 ? noun : `${noun}s`}`;
 
-/** Finding the case and turning it, for somebody who has just learned the algorithms. */
+/** Finding the case and turning it, for somebody who has just learned the algorithms. Fast solvers need a part of it. */
 const LOOK = 1500;
 const FIRST_TIME = 5000;
+/** Nobody has to turn a case faster than this without having trained it. */
+const FAST_ENOUGH = 1500;
 /** A last layer has so many cases on average with 2-look OLL and PLL. The others are solved by luck. */
 const LOOKS = 3.6;
 /** One or two turns more than the shortest way are fine. */
@@ -57,8 +60,6 @@ const SPARE_TURNS = 2;
 const LESS_STANDING = 0.5;
 /** A pair rarely takes more turns, even with a detour. */
 const LONG_PAIR = 14;
-/** Less isn't worth a word. */
-const WORTH = 1000;
 
 const ahead: Partial<Record<StepId, string>> = {
   f2l: 'Turn more slowly, but without stopping: while one pair goes in, your eyes look for the next.',
@@ -79,16 +80,19 @@ const NAMES: Partial<Record<StepId, string>> = {
 };
 
 /** Everything that could have been faster, the most promising first. */
-export function adviceFor({ breakdown, pauses, bestCross }: SolveFacts, { timeOf, known, all }: Knowledge): Advice[] {
+export function adviceFor({ time: total, breakdown, pauses, bestCross }: SolveFacts, { timeOf, known, all }: Knowledge): Advice[] {
   const list: Advice[] = [];
   const { steps, cases, hasLooks } = breakdown;
+  /** Less isn't worth a word. */
+  const worth = noticeable(total);
+  const pace = worth / 1000;
   const step = (id: StepId) => steps.find((item) => item.id === id);
   const time = ({ start, end }: Pick<Step, 'start' | 'end'>) => end - start;
   const standing = (id: StepId) => totalOf(pauses.filter((pause) => pause.step === id));
 
   const cross = steps[0];
   const standsInCross = standing('cross');
-  if (cross.turns > bestCross + SPARE_TURNS || standsInCross > 2 * WORTH) {
+  if (cross.turns > bestCross + SPARE_TURNS || standsInCross > 2 * worth) {
     const detour = cross.turns > bestCross ? time(cross) * (1 - (bestCross + 1) / cross.turns) : 0;
     const isLong = cross.turns > bestCross + SPARE_TURNS;
     list.push({
@@ -143,7 +147,7 @@ export function adviceFor({ breakdown, pauses, bestCross }: SolveFacts, { timeOf
 
   if (hasLooks) {
     const slowest = cases
-      .map((look) => ({ look, late: time(look) - LOOK - (timeOf(look.algCase) ?? FIRST_TIME * 0.7) }))
+      .map((look) => ({ look, late: time(look) - LOOK * pace - (timeOf(look.algCase) ?? Math.max(FAST_ENOUGH, FIRST_TIME * 0.7 * pace)) }))
       .reduce<{ look: (typeof cases)[0]; late: number } | null>((a, b) => (!a || b.late > a.late ? b : a), null);
     if (slowest && slowest.late > 0) {
       const { algCase } = slowest.look;
@@ -171,7 +175,7 @@ export function adviceFor({ breakdown, pauses, bestCross }: SolveFacts, { timeOf
       exercise: { kind: 'replay', index: long.from },
     });
   }
-  return list.filter(({ saves }) => saves >= WORTH).sort((a, b) => b.saves - a.saves);
+  return list.filter(({ saves }) => saves >= worth).sort((a, b) => b.saves - a.saves);
 }
 
 /** Something else is still worth hearing if it brings at least this share of the first. */
@@ -211,12 +215,32 @@ export function praiseFor(now: SolveFacts, earlier: SolveFacts[], last: number |
     const best = Math.min(...before);
     if (before.length && time < best) found.push({ gain: (best - time) / best, text: `Your fastest ${WORDS[step.id]} ${range}: ${seconds(time)} s.` });
   });
-  const share = ({ pauses, time }: SolveFacts) => totalOf(pauses) / time;
-  const calm = Math.min(...earlier.map(share));
-  if (share(now) < calm) found.push({ gain: calm - share(now), text: `${last === null ? 'You have never stood still so little' : `You stood still less than in the last ${last} solves`}: ${Math.round(share(now) * 100)}% of the time.` });
+  // In a faster solve, shorter stops count as well. Two solves can only be compared by the stops that count in both.
+  const share = ({ pauses, time }: SolveFacts, atLeast = 0) => totalOf(pauses.filter((pause) => pause.time >= atLeast)) / time;
+  const calmer = Math.min(
+    ...earlier.map((other) => {
+      const atLeast = noticeable(Math.max(now.time, other.time));
+      return share(other, atLeast) - share(now, atLeast);
+    }),
+  );
+  if (calmer > 0) found.push({ gain: calmer, text: `${last === null ? 'You have never stood still so little' : `You stood still less than in the last ${last} solves`}: ${Math.round(share(now) * 100)}% of the time.` });
   const fewest = Math.min(...earlier.map(({ turns }) => turns));
   if (now.turns < fewest) found.push({ gain: (fewest - now.turns) / fewest, text: `Your fewest turns ${range}: ${now.turns}.` });
   return found.length ? found.reduce((a, b) => (b.gain > a.gain ? b : a)).text : null;
+}
+
+const LATEST = 12;
+/** So many times as long as usual, and nobody would call a solve smooth. */
+const MUCH_SLOWER = 1.15;
+
+/** What to say if there is no advice and nothing to praise. */
+export function remarkOn(now: SolveFacts, earlier: SolveFacts[]): string {
+  const latest = earlier.slice(-LATEST);
+  if (latest.length < COMPARE_FROM || now.time < meanValue(latest.map(({ time }) => time)) * MUCH_SLOWER) return 'Nothing stands out. That was a smooth solve.';
+  const times = stageTimes(now.breakdown);
+  const usual = (stage: StageId) => meanValue(latest.map(({ breakdown }) => stageTimes(breakdown)[stage]));
+  const lost = STAGES.reduce((a, b) => (times[b] - usual(b) > times[a] - usual(a) ? b : a));
+  return `Slower than usual, most of it in the ${STAGE_NAMES[lost].toLowerCase()}: ${seconds(times[lost])} s instead of ${seconds(usual(lost))} s.`;
 }
 
 const WORDS: Record<StepId, string> = {

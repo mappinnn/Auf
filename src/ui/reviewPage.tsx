@@ -1,191 +1,140 @@
 import { signal } from '@preact/signals';
-import { SETS, type AlgCase, type AlgSet, type SetId } from '../algs/library';
+import { setById, type SetId } from '../algs/library';
 import { broughtBack, reviewCards } from '../data/cases';
-import { deck, isInDeck } from '../data/deck';
-import { attempts, cards, changeSettings, settings } from '../data/store';
+import { deck, deckSets } from '../data/deck';
+import { settings } from '../data/store';
 import { dayOf, describeDue } from '../train/review';
-import { CasePicture, groupName } from './casePicture';
-import { finished, nextReview, openReviews, queue, run, startReview } from './drill';
-import { DrillScreen, Grading } from './drillScreen';
-import { ReviewForecast } from './forecast';
-import { Icon } from './parts';
-import { changeReviews } from './reviews';
-import { SessionReport } from './sessionReport';
 import { clock } from './clock';
+import { openReviews, queue, runs, startReview } from './drill';
+import { ReviewForecast } from './forecast';
+import { GoLink, HowItWorks, PageHead } from './pageParts';
+import { Picker } from './parts';
+import { follow, goTo } from './route';
 import { count, listOf } from './text';
 
+/** How much there is to review today, and what comes after it. */
 export function ReviewPage() {
-  if (run.value?.mode === 'review') return <DrillScreen />;
-  if (finished.value?.mode === 'review') return <Summary />;
-  return <Overview />;
-}
-
-function Summary() {
-  const { id, mode, title } = finished.value!;
-  const session = { id, mode, attempts: attempts.value.filter((attempt) => attempt.session === id) };
-  if (session.attempts.length === 0) return <Overview />;
-  return (
-    <SessionReport
-      session={session}
-      title={title}
-      actions={
-        <>
-          {openReviews.value > 0 && (
-            <button type="button" class="primary" onClick={startReview}>
-              Go on, {count(openReviews.value, 'case')} left
-            </button>
-          )}
-          <button type="button" onClick={() => void (finished.value = null)}>
-            Back to your reviews
-          </button>
-          <Grading isOpen />
-        </>
-      }
-    />
-  );
-}
-
-function Overview() {
-  const { learning, due, fresh } = queue.value;
-  const total = openReviews.value;
-  const size = deck.value.length;
   const known = deck.value.flatMap((item) => reviewCards.value.get(item.id) ?? []);
   const slow = deck.value.filter(({ id }) => broughtBack.value.has(id)).map(({ label }) => label);
-  const next = known.filter((card) => dayOf(card.due) > dayOf(clock.value)).sort((a, b) => a.due - b.due)[0];
-
+  const sets = deckSets.value.filter((cases) => cases.length > 0).length;
+  const { newPerDay } = settings.value;
   return (
     <main class="page review">
-      <div class="page-head">
-        <h1>{total ? `${count(total, 'case')} to review` : size ? 'All done for today' : 'Your review deck is empty'}</h1>
-        <p>
-          {size === 0
-            ? 'Choose what you want to learn below: whole sets or single cases.'
-            : 'Solve a case from memory and it comes back after a longer break each time: 1 day, 3 days, 8 days and so on. Miss it and it comes back within minutes.'}
-        </p>
-      </div>
-
-      {total > 0 && (
-        <div class="review-start">
-          <dl class="counts">
-            <div>
-              <dt>New</dt>
-              <dd>{fresh.length}</dd>
-            </div>
-            <div>
-              <dt>Learning</dt>
-              <dd>{learning.length}</dd>
-            </div>
-            <div>
-              <dt>Due</dt>
-              <dd>{due.length}</dd>
-            </div>
-          </dl>
-          <button type="button" class="primary big" onClick={startReview}>
-            Start review
-          </button>
-        </div>
-      )}
-      {total === 0 && next && <p>Next review {describeDue(next, clock.value)}.</p>}
+      <PageHead />
+      <Today />
       {slow.length > 0 && (
-        <p class="muted">
+        <p class="muted aside-note">
           {listOf(slow)} {slow.length === 1 ? 'comes back sooner, because it was' : 'come back sooner, because they were'} slow in a solve.
         </p>
       )}
-
-      <div class="columns">
-        {known.length > 0 && <ReviewForecast />}
-        <DeckSettings />
-      </div>
+      {known.length > 0 && <Coming />}
+      <GoLink to="review/deck" title="Your deck">
+        {deck.value.length ? `${count(deck.value.length, 'case')} from ${count(sets, 'set')}, ${newPerDay ? `${count(newPerDay, 'new one')} per day` : 'no new ones'}` : 'Choose what you want to learn'}
+      </GoLink>
+      <HowItWorks>
+        <p>Solve a case from memory and it comes back after a longer break each time: 1 day, 3 days, 8 days and so on. Miss it and it comes back within minutes.</p>
+        <p>After each case you can say how well you knew it. A case that was slow in one of your solves comes back on the day after.</p>
+      </HowItWorks>
     </main>
   );
 }
 
-/** The set whose cases are listed. */
-const openSet = signal<SetId | null>(null);
-
-function DeckSet({ set }: { set: AlgSet }) {
-  const all = set.cases.length;
-  const asked = set.cases.filter((item) => isInDeck(item.id));
-  const started = asked.filter((item) => cards.value.has(item.id)).length;
-  const isOpen = openSet.value === set.id;
-  const isPart = asked.length > 0 && asked.length < all;
-  const toggle = () =>
-    changeReviews(set.cases.map((item) => item.id), asked.length < all, isPart ? `All ${all} cases of ${set.name} are in your reviews now.` : '');
+function Today() {
+  const { learning, due, fresh } = queue.value;
+  const total = openReviews.value;
+  if (deck.value.length === 0) {
+    return (
+      <section class="panel lead">
+        <div>
+          <h2>Your deck is empty</h2>
+          <p>Choose what you want to learn: whole sets or single cases.</p>
+        </div>
+        <div class="actions">
+          <button type="button" class="primary" onClick={() => goTo('review/deck')}>
+            Choose cases
+          </button>
+        </div>
+      </section>
+    );
+  }
+  if (runs.value.review) {
+    return (
+      <section class="panel lead">
+        <div>
+          <h2>Your review is waiting</h2>
+          {total > 0 && <p>{count(total, 'case')} left for today.</p>}
+        </div>
+        <div class="actions">
+          <button type="button" class="primary big" onClick={() => follow('review/now')}>
+            Go on
+          </button>
+        </div>
+      </section>
+    );
+  }
+  if (total === 0) {
+    const known = deck.value.flatMap((item) => reviewCards.value.get(item.id) ?? []);
+    const next = known.filter((card) => dayOf(card.due) > dayOf(clock.value)).sort((a, b) => a.due - b.due)[0];
+    return (
+      <section class="panel lead">
+        <div>
+          <h2>All done for today</h2>
+          {next && <p>Next review {describeDue(next, clock.value)}.</p>}
+        </div>
+      </section>
+    );
+  }
+  const parts: [string, number][] = [
+    ['new', fresh.length],
+    ['learning', learning.length],
+    ['due', due.length],
+  ];
   return (
-    <li>
-      <div class="deck-set">
-        <label class="check">
-          <input type="checkbox" checked={asked.length === all} indeterminate={isPart} onChange={toggle} />
-          {set.name}
-        </label>
-        <small>{started > 0 && `${started} started`}</small>
-        <button type="button" class="quiet" aria-expanded={isOpen} aria-label={`Cases of ${set.name}, ${asked.length} of ${all} chosen`} onClick={() => void (openSet.value = isOpen ? null : set.id)}>
-          {asked.length ? `${asked.length} of ${all}` : count(all, 'case')}
-          <Icon name="open" />
+    <section class="panel lead to-review">
+      <b class="big-number" aria-hidden="true">
+        {total}
+      </b>
+      <div>
+        <h2>
+          <span class="hidden-text">{total} </span>
+          {total === 1 ? 'case' : 'cases'} to review
+        </h2>
+        <ul class="counts">
+          {parts.map(([name, number]) => (
+            <li key={name}>
+              <b>{number}</b> {name}
+            </li>
+          ))}
+        </ul>
+      </div>
+      <div class="actions">
+        <button type="button" class="primary big" onClick={startReview}>
+          Start review
         </button>
       </div>
-      {isOpen && set.groups.map((group) => (
-        <section class="deck-group" key={group.name}>
-          {set.groups.length > 1 && <h3>{groupName(group.name)}</h3>}
-          <div class="deck-cases">
-            {group.cases.map((item) => (
-              <DeckCase key={item.id} item={item} />
-            ))}
-          </div>
-        </section>
-      ))}
-    </li>
-  );
-}
-
-function DeckCase({ item }: { item: AlgCase }) {
-  const isAsked = isInDeck(item.id);
-  return (
-    <label class="deck-case">
-      <input type="checkbox" checked={isAsked} onChange={() => changeReviews([item.id], !isAsked)} />
-      <CasePicture item={item} size={56} />
-      <span>{item.name}</span>
-      <small>{isAsked && nextReview(item)}</small>
-    </label>
-  );
-}
-
-function DeckSettings() {
-  const { newPerDay, setup, reviewAnyAngle } = settings.value;
-  return (
-    <section class="panel deck">
-      <h2>Your deck</h2>
-      <ul class="deck-sets">
-        {SETS.map((set) => (
-          <DeckSet key={set.id} set={set} />
-        ))}
-      </ul>
-      <label class="number">
-        New cases per day
-        <input
-          type="number"
-          min="0"
-          max="200"
-          value={newPerDay}
-          onChange={(event) => {
-            const value = Math.round(Number(event.currentTarget.value));
-            if (Number.isFinite(value)) changeSettings({ newPerDay: Math.min(200, Math.max(0, value)) });
-            event.currentTarget.value = String(settings.value.newPerDay);
-          }}
-        />
-      </label>
-      <div class="checks column">
-        <label>
-          <input type="checkbox" checked={setup === 'screen'} onChange={() => changeSettings({ setup: setup === 'screen' ? 'cube' : 'screen' })} />
-          On screen only
-          <small>Without turning the cube to the case first</small>
-        </label>
-        <label>
-          <input type="checkbox" checked={reviewAnyAngle} onChange={() => changeSettings({ reviewAnyAngle: !reviewAnyAngle })} />
-          Any angle
-          <small>The top layer is turned at random</small>
-        </label>
-      </div>
     </section>
+  );
+}
+
+const forecastSet = signal<SetId | 'all'>('all');
+
+/** The next two weeks, for all sets or one of them. */
+function Coming() {
+  const sets = [...new Set(deck.value.filter(({ id }) => reviewCards.value.has(id)).map(({ set }) => set))];
+  const chosen = forecastSet.value !== 'all' && sets.includes(forecastSet.value) ? forecastSet.value : 'all';
+  return (
+    <ReviewForecast
+      set={chosen === 'all' ? undefined : chosen}
+      end={
+        sets.length > 1 && (
+          <Picker
+            label="Set"
+            value={chosen}
+            options={[['all', 'All sets'], ...sets.map((id): [SetId, string] => [id, setById(id).name])]}
+            onChange={(value) => void (forecastSet.value = value)}
+          />
+        )
+      }
+    />
   );
 }

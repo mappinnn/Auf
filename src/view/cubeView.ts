@@ -3,6 +3,7 @@ import { fromSensor, type Quaternion } from '../cube/rotation';
 import { FACELETS, FACES, NORMAL, type Face, type Hold } from '../cube/geometry';
 import { SOLVED, type Facelets, type Turn } from '../cube/model';
 import { FACE_COLORS } from './colors';
+import { Outline } from './outline';
 
 const TURN_MS = 110;
 /** Enough of an angle to see the top and the right side besides the front. */
@@ -10,7 +11,7 @@ const TILT = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.48, -0.58, 0)
 const FIELD_OF_VIEW = 26;
 const DISTANCE = 12.4;
 /** The gyro may drift this far before a position known for sure corrects it. */
-const DRIFT = THREE.MathUtils.degToRad(40);
+const DRIFT = 40;
 
 /** Pieces that don't matter at the moment fade towards this grey. */
 const FADED = new THREE.Color('#7d8488');
@@ -93,6 +94,8 @@ export class CubeView {
   private reading: THREE.Quaternion | null = null;
   private readonly resizing = new ResizeObserver(() => this.resize());
   private frame = 0;
+  private readonly ring = new Outline();
+  private ringAt = 0;
 
   constructor(private readonly host: HTMLElement) {
     this.materials = Object.fromEntries(
@@ -102,6 +105,7 @@ export class CubeView {
       FACES.map((face) => [face, new THREE.MeshLambertMaterial({ color: new THREE.Color(FACE_COLORS[face]).lerp(FADED, FADE) })]),
     );
     this.build();
+    this.cube.add(this.ring.group);
     this.resetOrientation();
     this.cube.quaternion.copy(this.orientation);
     this.scene.add(this.cube, new THREE.HemisphereLight('#ffffff', '#c4c8cc', 2.7));
@@ -167,6 +171,13 @@ export class CubeView {
     this.draw();
   }
 
+  /** Puts a line of light around the cube, or takes it away again. */
+  outline(isOn: boolean): void {
+    this.ring.show(isOn, new THREE.Color(getComputedStyle(this.host).getPropertyValue('--held').trim() || '#4bd388'));
+    this.ringAt = performance.now();
+    this.draw();
+  }
+
   /** Shows a position from another side at once, because the clock is running from the first moment. */
   place(facelets: Facelets, hold: Hold): void {
     this.reading = null;
@@ -216,8 +227,17 @@ export class CubeView {
   confirmHold(hold: Hold): void {
     this.hold = rotationOf(hold);
     if (!this.reading || !this.gyroToViewer) return this.resetOrientation();
-    const shown = this.gyroToViewer.clone().multiply(this.reading);
-    if (shown.angleTo(this.hold) > DRIFT) this.resetOrientation();
+    this.turnTo(hold);
+  }
+
+  /** Shows the cube as it is really held, unless it looks nearly like that already. How it should be held stays the same. */
+  turnTo(hold: Hold, near = DRIFT): void {
+    if (!this.reading || !this.gyroToViewer) return;
+    const held = rotationOf(hold);
+    if (this.gyroToViewer.clone().multiply(this.reading).angleTo(held) <= THREE.MathUtils.degToRad(near)) return;
+    this.gyroToViewer = held.clone().multiply(this.reading.clone().invert());
+    this.orientation.copy(TILT).multiply(held);
+    this.draw();
   }
 
   resetOrientation(): void {
@@ -295,6 +315,9 @@ export class CubeView {
       this.cube.quaternion.slerp(this.orientation, 0.35);
       this.draw();
     }
+    const at = performance.now();
+    if (this.ring.tick(Math.min((at - this.ringAt) / 1000, LONGEST_STEP), this.reducedMotion.matches)) this.draw();
+    this.ringAt = at;
     if (this.backdrop) {
       const now = performance.now();
       const { clientWidth: width, clientHeight: height } = this.host;

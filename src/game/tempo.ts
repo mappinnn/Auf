@@ -26,7 +26,9 @@ export class Tempo {
 
   /** From this beat on, the song has another tempo. Changes have to come in their order. */
   change(beat: number, bpm: number): void {
-    if (this.bpmAt(beat) !== bpm) this.marks.push({ beat, time: this.timeOf(beat), bpm });
+    if (this.bpmAt(beat) === bpm) return;
+    const mark = { beat, time: this.timeOf(beat), bpm };
+    this.marks = [...this.marks.filter((one) => one.beat < beat), mark];
   }
 
   /** Takes back all changes after a beat. */

@@ -29,7 +29,7 @@ export function RoundDialog() {
   const all = games.value;
   const round = all.find(({ id, rush }) => rush && id === shownRound.value);
   // The dialog stays open from round to round, so the focus stays on the button.
-  useLayoutEffect(() => document.querySelector('.round-dialog')?.scrollTo(0, 0), [round]);
+  useLayoutEffect(() => document.querySelector('.round-dialog .dialog-body')?.scrollTo(0, 0), [round]);
   if (!round) return null;
   const { set, tries } = round.rush!;
   const rounds = rushRounds(all, set);
@@ -40,11 +40,28 @@ export function RoundDialog() {
   // The last case may have gone on for a moment after the time was up.
   const seconds = tries ? tries.reduce((sum, item) => sum + timeOf(item), 0) : round.time;
   return (
-    <Dialog class="wide round-dialog" title={count(round.score, 'case')} onClose={() => void (shownRound.value = '')}>
-      <p class="facts">
-        {formatDate(round.date)} · {SET_NAMES[set]} · {Math.round(seconds / 1000)} seconds
-        {best !== null && round.score > best && ' · Your best round'}
-      </p>
+    <Dialog
+      class="wide round-dialog"
+      title={count(round.score, 'case')}
+      about={
+        <>
+          {formatDate(round.date)} · {SET_NAMES[set]} · {Math.round(seconds / 1000)} seconds
+          {best !== null && round.score > best && ' · Your best round'}
+        </>
+      }
+      onClose={() => void (shownRound.value = '')}
+      footer={
+        <>
+          <StepButton to="before" label="Round before" isEnd={at === 0} onClick={() => void (shownRound.value = rounds[at - 1].id)} />
+          <StepButton to="after" label="Next round" isEnd={at === rounds.length - 1} onClick={() => void (shownRound.value = rounds[at + 1].id)} />
+          {ids.length > 0 && (
+            <button type="button" class="primary push" onClick={() => trainCases(ids, 'Slowest in Case Rush')}>
+              {ids.length === 1 ? 'Train this case' : `Train the slowest ${ids.length}`}
+            </button>
+          )}
+        </>
+      }
+    >
       <Figures round={round} others={others} averages={tries ? averagesOf(tries) : null} />
       {tries ? (
         <>
@@ -54,23 +71,6 @@ export function RoundDialog() {
       ) : (
         <p class="muted">This round is from before the app noted every case, so there are only averages.</p>
       )}
-      <footer>
-        <StepButton isEnd={at === 0} onClick={() => void (shownRound.value = rounds[at - 1].id)}>
-          Previous round
-        </StepButton>
-        <StepButton isEnd={at === rounds.length - 1} onClick={() => void (shownRound.value = rounds[at + 1].id)}>
-          Next round
-        </StepButton>
-        {ids.length > 0 && (
-          <button
-            type="button"
-            class="primary push"
-            onClick={() => trainCases(ids, 'Slowest in Case Rush')}
-          >
-            {ids.length === 1 ? 'Train this case' : `Train the slowest ${ids.length}`}
-          </button>
-        )}
-      </footer>
     </Dialog>
   );
 }

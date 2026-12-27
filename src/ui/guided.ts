@@ -10,10 +10,10 @@ import { easyAlg } from '../guide/pairs';
 import type { Recording } from '../timer/recording';
 import { trainingHold } from '../train/hold';
 import { AFTERWARDS, ALL_THE_WAY, HALF_WAY } from '../train/signs';
-import { KEEP, isTraining, keepApart, register, replaceOthers } from './asides';
+import { KEEP, isBusy, keepApart, register, replaceOthers } from './asides';
 import { cube, expectHold, facelets, highlight, isReceiving, learnPicture, learnTop, seenByUser, stopDemo, stopPretending, type TurnReceiver } from './cube';
 import { tell } from './parts';
-import { goTo, trainArea } from './route';
+import { goTo, leaveNow } from './route';
 import { SignListener } from './signs';
 import { SCRAMBLE_HOLD, scrambler } from './timer';
 
@@ -60,6 +60,7 @@ const newRun = (isAsIs = false): GuidedRun => ({ id: crypto.randomUUID(), isAsIs
 
 const training = register({
   isOpen: () => !!guidedRun.value,
+  name: () => 'Guided solve',
   parting: () => (guidedRun.value!.result || !course.steps.length ? '' : 'This replaces your guided solve.'),
   close: endGuided,
 });
@@ -68,8 +69,7 @@ export function startGuided(isAsIs = false): void {
   batch(() => {
     const parting = replaceOthers(training);
     if (parting) tell(parting);
-    trainArea.value = 'guided';
-    goTo('train');
+    goTo('train/now');
     course.stop();
     guidedRun.value = newRun(isAsIs);
     void prepare();
@@ -83,6 +83,7 @@ export function endGuided(): void {
     guidedRun.value = null;
     highlight(null);
     update();
+    leaveNow('train', 'train/guided');
   });
 }
 
@@ -287,9 +288,8 @@ globalThis.addEventListener?.('pagehide', () => {
 export function resumeGuided(): void {
   try {
     const { at, ...kept } = JSON.parse(sessionStorage.getItem(SAVED) ?? '{}');
-    if (!at || Date.now() - at > KEEP || isTraining()) return;
+    if (!at || Date.now() - at > KEEP || isBusy()) return;
     write(kept);
-    trainArea.value = 'guided';
   } catch {
     course.stop();
     guidedRun.value = null;

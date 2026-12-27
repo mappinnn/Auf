@@ -10,7 +10,7 @@ import { turnTopFirst } from '../train/guide';
 import { trainingHold } from '../train/hold';
 import { asSeenBy } from '../train/setup';
 import { isAlgOf, STEP_NAMES, type Breakdown, type Part, type Step, type StepId } from './breakdown';
-import { PAUSE, stillIn, type Pause } from './pauses';
+import { noticeable, stillIn, type Pause } from './pauses';
 import { readRecording, type RecordedTurn, type Recording } from './recording';
 
 /**
@@ -124,7 +124,7 @@ export function analyse(recording: Recording, breakdown: Breakdown, pauses: Paus
       if (step.id === 'cross') {
         const line = lineOf(step, null, bestCross(recording.start, cross, seen));
         for (const played of line.played) played.mark = markOf(states, played, cross);
-        // A wrong turn that was taken back at once doesn't make it longer, but it was one.
+        // Also a short cross isn't clean with a wrong turn in it.
         return [{ ...line, isClean: line.isClean && line.played.every(({ mark }) => mark !== 'away') }];
       }
       if (step.id === 'f2l' || step.id === 'corners' || step.id === 'middle') {
@@ -142,7 +142,7 @@ export function analyse(recording: Recording, breakdown: Breakdown, pauses: Paus
   return {
     lines,
     luck: luckIn(breakdown),
-    detours: detours.filter(({ time }) => time >= PAUSE).sort((a, b) => b.time - a.time),
+    detours: detours.filter(({ time }) => time >= noticeable(turns.at(-1)!.time)).sort((a, b) => b.time - a.time),
   };
 }
 

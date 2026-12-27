@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { applyTurns, FACES, invert, parseTurns, SOLVED, type Turn } from '../src/cube/model';
 import { solveDuration, turnTimes } from '../src/timer/duration';
+import { recounted } from '../src/timer/recording';
 import { SolveSession, type SolveResult } from '../src/timer/session';
 import { average, bestAverage, bestSingle, formatSolve, formatTime, mean, type Penalty, type Solve } from '../src/timer/stats';
 import type { Recording } from './fakeBluetooth';
@@ -127,6 +128,17 @@ describe('solve session', () => {
     expect(results).toMatchObject([{ time: 100, penalty: 'none', scramble: '', turns: 2 }]);
   });
 
+  it('counts turns that were taken back, also in older solves', () => {
+    const { session, results, turn } = setUp();
+    session.setScramble(parseTurns("R U F'"), parseTurns("R U F'"));
+    turn("R U F'");
+    turn("L D B B' D' L'");
+    turn("F U' R'");
+    expect(results[0].turns).toBe(9);
+    expect(recounted({ ...results[0], turns: 3 }).turns).toBe(9);
+    expect(recounted({ turns: 3 }).turns).toBe(3);
+  });
+
   it('times a real algorithm from the recorded GAN i4', () => {
     const recording: Recording = JSON.parse(
       readFileSync(new URL('./fixtures/gan-i4-gen4.json', import.meta.url), 'utf8'),
@@ -238,6 +250,23 @@ describe('stats', () => {
 
   it('finds the best average', () => {
     expect(bestAverage([20, 10, 10, 10, 10, 10, 25, 30].map((s) => solve(s)), 5)).toBe(10_000);
+    expect(bestAverage([10, 11].map((s) => solve(s)), 5)).toBeNull();
+  });
+
+  it('finds the same best average as one look at every single one, also with a DNF or with equal times', () => {
+    const solves = Array.from({ length: 160 }, (_, i) => solve(Number((8 + ((i * 7919) % 53) / 10).toFixed(1)), i % 23 === 5 ? 'dnf' : i % 31 === 0 ? '+2' : 'none'));
+    for (const size of [5, 12, 50, 100, 160]) {
+      const each = Array.from({ length: solves.length - size + 1 }, (_, i) => average(solves.slice(i, i + size), size)!);
+      expect(bestAverage(solves, size)).toBe(Math.min(...each));
+    }
+    expect(bestAverage(Array.from({ length: 5 }, () => solve(9, 'dnf')), 5)).toBe(Infinity);
+  });
+
+  it('works out averages of 1000 quickly', () => {
+    const solves = Array.from({ length: 5000 }, (_, i) => solve(8 + ((i * 7919) % 401) / 100));
+    const start = performance.now();
+    expect(bestAverage(solves, 1000)).toBeGreaterThan(9000);
+    expect(performance.now() - start).toBeLessThan(400);
   });
 
   it('formats times', () => {

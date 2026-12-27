@@ -1,8 +1,10 @@
-import type { GameRound, RushSet } from '../data/records';
+import { HOP_RULES, type GameRound, type RushSet } from '../data/records';
 
 /** Rounds of the scramble game, those of Turn Tide, and those of Case Rush with the same cases. */
 export const tunnelRounds = (rounds: GameRound[]): GameRound[] => rounds.filter(({ rush, hop }) => !rush && !hop);
-export const hopRounds = (rounds: GameRound[]): GameRound[] => rounds.filter(({ hop }) => hop);
+export const hopRounds = (rounds: GameRound[]): GameRound[] => rounds.filter(({ hop }) => hop?.rules === HOP_RULES);
+/** Runs of Turn Tide from the time when it was easier. */
+export const easyRounds = (rounds: GameRound[]): GameRound[] => rounds.filter(({ hop }) => hop && hop.rules !== HOP_RULES);
 export const rushRounds = (rounds: GameRound[], set: RushSet): GameRound[] => rounds.filter(({ rush }) => rush?.set === set);
 
 /** Older rounds say little about how fast somebody is now. */

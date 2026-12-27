@@ -1,4 +1,3 @@
-import { signal } from '@preact/signals';
 import { reviewCards, usualTime } from '../data/cases';
 import { isInDeck } from '../data/deck';
 import { changeSolve, removeSolve, solves } from '../data/store';
@@ -10,20 +9,17 @@ import { clock } from './clock';
 import { CoachNote } from './coach';
 import { trainCases } from './drill';
 import { analysisOf, factsOf } from './facts';
-import { Dialog, tell } from './parts';
+import { Dialog, Icon, tell } from './parts';
 import { Replay } from './replay';
 import { SlowCases } from './slowCases';
 import { count, formatDate } from './text';
-
-const open = signal<{ id: string; at: number | null }>({ id: '', at: null });
-/** Opens a solve, if wanted with the replay at a certain turn. */
-export const showSolve = (id: string, at: number | null = null) => void (open.value = { id, at });
+import { showSolve, shownSolve } from './windows';
 
 export const turnsPerSecond = ({ turns, time }: Pick<Solve, 'turns' | 'time'>) =>
   (time ? turns / (time / 1000) : 0).toFixed(1);
 
 export function SolveDialog() {
-  const { id, at } = open.value;
+  const { id, at } = shownSolve.value;
   const solve = solves.value.find((item) => item.id === id);
   if (!solve) return null;
   const close = () => showSolve('');
@@ -31,50 +27,76 @@ export function SolveDialog() {
   const toggle = (penalty: Penalty) =>
     void changeSolve(solve.id, { penalty: solve.penalty === penalty ? 'none' : penalty });
 
+  const scramble = (
+    <section>
+      <h3>Scramble</h3>
+      {solve.scramble ? <p class="scramble-text">{solve.scramble}</p> : <p class="muted">Scrambled by hand</p>}
+    </section>
+  );
   return (
-    <Dialog key={solve.id} class="solve-dialog" title={formatSolve(solve)} onClose={close}>
-      <p class="facts">
-        {formatDate(solve.date)} · {count(solve.turns, 'turn')} · {turnsPerSecond(solve)} turns per second
-        {solve.penalty !== 'none' && ` · ${formatTime(solve.time)} without penalty`}
-        {facts && ` · ${methodName(facts.breakdown)}`}
-      </p>
+    <Dialog
+      key={solve.id}
+      class="solve-dialog"
+      title={formatSolve(solve)}
+      about={
+        <>
+          {formatDate(solve.date)} · {count(solve.turns, 'turn')} · {turnsPerSecond(solve)} per second
+          {solve.penalty !== 'none' && ` · ${formatTime(solve.time)} without penalty`}
+          {facts && ` · ${methodName(facts.breakdown)}`}
+        </>
+      }
+      onClose={close}
+      footer={
+        <>
+          <button type="button" aria-pressed={solve.penalty === '+2'} onClick={() => toggle('+2')}>
+            +2
+          </button>
+          <button type="button" aria-pressed={solve.penalty === 'dnf'} onClick={() => toggle('dnf')}>
+            DNF
+          </button>
+          <button
+            type="button"
+            class="push"
+            onClick={() => {
+              close();
+              tell('Solve deleted.', removeSolve(solve.id));
+            }}
+          >
+            <Icon name="bin" /> Delete solve
+          </button>
+        </>
+      }
+    >
       {facts ? (
         <>
           <CoachNote solve={solve} onStart={({ kind }) => kind !== 'replay' && close()} />
           {/* Another moment to look at starts the replay anew. */}
-          <Replay key={at ?? ''} recording={solve.recording!} breakdown={facts.breakdown} pauses={facts.pauses} analysis={analysisOf(solve)!} startAt={at} />
-          <BreakdownTable breakdown={facts.breakdown} pauses={facts.pauses} bestCross={facts.bestCross} />
-          <LastLayerCases solve={solve} breakdown={facts.breakdown} onTrain={close} />
+          <Replay
+            key={at ?? ''}
+            recording={solve.recording!}
+            breakdown={facts.breakdown}
+            pauses={facts.pauses}
+            analysis={analysisOf(solve)!}
+            startAt={at}
+            steps={
+              <>
+                <BreakdownTable breakdown={facts.breakdown} pauses={facts.pauses} bestCross={facts.bestCross} />
+                <LastLayerCases solve={solve} breakdown={facts.breakdown} onTrain={close} />
+                {scramble}
+              </>
+            }
+          />
         </>
       ) : (
-        <p class="muted">
-          {solve.recording
-            ? 'A turn got lost on the way from the cube, so this solve has no breakdown.'
-            : 'This solve is from before the app recorded turns, so it has no breakdown.'}
-        </p>
+        <>
+          <p class="muted">
+            {solve.recording
+              ? 'A turn got lost on the way from the cube, so this solve has no breakdown.'
+              : 'This solve is from before the app recorded turns, so it has no breakdown.'}
+          </p>
+          {scramble}
+        </>
       )}
-      <section>
-        <h3>Scramble</h3>
-        {solve.scramble ? <p class="scramble-text">{solve.scramble}</p> : <p class="muted">Scrambled by hand</p>}
-      </section>
-      <footer>
-        <button type="button" aria-pressed={solve.penalty === '+2'} onClick={() => toggle('+2')}>
-          +2
-        </button>
-        <button type="button" aria-pressed={solve.penalty === 'dnf'} onClick={() => toggle('dnf')}>
-          DNF
-        </button>
-        <button
-          type="button"
-          class="push"
-          onClick={() => {
-            close();
-            tell('Solve deleted.', removeSolve(solve.id));
-          }}
-        >
-          Delete solve
-        </button>
-      </footer>
     </Dialog>
   );
 }

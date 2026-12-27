@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { isGood, LEVELS, passedLevels, recentTries } from '../src/cross/levels';
+import { OPPOSITE } from '../src/cube/geometry';
 import { ALL_TURNS, crossLength, crossRoute, isSameCross } from '../src/cross/table';
-import { applyTurn, applyTurns, invert, SOLVED, type Turn } from '../src/cube/model';
+import { applyTurn, applyTurns, invert, parseTurns, SOLVED, type Turn } from '../src/cube/model';
 import type { CrossTry } from '../src/data/records';
 import { CrossTrainer } from '../src/cross/trainer';
 import { randomScramble } from '../src/scramble/solver';
@@ -91,6 +92,21 @@ describe('the cross trainer', () => {
     expect(gaps.reduce((sum, gap) => sum + gap)).toBe(stored.time);
     expect(crossLength(readRecording({ start, turns, gaps }).reduce((position, { turn }) => applyTurn(position, turn), start), 'U')).toBe(0);
     expect(stored.earlier).toBeUndefined();
+  });
+
+  it('counts a wrong way and the way back', async () => {
+    const app = await openCross('cross-back');
+    const { crossTrainer: trainer } = app.cross;
+    setUp(app);
+    const { best, start } = trainer;
+    // Three turns on layers that the shortest way doesn't begin with, and that don't solve the cross by chance.
+    const away = ["L U B B' U' L'", "F U R R' U' F'", "R D F F' D' R'", "B L U U' L' B'"].map(parseTurns).find((turns) =>
+      ![turns[0].face, OPPOSITE[turns[0].face]].includes(best[0].face) && turns.every((_, i) => crossLength(applyTurns(start, turns.slice(0, i + 1)), 'U') > 0))!;
+    app.turn([...away, ...best], 200);
+    expect(trainer.phase).toBe('done');
+    expect(app.store.crosses.value).toMatchObject([{ outcome: 'solved', turns: best.length + 6, best: best.length }]);
+    expect(app.cross.isLastGood.value).toBe(false);
+    expect(app.cross.shortestWay()).toEqual({ turns: best, isOwn: false });
   });
 
   it('goes on only when asked to, repeats the same cross and ends', async () => {

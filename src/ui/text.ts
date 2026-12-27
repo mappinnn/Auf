@@ -8,9 +8,6 @@ export const count = (number: number, noun: string): string => `${number} ${numb
 
 export const percent = (part: number, whole: number): string => (whole ? `${Math.round((part / whole) * 100)}%` : '-');
 
-const DATE = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
-export const formatDate = (date: string): string => DATE.format(new Date(date));
-
 const SHORT_DATE = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
 const SHORT_DATE_AND_YEAR = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 /** "22 Dec", with the year if it is another one. */
@@ -21,10 +18,12 @@ export function shortDate(date: string | Date): string {
 
 const TIME = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
 export const timeOfDay = (date: string): string => TIME.format(new Date(date));
+/** "22 Dec, 09:21". */
+export const formatDate = (date: string): string => `${shortDate(date)}, ${timeOfDay(date)}`;
 
 export const isSameDay = (a: string, b: string): boolean => new Date(a).toDateString() === new Date(b).toDateString();
 
-/** "22 Dec 2026, 09:21 to 09:45". */
+/** "22 Dec, 09:21 to 09:45". */
 export function period(from: string, to: string): string {
   if (!isSameDay(from, to)) return `${formatDate(from)} to ${formatDate(to)}`;
   return timeOfDay(from) === timeOfDay(to) ? formatDate(from) : `${formatDate(from)} to ${timeOfDay(to)}`;
@@ -62,6 +61,9 @@ export function axisTime(ms: number, step: number): string {
   const minutes = Math.floor(seconds / 60);
   return `${minutes}:${(seconds - minutes * 60).toFixed(digits).padStart(digits ? digits + 3 : 2, '0')}`;
 }
+
+/** "a second" or "0.3 s", for how long a stop is at least. */
+export const shortStop = (ms: number): string => (ms === 1000 ? 'a second' : axisTime(ms, 100));
 
 export const capital = (text: string): string => text[0].toUpperCase() + text.slice(1);
 

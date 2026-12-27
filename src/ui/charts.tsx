@@ -8,18 +8,33 @@ export interface TableData {
   rows: (string | number)[][];
 }
 
+interface ChartCardProps {
+  title: string;
+  /** Other charts for the same place. With them, the title is only for screen readers. */
+  tabs?: ComponentChildren;
+  /** What the user can choose for it, next to the title. */
+  end?: ComponentChildren;
+  note?: ComponentChildren;
+  table: () => TableData;
+  legend?: ComponentChildren;
+  children: ComponentChildren;
+}
+
 /** A chart with its title. The same numbers are available as a table, which is only made on demand. */
-export function ChartCard({ title, note, table, legend, children }: { title: string; note?: ComponentChildren; table: () => TableData; legend?: ComponentChildren; children: ComponentChildren }) {
+export function ChartCard({ title, tabs, end, note, table, legend, children }: ChartCardProps) {
   const [asTable, setAsTable] = useState(false);
   return (
     <section class="panel chart-card">
+      {tabs}
       <header>
-        <h2>{title}</h2>
+        <h2 class={tabs ? 'hidden-text' : undefined}>{title}</h2>
+        {tabs && (note ? <p class="muted">{note}</p> : <span />)}
+        {end}
         <button type="button" class="quiet" aria-pressed={asTable} onClick={() => setAsTable(!asTable)} aria-label={asTable ? `Show ${title} as a chart` : `Show ${title} as a table`}>
           <Icon name={asTable ? 'chart' : 'table'} />
         </button>
       </header>
-      {note && <p class="muted">{note}</p>}
+      {note && !tabs && <p class="muted">{note}</p>}
       {asTable ? (
         <DataTable {...table()} />
       ) : (
@@ -29,6 +44,20 @@ export function ChartCard({ title, note, table, legend, children }: { title: str
         </>
       )}
     </section>
+  );
+}
+
+/** Which of several charts to show. Every button has the latest number of its chart. */
+export function ChartTabs<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: { id: T; name: string; now: string }[]; onChange: (value: T) => void }) {
+  return (
+    <div class="chart-tabs" role="group" aria-label={label} style={{ '--count': options.length }}>
+      {options.map(({ id, name, now }) => (
+        <button type="button" key={id} aria-pressed={id === value} onClick={() => onChange(id)}>
+          <span>{name}</span>
+          <b>{now}</b>
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -183,6 +212,8 @@ const NARROW = 490;
 /** Up to so many results, every single one is in front of the curve. More of them would hide it. */
 const FEW = 150;
 const FLOOR = 26; // for the dates
+/** So many pixels to each side still mean the same place. */
+const FINGER = 24;
 
 export interface LineChartProps {
   label: string;
@@ -212,6 +243,9 @@ export function LineChart({ label, line, dots, hollow = [], read, end, axisLabel
   const id = useId();
   const count = line.length;
   const { active, point, handlers } = usePointing(count, count - 1, onPick);
+  const isFinger = useRef(false);
+  /** The result that a finger has tapped on. */
+  const tapped = useRef<number | null>(null);
   const values = [...line, ...dots, ...hollow, goal?.value ?? null].filter((value) => value !== null);
   if (values.length === 0) return null;
   if ([...dots, ...hollow].filter((value) => value !== null).length < 2) {
@@ -263,8 +297,23 @@ export function LineChart({ label, line, dots, hollow = [], read, end, axisLabel
         {...handlers}
         onPointerMove={(event) => point(indexAt(event))}
         data-picks={!!onPick}
-        // A finger doesn't move over the graph before it taps on it.
-        onClick={(event) => onPick?.(indexAt(event))}
+        onPointerDown={({ pointerType }) => {
+          isFinger.current = pointerType !== 'mouse';
+          if (!isFinger.current) tapped.current = null;
+        }}
+        onBlur={() => {
+          tapped.current = null;
+          handlers.onBlur();
+        }}
+        onClick={(event) => {
+          const at = indexAt(event);
+          if (!isFinger.current) return onPick?.(at);
+          // A finger covers many results. The first tap shows one, and the next tap there opens it.
+          const before = tapped.current;
+          if (onPick && before !== null && Math.abs(x(before) - x(at)) < FINGER) return onPick(before);
+          tapped.current = at;
+          point(at);
+        }}
       >
         {width > 0 && (
           <svg width={width} height={height} aria-hidden="true">
@@ -503,26 +552,5 @@ export function Sparkline({ values, best, width = 96, height = 28 }: { values: n
       <path d={curvePath(values.map((value, i): Point => [x(i), y(value)]))} />
       {best !== undefined && <rect x={x(best) - 3.5} y={y(values[best]) - 3.5} width="7" height="7" rx="2" />}
     </svg>
-  );
-}
-
-/** A single number with its name. With `onOpen`, a click shows where it comes from. */
-export function Tile({ label, value, note, tone, onOpen }: { label: string; value: string; note?: ComponentChildren; tone?: 'good' | 'bad'; onOpen?: () => void }) {
-  const content = (
-    <>
-      <span>
-        {label}
-        {onOpen && <Icon name="open" />}
-      </span>
-      <b>{value}</b>
-      {note && <small class={tone}>{note}</small>}
-    </>
-  );
-  return onOpen ? (
-    <button type="button" class="tile" title="Open this solve" onClick={onOpen}>
-      {content}
-    </button>
-  ) : (
-    <div class="tile">{content}</div>
   );
 }

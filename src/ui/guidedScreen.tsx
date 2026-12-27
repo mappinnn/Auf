@@ -1,8 +1,9 @@
 import { useEffect } from 'preact/hooks';
 import { caseById } from '../algs/library';
-import { FACELETS, OPPOSITE, type Hold } from '../cube/geometry';
+import { OPPOSITE, type Hold } from '../cube/geometry';
+import type { Asked } from '../cube/holdCheck';
 import { SOLVED, type Turn } from '../cube/model';
-import { colorsAt, CORNERS, CROSS_VIEWS, EDGES } from '../cube/pieces';
+import { colorsAt, CORNERS, EDGES } from '../cube/pieces';
 import type { GuidedSolve, GuidedStep } from '../data/records';
 import { changeSettings, guided, removeGuided, settings } from '../data/store';
 import type { Plan } from '../guide/course';
@@ -31,10 +32,14 @@ import {
   startGuided,
   watchCourse,
 } from './guided';
-import { Choice, Icon, leaveButton, LiveCube, tell, useKeys } from './parts';
-import { count, formatDate } from './text';
+import { HeldCube, HoldNote } from './holdHint';
+import { isHeld } from './holding';
+import { Figures, Hero, HowItWorks } from './pageParts';
+import { Choice, Icon, leaveButton, tell, useKeys } from './parts';
+import { count, formatDate, percent } from './text';
 import { SCRAMBLE_HOLD } from './timer';
-import { AlgSteps, describeTurn, TurnStrip, UndoHint } from './turns';
+import { PairPicture, PartPicture } from './trainPictures';
+import { AlgSteps, describeTurn, isAtStart, TurnStrip, UndoHint } from './turns';
 
 /** One whole solve, step by step and without a clock. */
 export function GuidedScreen() {
@@ -60,7 +65,7 @@ export function GuidedScreen() {
     <div class="workspace drill guide" onClick={leaveButton} data-phase={cube.value ? phase : 'offline'} data-level={level}>
       <main>
         {cube.value ? <Task /> : <NoCube />}
-        <LiveCube />
+        <HeldCube ask={askedHold()} />
         <p class="hint" role="status">
           {notice.value || <Below />}
         </p>
@@ -72,6 +77,16 @@ export function GuidedScreen() {
       </aside>
     </div>
   );
+}
+
+/** How to hold the cube before the scramble, before the first step and before each algorithm. */
+function askedHold(): Asked | null {
+  const { phase, scramble, plan, level, steps, hasTurned, hold, cross } = watchCourse();
+  if (guidedRun.value?.result) return null;
+  if (phase === 'scramble') return isAtStart(scramble) ? SCRAMBLE_HOLD : null;
+  if (phase !== 'solve' || plan?.kind === 'back') return null;
+  if (level === 2 && plan) return 'guide' in plan ? (plan.guide.done ? null : plan.guide.hold) : hasTurned ? null : hold;
+  return steps.length || hasTurned ? null : { up: OPPOSITE[cross], front: null };
 }
 
 const inFront = (hold: Hold) => `Hold the cube with ${COLOR_NAMES[OPPOSITE[hold.up]]} at the bottom and ${COLOR_NAMES[hold.front]} in front`;
@@ -95,7 +110,7 @@ function Task() {
           ) : at > 0 ? (
             `${describeTurn(turns[at], SCRAMBLE_HOLD)}.`
           ) : (
-            'Hold the cube with white on top and green in front.'
+            <HoldNote {...SCRAMBLE_HOLD}>{describeTurn(turns[0], SCRAMBLE_HOLD)}.</HoldNote>
           )}
         </p>
       </section>
@@ -143,7 +158,7 @@ function Task() {
       <section class="strip">
         <h1>{step && goalOf(step, pair, cross)}</h1>
         <p class="strip-note">
-          {steps.length === 0 ? `Turn the cube over so that ${COLOR_NAMES[cross]} is at the bottom. ` : ''}Take your time. There is no clock.
+          {steps.length === 0 && !course.hasTurned && !isHeld.value ? `Turn the cube over so that ${COLOR_NAMES[cross]} is at the bottom. ` : ''}Take your time. There is no clock.
         </p>
       </section>
     );
@@ -175,7 +190,15 @@ function Turns({ plan }: { plan: Plan }) {
       <section class="strip">
         <h1>{title}</h1>
         <TurnStrip tracker={plan.tracker} hold={course.hold} label="Shortest way to the cross" />
-        <p class="strip-note">{course.hasTurned ? 'Any other way is fine as well. The turns follow your cube.' : `${inFront(course.hold)}.`}</p>
+        <p class="strip-note">
+          {course.hasTurned ? (
+            'Any other way is fine as well. The turns follow your cube.'
+          ) : (
+            <HoldNote {...course.hold} how={`${inFront(course.hold)}.`}>
+              Turn along.
+            </HoldNote>
+          )}
+        </p>
       </section>
     );
   }
@@ -201,7 +224,15 @@ function Turns({ plan }: { plan: Plan }) {
           ))}
         </div>
         <p class={`strip-note ${fix.length ? 'warn' : ''}`} role="status">
-          {fix.length ? <UndoHint fix={fix} hold={guide.currentHold} then="then go on." /> : `${inFront(guide.done ? guide.currentHold : guide.hold)}.`}
+          {fix.length ? (
+            <UndoHint fix={fix} hold={guide.currentHold} then="then go on." />
+          ) : guide.done ? (
+            `${inFront(guide.currentHold)}.`
+          ) : (
+            <HoldNote {...guide.hold} how={`${inFront(guide.hold)}.`}>
+              Turn along.
+            </HoldNote>
+          )}
         </p>
       </div>
     </section>
@@ -398,28 +429,26 @@ export function GuidedPage() {
   const { layer } = settings.value;
   const cases = helpedCases.value.slice(0, 8);
   return (
-    <>
-      <section class="panel">
-        <header>
-          <h2>Solve with pairs, step by step</h2>
-          <button type="button" class="primary" onClick={() => startGuided()}>
+    <main class="page">
+      <Hero
+        text="The way from layer by layer to pairs, on your own cube and without a clock."
+        picture={<PairPicture />}
+        start={
+          <button type="button" class="primary big" onClick={() => startGuided()}>
             {guided.value.length ? 'Start the next one' : 'Start a guided solve'}
           </button>
-        </header>
-        <div class="guide-options">
-          <HelpChoice />
-          <section class="help-choice">
-            <h2>Last layer</h2>
-            <Choice label="How to finish the last layer" value={layer} options={[['two', '2-look'], ['full', 'Full']]} onChange={(value) => changeSettings({ layer: value })} />
-            <p class="muted">
-              {layer === 'two' ? 'Four short looks with the 16 algorithms of 2-look OLL and PLL.' : 'Two looks with all 78 algorithms of full OLL and PLL.'}
-            </p>
-          </section>
-        </div>
-        <p class="muted">The app follows your cube, knows which pair is the easiest one next, and lights up its pieces. These solves don't count in your times.</p>
-      </section>
-      <TheWay />
-      {guided.value.length > 0 && <History />}
+        }
+      >
+        <HelpChoice />
+        <section class="help-choice">
+          <h2>Last layer</h2>
+          <Choice label="How to finish the last layer" value={layer} options={[['two', '2-look'], ['full', 'Full']]} onChange={(value) => changeSettings({ layer: value })} />
+          <p class="muted">
+            {layer === 'two' ? 'Four short looks with the 16 algorithms of 2-look OLL and PLL.' : 'Two looks with all 78 algorithms of full OLL and PLL.'}
+          </p>
+        </section>
+      </Hero>
+      {guided.value.length > 0 && <Standing />}
       {cases.length > 0 && (
         <section class="panel">
           <header>
@@ -438,36 +467,52 @@ export function GuidedPage() {
           </ul>
         </section>
       )}
-    </>
+      {guided.value.length > 0 && <History />}
+      <TheWay />
+      <HowItWorks>
+        <p>The app follows your cube, knows which pair is the easiest one next, and lights up its pieces. These solves don't count in your times.</p>
+      </HowItWorks>
+    </main>
+  );
+}
+
+const sum = (list: number[]) => list.reduce((a, b) => a + b, 0);
+
+/** How much works without help lately. */
+function Standing() {
+  const list = guided.value.slice(-SHOWN);
+  const [alone, all] = [sum(list.map(aloneIn)), sum(list.map((solve) => realSteps(solve).length))];
+  return (
+    <section class="panel">
+      <Figures
+        list={[
+          { name: 'Guided solves', value: guided.value.length },
+          { name: 'Steps on your own', value: percent(alone, all), note: list.length > 1 ? `in your last ${list.length}` : undefined },
+          { name: 'In the last one', value: `${aloneIn(list.at(-1)!)} of ${realSteps(list.at(-1)!).length}` },
+        ]}
+      />
+    </section>
   );
 }
 
 /** The four parts of a solve with pairs, as far as the cube is done after each. */
 function TheWay() {
-  const { cross } = settings.value;
-  const hold = trainingHold(cross);
-  const { layer } = settings.value;
-  const top = COLOR_NAMES[hold.up];
-  const isBelow = ({ piece }: (typeof FACELETS)[number], layers: number) => {
-    const [x, y, z] = piece;
-    const height = { U: y, D: -y, R: x, L: -x, F: z, B: -z }[cross];
-    return height > 0 || (layers === 2 && height === 0);
-  };
-  const crossEdges = new Set(CROSS_VIEWS[cross].crossEdges.flatMap(({ stickers }) => stickers));
-  const isCentre = (i: number) => i % 9 === 4;
-  const parts: { name: string; about: string; hold: Hold; isLit: (i: number) => boolean }[] = [
-    { name: 'Cross', about: 'As you know it, but planned before the first turn.', hold: { up: cross, front: hold.front }, isLit: (i) => crossEdges.has(i) || isCentre(i) },
-    { name: 'Four pairs', about: 'A corner and the edge above it go in together. This replaces the corners and the middle layer.', hold, isLit: (i) => isBelow(FACELETS[i], 2) || isCentre(i) },
-    { name: 'OLL', about: `The whole top turns ${top}, in ${layer === 'two' ? 'two short looks' : 'one look'}.`, hold, isLit: (i) => isBelow(FACELETS[i], 2) || isCentre(i) || FACELETS[i].face === hold.up },
-    { name: 'PLL', about: `The pieces on top change places, in ${layer === 'two' ? 'two short looks' : 'one look'}.`, hold, isLit: () => true },
-  ];
+  const { cross, layer } = settings.value;
+  const top = COLOR_NAMES[trainingHold(cross).up];
+  const looks = layer === 'two' ? 'two short looks' : 'one look';
+  const parts = [
+    { part: 'cross', name: 'Cross', about: 'As you know it, but planned before the first turn.' },
+    { part: 'pairs', name: 'Four pairs', about: 'A corner and the edge above it go in together. This replaces the corners and the middle layer.' },
+    { part: 'oll', name: 'OLL', about: `The whole top turns ${top}, in ${looks}.` },
+    { part: 'pll', name: 'PLL', about: `The pieces on top change places, in ${looks}.` },
+  ] as const;
   return (
     <section class="panel">
       <h2>What changes from layer by layer</h2>
       <ol class="the-way">
-        {parts.map(({ name, about, ...picture }) => (
-          <li key={name}>
-            <CubePicture facelets={SOLVED} size={92} {...picture} />
+        {parts.map(({ part, name, about }) => (
+          <li key={part}>
+            <PartPicture part={part} size={92} />
             <div>
               <b>{name}</b>
               <p class="muted">{about}</p>

@@ -1,12 +1,12 @@
 import { useEffect } from 'preact/hooks';
 import { counted, extraTurns, isGood, LEVELS, NEEDED, passedLevels, triesOf, WINDOW } from '../cross/levels';
-import { simplify } from '../cube/model';
+import { asMade } from '../cube/model';
 import type { CrossTry } from '../data/records';
 import { changeSettings, crosses, removeCross, settings, solves } from '../data/store';
 import { formatTime } from '../timer/stats';
 import { COLOR_NAMES } from '../view/colors';
 import { meanName, rollingMean, windowFor } from '../timer/progress';
-import { ChartCard, LineChart, Tile } from './charts';
+import { ChartCard, LineChart } from './charts';
 import {
   crossReceiver,
   crossRun,
@@ -35,18 +35,21 @@ import {
 import { cube, notice, playDemo, receiveTurns } from './cube';
 import { NoCube, SignButton } from './drillScreen';
 import { factsOf } from './facts';
-import { Choice, Icon, leaveButton, LiveCube, RunningText, tell, useKeys } from './parts';
+import { HeldCube, HoldNote } from './holdHint';
+import { Figures, Hero, HowItWorks } from './pageParts';
+import { Choice, Icon, leaveButton, RunningText, tell, useKeys } from './parts';
 import { shownTurns } from './playback';
-import { play } from './sound';
+import { playAlways } from './sound';
 import { count, formatDate, shortDate } from './text';
-import { describeTurn, TurnList, TurnStrip, UndoHint } from './turns';
+import { PartPicture } from './trainPictures';
+import { describeTurn, isAtStart, TurnList, TurnStrip, UndoHint } from './turns';
 
 /** "1.4 turns more than needed", as somebody would say it. */
 const describeExtra = (extra: number) => (extra < 0.05 ? 'no turn too many' : `${count(Number(extra.toFixed(1)), 'turn')} more than needed`);
 
 /** One cross after another, hands on the cube: set up, look, solve. */
 export function CrossScreen() {
-  const { phase, revealed, isRunning, isInTheDark } = watchCross();
+  const { phase, revealed, isRunning, isInTheDark, tracker, hold } = watchCross();
   const isDone = !!crossRun.value?.isDone;
   useEffect(() => {
     const stop = receiveTurns(crossReceiver);
@@ -73,7 +76,7 @@ export function CrossScreen() {
     <div class="workspace drill cross-drill" onClick={leaveButton} data-phase={cube.value ? phase : 'offline'} data-running={isRunning} data-dark={isInTheDark}>
       <main>
         {cube.value ? <Task /> : <NoCube />}
-        <LiveCube />
+        <HeldCube ask={phase === 'setup' && !isDone && isAtStart(tracker) ? hold : null} />
         <RunningText class="clock" role="timer" running={isRunning} read={readClock} />
         <p class="hint" role="status">
           {notice.value || <Hint />}
@@ -112,7 +115,7 @@ function Task() {
           ) : at > 0 ? (
             `${describeTurn(turns[at], hold)}.`
           ) : (
-            `Hold the cube with ${COLOR_NAMES[hold.up]} on top and ${COLOR_NAMES[hold.front]} in front.`
+            <HoldNote {...hold}>{describeTurn(turns[0], hold)}.</HoldNote>
           )}
         </p>
       </section>
@@ -181,7 +184,7 @@ function Result() {
   const extra = last.turns - last.best;
   const isHelped = last.outcome === 'helped';
   const isMissed = last.outcome === 'missed';
-  const own = simplify(turns);
+  const own = asMade(turns);
   // After the page was loaded again, only the numbers are left.
   const showsTurns = own.length > 0 && !isHelped && !revealed;
   const shortest = shortestWay();
@@ -428,62 +431,67 @@ export function CrossPage() {
   const { cross, crossEyes } = settings.value;
   const current = level.value;
   const passed = passedLevels(crosses.value, isBlind.value);
-  const hasTried = triesOf(crosses.value, isBlind.value).length > 0;
   const color = COLOR_NAMES[cross];
   return (
-    <>
-      <EndedCross />
-      <section class="panel cross-levels">
-        <header>
-          <Choice
-            label="How to solve the crosses"
-            value={crossEyes}
-            options={[['open', 'Eyes open'], ['closed', 'Eyes closed']]}
-            onChange={(value) => changeSettings({ crossEyes: value })}
-          />
-          <button type="button" class="primary" onClick={() => startCross()}>
-            {hasTried ? 'Train' : 'Start with easy crosses'}
+    <main class="page">
+      <Hero
+        text="A good solve starts with a short cross. Begin with easy ones and work your way up."
+        picture={<PartPicture part="cross" />}
+        start={
+          <button type="button" class="primary big" onClick={() => startCross()}>
+            Start with {LEVELS[current].name}
           </button>
-        </header>
+        }
+      >
         <ol class="ladder">
           {LEVELS.map(({ name }, i) => (
             <li key={name}>
               <button type="button" class={`rung ${i < passed ? 'done' : ''}`} aria-pressed={i === current} onClick={() => setLevel(i)}>
-                <span class="rung-step">{i < passed ? <Icon name="check" /> : i + 1}</span>
-                <b>{name}</b>
-                <small>{i < passed ? 'Done' : i === current ? 'You are here' : i > passed ? 'Later' : 'Next'}</small>
+                <b>
+                  {name.replace(' turns', '')}
+                  <span class="on-wide"> turns</span>
+                </b>
+                <small>
+                  {i < passed && <Icon name="check" />}
+                  {i < passed ? 'Done' : i === current ? 'Now' : i > passed ? 'Later' : 'Next'}
+                </small>
               </button>
             </li>
           ))}
         </ol>
-        {isBlind.value ? (
-          <>
-            <p class="muted">
-              You turn your cube to a {color} cross that is a few turns away and plan every turn of it. Then you close your eyes and
-              solve it. That only works with a whole plan, and with one you don't have to stop during the cross. {NEEDED} good ones
-              of {WINDOW} lead to the next level.
-            </p>
-            <p class="sounds">
-              <button type="button" onClick={() => void play('solved')}>
-                <Icon name="play" /> Solved
-              </button>
-              <button type="button" onClick={() => void play('missed')}>
-                <Icon name="play" /> Not solved
-              </button>
-              <span class="muted">Can you hear these two sounds? The low one comes when your hands rest for {REST / 1000} seconds.</span>
-            </p>
-          </>
-        ) : (
-          <p class="muted">
-            You turn your cube to a {color} cross that is a few turns away, plan it without a clock and solve it. Then you see the
-            shortest way. {NEEDED} good ones of {WINDOW} lead to the next level. Most crosses in real solves need 5 to 7 turns, and
-            none needs more than 8. This works with your real cube only, because you have to look at it from all sides.
+        <Choice
+          label="How to solve the crosses"
+          value={crossEyes}
+          options={[['open', 'Eyes open'], ['closed', 'Eyes closed']]}
+          onChange={(value) => changeSettings({ crossEyes: value })}
+        />
+        {isBlind.value && (
+          <p class="sounds">
+            <button type="button" onClick={() => void playAlways('solved')}>
+              <Icon name="play" /> Solved
+            </button>
+            <button type="button" onClick={() => void playAlways('missed')}>
+              <Icon name="play" /> Not solved
+            </button>
+            <span class="muted">Can you hear these two sounds? The low one comes when your hands rest for {REST / 1000} seconds.</span>
           </p>
         )}
-      </section>
+      </Hero>
+      <EndedCross />
       <CrossInSolves />
       <CrossProgress />
-    </>
+      <HowItWorks>
+        <p>
+          You turn your cube to a {color} cross that is a few turns away, plan it without a clock and solve it. Then you see the shortest way. {NEEDED} good ones of {WINDOW} lead to
+          the next level. Most crosses in real solves need 5 to 7 turns, and none needs more than 8.
+        </p>
+        <p>
+          With closed eyes, you plan every turn first and then solve it without a look. That only works with a whole plan, and with one you don't have to stop during the cross. A
+          sound tells you if it worked.
+        </p>
+        <p>This works with your real cube only, because you have to look at it from all sides.</p>
+      </HowItWorks>
+    </main>
   );
 }
 
@@ -502,11 +510,13 @@ function EndedCross() {
           More crosses
         </button>
       </header>
-      <div class="tiles inset">
-        <Tile label="Crosses" value={String(own.length)} />
-        <Tile label="Good ones" value={`${good.length} of ${own.length}`} tone={good.length && good.length === own.length ? 'good' : undefined} />
-        <Tile label="Extra turns" value={extra === null ? '-' : String(Number(extra.toFixed(1)))} note={own.some(({ outcome }) => outcome === 'missed') ? 'per solved cross on average' : 'per cross on average'} />
-      </div>
+      <Figures
+        list={[
+          { name: 'Crosses', value: own.length },
+          { name: 'Good ones', value: `${good.length} of ${own.length}` },
+          { name: 'Extra turns', value: extra === null ? '-' : String(Number(extra.toFixed(1))), note: own.some(({ outcome }) => outcome === 'missed') ? 'per solved cross' : 'per cross' },
+        ]}
+      />
       <div class="list">
         <Tries list={list} />
       </div>

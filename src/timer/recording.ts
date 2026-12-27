@@ -1,5 +1,5 @@
 import { FACES, type Face } from '../cube/geometry';
-import type { Facelets, Turn } from '../cube/model';
+import { asMade, type Facelets, type Turn } from '../cube/model';
 import { turnTimes, type TimedTurn } from './duration';
 import { isMotion, type Motion } from './motion';
 
@@ -68,4 +68,10 @@ export function cleanRecording(value: unknown): Recording | null {
   if (!isRecording(value)) return null;
   const { start, turns, gaps, motion } = value;
   return { start, turns, gaps, ...(isMotion(motion) ? { motion: { gaps: motion.gaps, rotations: motion.rotations } } : {}) };
+}
+
+/** Older versions of the app left out turns that were taken back. The recording knows all of them. */
+export function recounted<T extends { turns: number; recording?: Recording }>(record: T): T {
+  if (!isRecording(record.recording)) return record;
+  return { ...record, turns: asMade(readRecording(record.recording).map(({ turn }) => turn)).length };
 }

@@ -159,8 +159,11 @@ describe('a case that was slow in a solve', () => {
   });
 
   it('needs a time from training to compare with', () => {
-    expect(isSlow(60_000, null)).toBe(false);
-    expect(isSlow(6950, 2000)).toBe(false);
-    expect(isSlow(7000, 2000)).toBe(true);
+    expect(isSlow(60_000, null, 90_000)).toBe(false);
+    expect(isSlow(6950, 2000, 60_000)).toBe(false);
+    expect(isSlow(7000, 2000, 60_000)).toBe(true);
+    // In a solve of nine seconds, one and a half are a lot.
+    expect(isSlow(2650, 1200, 9000)).toBe(false);
+    expect(isSlow(2700, 1200, 9000)).toBe(true);
   });
 });

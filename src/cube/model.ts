@@ -55,6 +55,22 @@ export function appendTurn(turns: Turn[], turn: Turn): Turn[] {
 
 export const simplify = (turns: Turn[]) => turns.reduce(appendTurn, [] as Turn[]);
 
+/**
+ * The turns as somebody made them, from the quarter turns that the cube tells. Two in a row the same way are a half
+ * turn, also with only the opposite layer in between. Unlike in `simplify`, turns that were taken back stay.
+ */
+export function asMade(quarters: Turn[]): Turn[] {
+  const made: Turn[] = [];
+  for (const turn of quarters) {
+    const last = made.length - 1;
+    const at = last > 0 && isOpposite(made[last].face, turn.face) ? last - 1 : last;
+    const before = made[at];
+    if (before?.face === turn.face && before.amount === turn.amount && turn.amount !== 2) made[at] = { face: turn.face, amount: 2 };
+    else made.push(turn);
+  }
+  return made;
+}
+
 export function applyTurn(facelets: Facelets, { face, amount }: Turn): Facelets {
   const from = TURNS[face][amount];
   let result = '';

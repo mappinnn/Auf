@@ -43,7 +43,11 @@ struct Problem: Error { let text: String }
     // Logging out and shutting down come with a reason.
     let reason = NSAppleEventManager.shared().currentAppleEvent?.attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason))
     let pages = ChromePages(address: address)
+    // If closing the pages fails, macOS refuses every further attempt to quit. So Auf ends in any case, and its server with it.
+    let emergency = DispatchWorkItem { _exit(0) }
+    DispatchQueue.global().asyncAfter(deadline: .now() + 6, execute: emergency)
     if dryRun == nil { pages.close() }
+    emergency.cancel()
     if dryRun == nil, !isShuttingDown, reason == nil, let process = pages.processes.first, !ChromePages.isAllowed(process) {
       let alert = NSAlert()
       alert.messageText = "The Auf window stays open"

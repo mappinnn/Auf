@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { caseById, crossOf } from '../src/algs/library';
+import { caseById, crossOf, setById } from '../src/algs/library';
 import { HOLDS } from '../src/cube/geometry';
 import { invert } from '../src/cube/model';
 import { randomScramble } from '../src/scramble/solver';
@@ -59,6 +59,22 @@ describe('breakdown', () => {
     for (const [alg, label] of [[full, 'OLL H'], [dot, 'Full OLL 1']]) {
       const { cases: looks } = breakDown(solveWith([CROSS, ...PAIRS, alg, T_PERM], HOLDS[0]).recording)!;
       expect(looks[0].algCase.label).toBe(label);
+    }
+  });
+
+  it('reads every algorithm as an OLL or a PLL, and never as a last layer in small steps', () => {
+    for (const set of ['oll', 'pll'] as const) {
+      for (const { algs, label } of setById(set).cases) {
+        for (const alg of algs) {
+          for (const turned of [alg, `U ${alg}`]) {
+            const { recording, ends } = solveWith([CROSS, ...PAIRS, ...(set === 'pll' ? [F_SUNE] : []), turned], HOLDS[0]);
+            const { hasLooks, steps } = breakDown(recording)!;
+            expect(hasLooks, `${label}: ${turned}`).toBe(true);
+            expect(steps.map(({ id }) => id)).toEqual(['cross', 'f2l', 'oll', 'pll']);
+            if (set === 'pll') expect(steps[2].to, label).toBe(ends[5]);
+          }
+        }
+      }
     }
   });
 

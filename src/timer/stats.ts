@@ -40,17 +40,36 @@ const meanOf = (times: number[]) => roundMean(times.reduce((a, b) => a + b, 0) /
  * each end of an average of 5 or 12, and five at each end of an average of 100.
  */
 export function average(solves: Solve[], size: number): number | null {
-  if (solves.length < size) return null;
-  const dropped = Math.ceil(size * 0.05);
-  const times = solves.slice(-size).map(finalTime).sort((a, b) => a - b);
-  return meanOf(times.slice(dropped, -dropped));
+  return solves.length < size ? null : trimmedMean(solves.slice(-size).map(finalTime).sort((a, b) => a - b));
+}
+
+/** @param sorted fastest first */
+function trimmedMean(sorted: number[]): number {
+  const dropped = Math.ceil(sorted.length * 0.05);
+  return meanOf(sorted.slice(dropped, -dropped));
+}
+
+/** Where a time belongs in a sorted list: before all others that are as long or longer. */
+function placeOf(sorted: number[], time: number): number {
+  let [from, to] = [0, sorted.length];
+  while (from < to) {
+    const middle = (from + to) >> 1;
+    if (sorted[middle] < time) from = middle + 1;
+    else to = middle;
+  }
+  return from;
 }
 
 export function bestAverage(solves: Solve[], size: number): number | null {
-  let best: number | null = null;
-  for (let end = size; end <= solves.length; end++) {
-    const value = average(solves.slice(end - size, end), size)!;
-    if (best === null || value < best) best = value;
+  if (solves.length < size) return null;
+  const times = solves.map(finalTime);
+  // Sorted once. From one average to the next, only one time leaves and one comes, which matters with a thousand of them.
+  const sorted = times.slice(0, size).sort((a, b) => a - b);
+  let best = trimmedMean(sorted);
+  for (let end = size; end < times.length; end++) {
+    sorted.splice(placeOf(sorted, times[end - size]), 1);
+    sorted.splice(placeOf(sorted, times[end]), 0, times[end]);
+    best = Math.min(best, trimmedMean(sorted));
   }
   return best;
 }

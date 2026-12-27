@@ -29,13 +29,13 @@
 | `src/demoCube.ts` | The cube for trying the app without one |
 | `src/ui` | Pages and components (Preact) |
 | `src/view` | 3D cube, the tunnel and the islands of the games (three.js) |
-| `src/music` | Music for Turn Tide, played by the browser without sound files |
+| `src/music` | Music for the games, calculated in the browser without sound files |
 | `src/vendor` | Code from other projects |
 | `server` | Vite plugins for backups and the Bluetooth address |
 | `mac` | Mac app (Swift) |
 | `scripts` | Search for setup moves |
 | `test` | Tests, one file per topic |
-| `public` | Icons and the manifest |
+| `public` | Icons, the manifest and short recordings of the games |
 
 The pages are in `src/ui` and the 3D cube is in `src/view`. The other folders don't import from `src/ui`, so they can be
 tested without the pages.

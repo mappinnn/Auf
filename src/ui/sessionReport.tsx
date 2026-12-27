@@ -9,10 +9,11 @@ import { attemptTime, bestOf, bestsIn, clockTime, isFromMemory, isMissed, isTest
 import { kindOf, layersOf, type Layer } from '../train/layer';
 import { nextToTrain, reportOn, type CaseResult, type Session, type SessionReport as Report } from '../train/sessions';
 import { Difference } from './breakdown';
-import { CasePicture } from './casePicture';
-import { ChartCard, Sparkline, StackChart, Tile } from './charts';
+import { CaseLink, CasePicture } from './casePicture';
+import { ChartCard, Sparkline, StackChart } from './charts';
 import { bestLayers, LAYER_NAMES, trainCases } from './drill';
 import { OUTCOMES } from './insights';
+import { Figures, PageHead } from './pageParts';
 import { Icon, tell } from './parts';
 import { axisTime, count, describeChange, formatDate, isSameDay, percent, period, practiceTime, shortDate, timeOfDay } from './text';
 import { showCase } from './windows';
@@ -36,15 +37,12 @@ export function SessionReport({ session, title, actions }: { session: Session; t
   const [first, last] = [list[0], list.at(-1)!];
   return (
     <main class="page summary">
-      <div class="page-head">
-        <h1>{title}</h1>
-        <p>
-          {period(first.date, last.date)}, {count(list.length, 'attempt')} at {count(report.cases.length, 'case')}
-          {list.some((attempt) => attempt.onScreen) && (list.every((attempt) => attempt.onScreen) ? ', on screen only' : ', partly on screen only')}
-        </p>
-      </div>
+      <PageHead title={title}>
+        {period(first.date, last.date)}, {count(list.length, 'attempt')} at {count(report.cases.length, 'case')}
+        {list.some((attempt) => attempt.onScreen) && (list.every((attempt) => attempt.onScreen) ? ', on screen only' : ', partly on screen only')}
+      </PageHead>
       <div class="actions start">{actions}</div>
-      <SessionTiles report={report} list={list} layers={layers} />
+      <SessionFigures report={report} list={list} layers={layers} />
       {layers.length > 0 && <LayerChart layers={layers} />}
       <AttemptChart list={list} report={report} />
       <div class="columns">
@@ -57,7 +55,7 @@ export function SessionReport({ session, title, actions }: { session: Session; t
   );
 }
 
-function SessionTiles({ report, list, layers }: { report: Report; list: Attempt[]; layers: Layer[] }) {
+function SessionFigures({ report, list, layers }: { report: Report; list: Attempt[]; layers: Layer[] }) {
   const { tests, solved, time, change, practice, cases } = report;
   const clean = layers.filter(({ isClean }) => isClean).map((layer) => layer.time);
   // With the algorithms on screen, nothing is from memory, but the times still tell something.
@@ -66,29 +64,39 @@ function SessionTiles({ report, list, layers }: { report: Report; list: Attempt[
   const speed = turnSpeed(timed);
   const text = change === null ? null : describeChange(change);
   return (
-    <div class="tiles">
-      {layers.length > 0 && (
-        <Tile
-          label="Last layers solved"
-          value={String(layers.length)}
-          note={clean.length ? `Best ${formatTime(Math.min(...clean))}, average ${formatTime(clean.reduce((a, b) => a + b, 0) / clean.length)}` : 'None all from memory'}
-        />
-      )}
-      <Tile
-        label="From memory"
-        value={percent(solved.length, tests.length)}
-        note={tests.length ? `${solved.length} of ${count(tests.length, 'try')}` : 'The algorithms were on screen'}
+    <section class="panel">
+      <Figures
+        list={[
+          ...(layers.length
+            ? [
+                {
+                  name: 'Last layers solved',
+                  value: layers.length,
+                  note: clean.length ? `best ${formatTime(Math.min(...clean))}, mean ${formatTime(clean.reduce((a, b) => a + b, 0) / clean.length)}` : 'none all from memory',
+                },
+              ]
+            : []),
+          { name: 'From memory', value: percent(solved.length, tests.length), note: tests.length ? `${solved.length} of ${count(tests.length, 'try')}` : 'the algorithms were on screen' },
+          {
+            name: 'Average time',
+            value: formatTime(time),
+            tone: text ? (change! < 0 ? 'good' : 'bad') : undefined,
+            note: change === null ? 'nothing to compare with yet' : text ? `${change < 0 ? '▼' : '▲'} ${text} than usual` : 'as fast as usual',
+          },
+          {
+            name: 'Turns/s',
+            value: speed === null ? '-' : speed.toFixed(1),
+            note: timed.length ? `${Number((timed.reduce((sum, { turns }) => sum + turns, 0) / timed.length).toFixed(1))} turns each time` : undefined,
+          },
+          { name: 'New best times', value: bests, note: bests ? `in ${count(bests, 'case')}` : undefined },
+          {
+            name: 'On the clock',
+            value: practiceTime(practice),
+            note: list.length > cases.length ? `${(list.length / cases.length).toFixed(1).replace('.0', '')} attempts per case` : undefined,
+          },
+        ]}
       />
-      <Tile
-        label="Average time"
-        value={formatTime(time)}
-        tone={text ? (change! < 0 ? 'good' : 'bad') : undefined}
-        note={change === null ? 'Nothing to compare with yet' : text ? `${change < 0 ? '▼' : '▲'} ${text} than usual` : 'As fast as usual'}
-      />
-      <Tile label="Turns per second" value={speed === null ? '-' : speed.toFixed(1)} note={timed.length ? `${Number((timed.reduce((sum, { turns }) => sum + turns, 0) / timed.length).toFixed(1))} turns each time` : undefined} />
-      <Tile label="New best times" value={String(bests)} note={bests ? `in ${count(bests, 'case')}` : undefined} />
-      <Tile label="Time on the clock" value={practiceTime(practice)} note={list.length > cases.length ? `${(list.length / cases.length).toFixed(1).replace('.0', '')} attempts per case` : undefined} />
-    </div>
+    </section>
   );
 }
 
@@ -170,7 +178,7 @@ function Mark({ name }: { name: 'best' | 'missed' }) {
 const isOll = ({ caseId }: Attempt) => caseById(caseId)!.set.startsWith('oll');
 
 /** OLL and PLL of whole last layers, one column each. */
-export function LayerChart({ layers, height, title = 'Whole last layers' }: { layers: Layer[]; height?: number; title?: string }) {
+export function LayerChart({ layers, height, title = 'Whole last layers', tabs, end }: { layers: Layer[]; height?: number; title?: string; tabs?: ComponentChildren; end?: ComponentChildren }) {
   const times = layers.map((layer) => {
     const oll = clockTime(layer.attempts.filter(isOll));
     return { oll, pll: layer.time - oll };
@@ -180,6 +188,8 @@ export function LayerChart({ layers, height, title = 'Whole last layers' }: { la
   return (
     <ChartCard
       title={title}
+      tabs={tabs}
+      end={end}
       note="From the first turn to the solved cube"
       table={() => ({
         head: ['Date', 'OLL', 'PLL', 'Together', 'Cases'],
@@ -231,16 +241,6 @@ export function LayerChart({ layers, height, title = 'Whole last layers' }: { la
   );
 }
 
-function CaseButton({ id, size = 40 }: { id: string; size?: number }) {
-  const item = caseById(id)!;
-  return (
-    <button type="button" class="case-link" onClick={() => showCase(id)}>
-      <CasePicture item={item} size={size} />
-      {item.label}
-    </button>
-  );
-}
-
 function NewBests({ cases }: { cases: CaseResult[] }) {
   const gain = ({ best, bestBefore }: CaseResult) => attemptTime(bestBefore!) - attemptTime(best!);
   const bests = cases.filter((result) => result.isNewBest).sort((a, b) => gain(b) - gain(a));
@@ -257,7 +257,7 @@ function NewBests({ cases }: { cases: CaseResult[] }) {
       <ul class="bests">
         {bests.slice(0, shown).map((result) => (
           <li key={result.caseId}>
-            <CaseButton id={result.caseId} />
+            <CaseLink item={caseById(result.caseId)!} />
             <span>
               <s>{formatTime(attemptTime(result.bestBefore!))}</s>
               <b>{formatTime(attemptTime(result.best!))}</b>
@@ -320,12 +320,24 @@ function CaseResults({ cases }: { cases: CaseResult[] }) {
           <thead>
             <tr>
               <th scope="col">Case</th>
-              <th scope="col">From memory</th>
+              <th scope="col">
+                <span class="on-wide">From memory</span>
+                <span class="on-narrow">Memory</span>
+              </th>
               <th scope="col">Average</th>
-              <th scope="col">Before</th>
-              <th scope="col">Best now</th>
-              <th scope="col">Best ever</th>
-              <th scope="col">All times</th>
+              <th scope="col">
+                <span class="on-wide">Before</span>
+                <span class="on-narrow">Change</span>
+              </th>
+              <th scope="col" class="on-wide">
+                Best now
+              </th>
+              <th scope="col" class="on-wide">
+                Best ever
+              </th>
+              <th scope="col" class="on-wide">
+                All times
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -338,22 +350,22 @@ function CaseResults({ cases }: { cases: CaseResult[] }) {
               return (
                 <tr key={caseId}>
                   <th scope="row">
-                    <CaseButton id={caseId} />
+                    <CaseLink item={caseById(caseId)!} />
                   </th>
                   <td class={missed ? 'bad' : ''}>{tests ? `${tests - missed} of ${tests}` : '-'}</td>
                   <td>
                     <b>{formatTime(time)}</b>
                   </td>
                   <td>
-                    {usual === null ? '-' : formatTime(usual)}
+                    <span class={usual === null ? '' : 'on-wide'}>{usual === null ? '-' : formatTime(usual)}</span>
                     {usual !== null && time !== null && <Difference time={time} usual={usual} />}
                   </td>
-                  <td>{best ? formatTime(attemptTime(best)) : '-'}</td>
-                  <td class={isStillBest ? 'good' : ''}>
+                  <td class="on-wide">{best ? formatTime(attemptTime(best)) : '-'}</td>
+                  <td class={`on-wide ${isStillBest ? 'good' : ''}`}>
                     {ever ? formatTime(attemptTime(ever)) : '-'}
                     {isStillBest && <span class="difference good">new</span>}
                   </td>
-                  <td>
+                  <td class="on-wide">
                     <Sparkline values={times} best={times.indexOf(Math.min(...times))} />
                   </td>
                 </tr>
@@ -373,14 +385,16 @@ export function AttemptTable({ list, showsCase = true }: { list: Attempt[]; show
   const [shown, setShown] = useState(PAGE);
   return (
     <section class={showsCase ? 'panel' : ''}>
-      {showsCase ? <h2>All attempts</h2> : <h3>All attempts</h3>}
+      {showsCase && <h2>All attempts</h2>}
       <div class="table-scroll">
         <table class="numbers attempts-table">
           <thead>
             <tr>
               <th scope="col">{showsCase ? 'Case' : 'Date'}</th>
               <th scope="col">Time</th>
-              <th scope="col">Turns</th>
+              <th scope="col" class="on-wide">
+                Turns
+              </th>
               <th scope="col">Result</th>
               {showsCase && <th scope="col">When</th>}
               <th scope="col">
@@ -398,7 +412,7 @@ export function AttemptTable({ list, showsCase = true }: { list: Attempt[]; show
                   <td>
                     <b>{formatTime(attemptTime(attempt))}</b>
                   </td>
-                  <td>{attempt.turns}</td>
+                  <td class="on-wide">{attempt.turns}</td>
                   <td class={isMissed(attempt) ? 'bad' : ''}>{OUTCOMES[attempt.outcome]}</td>
                   {showsCase && <td>{timeOfDay(attempt.date)}</td>}
                   <td>

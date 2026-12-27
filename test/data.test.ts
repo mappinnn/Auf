@@ -69,7 +69,8 @@ describe('store', () => {
   it('keeps solves, attempts, cards and choices after a reload', async () => {
     const page = await openPage();
     const recording = { start: SOLVED, turns: 'Rr', gaps: [0, 120] };
-    const solve: Solve = { ...(oldSolves[0] as Solve), recording };
+    // The number of turns comes from the recording.
+    const solve: Solve = { ...(oldSolves[0] as Solve), turns: 2, recording };
     const card = schedule(null, 'oll2-sune', 'good', Date.now());
     await page.addSolve(solve);
     await page.changeSolve('a', { penalty: 'dnf' });
@@ -87,10 +88,10 @@ describe('store', () => {
     const page = await openPage();
     const recording = { start: SOLVED, turns: 'Rr', gaps: [0, 120] };
     const motion = { gaps: [-900, 1000], rotations: 'PPP}PpPp' };
-    const solve: Solve = { ...(oldSolves[0] as Solve), recording: { ...recording, motion } };
+    const solve: Solve = { ...(oldSolves[0] as Solve), turns: 2, recording: { ...recording, motion } };
     await page.addSolve(solve);
-    await page.addAttempt({ ...attempt, recording, earlier: [recording, recording] });
-    await page.addCross({ ...crossTry, recording });
+    await page.addAttempt({ ...attempt, turns: 2, recording, earlier: [recording, recording] });
+    await page.addCross({ ...crossTry, turns: 2, recording });
     await page.addGuided({ id: 'g', date: attempt.date, cross: 'U', steps: [{ step: 'cross', help: 0, turns: 5 }], recording });
     const text = page.createBackup();
     const { data, damaged } = page.readBackup(text);
@@ -104,7 +105,7 @@ describe('store', () => {
     const rest = page.readBackup(JSON.stringify(broken));
     expect(rest.damaged).toBe(0);
     expect(rest.data.solves).toEqual([{ ...solve, recording }]);
-    expect(rest.data.attempts).toEqual([{ ...attempt, earlier: [recording] }]);
+    expect(rest.data.attempts).toEqual([{ ...attempt, turns: 2, earlier: [recording] }]);
   });
 
   it('brings a deleted solve back', async () => {
@@ -493,6 +494,8 @@ describe('rounds of the games', () => {
     }));
     expect(read.data.games).toEqual([round, { ...round, hop: { ...hop, slips: { R: [12, 1] } } }]);
     expect(read.damaged).toBe(2);
+    const later = { ...round, hop: { ...hop, rules: 2 } };
+    expect(page.readBackup(JSON.stringify({ app: 'cube-timer', games: [later, { ...round, hop: { ...hop, rules: 'none' } }] })).data.games).toEqual([later, round]);
   });
 
   it('of Case Rush keep their cases', async () => {

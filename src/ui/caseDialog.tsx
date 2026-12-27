@@ -1,3 +1,4 @@
+import { signal } from '@preact/signals';
 import { Fragment } from 'preact';
 import { useLayoutEffect, useState } from 'preact/hooks';
 import { caseById, setById, solves, type AlgCase } from '../algs/library';
@@ -9,50 +10,59 @@ import { meanValue } from '../timer/progress';
 import { formatTime } from '../timer/stats';
 import { attemptTime, bestOf, isFromMemory, isTest, meanOf, RECENT, turnSpeed } from '../train/insights';
 import { CasePicture, groupName } from './casePicture';
-import { Tile } from './charts';
 import { nextReview, trainCases } from './drill';
 import { learnCases } from './lesson';
 import { Rank, TimeChart, Trend } from './insights';
-import { Dialog, StepButton } from './parts';
+import { Figures } from './pageParts';
+import { Choice, Dialog, StepButton, Switch } from './parts';
 import { changeReviews } from './reviews';
 import { AttemptTable } from './sessionReport';
 import { count, daysAgo, percent } from './text';
 import { showCase, shownCase } from './windows';
 
-/** Everything about one algorithm: times, history, and which one to use. */
+type Tab = 'progress' | 'algorithm' | 'attempts';
+/** Stays the same on the way from case to case. */
+const tab = signal<Tab>('progress');
+
+/** Everything about one algorithm: times, attempts, and which one to use. */
 export function CaseDialog() {
   const item = caseById(shownCase.value);
   // The dialog stays open from case to case, so the focus stays on Next.
-  useLayoutEffect(() => document.querySelector('.case-dialog')?.scrollTo(0, 0), [item]);
+  useLayoutEffect(() => document.querySelector('.case-dialog .dialog-body')?.scrollTo(0, 0), [item, tab.value]);
   if (!item) return null;
-  const { cases } = setById(item.set);
+  const { cases, name } = setById(item.set);
   const at = cases.indexOf(item);
+  const next = nextReview(item);
   return (
-    <Dialog class="wide case-dialog" title={item.label} onClose={() => showCase('')}>
+    <Dialog
+      class="wide case-dialog"
+      title={item.label}
+      picture={<CasePicture item={item} size={76} />}
+      about={`${name}, ${groupName(item.group).toLowerCase()}. ${isInDeck(item.id) ? (next ? `Next review ${next}` : 'New in your reviews') : 'Not in your reviews'}`}
+      onClose={() => showCase('')}
+      footer={
+        <>
+          <StepButton to="before" label="Previous case" isEnd={at === 0} onClick={() => showCase(cases[at - 1].id)} />
+          <StepButton to="after" label="Next case" isEnd={at === cases.length - 1} onClick={() => showCase(cases[at + 1].id)} />
+          <button type="button" class="push" title="A few turns at a time, until the whole algorithm works from memory" onClick={() => learnCases([item.id])}>
+            Learn in parts
+          </button>
+          <button type="button" class="primary" onClick={() => trainCases([item.id])}>
+            Train
+          </button>
+        </>
+      }
+    >
       <Fragment key={item.id}>
         <CaseNumbers item={item} />
-        <AlgChoice item={item} />
-        <CaseHistory item={item} />
+        <Choice
+          label="About this case"
+          value={tab.value}
+          options={[['progress', 'Progress'], ['algorithm', 'Algorithm'], ['attempts', 'Attempts']]}
+          onChange={(value) => void (tab.value = value)}
+        />
+        {tab.value === 'progress' ? <CaseProgress item={item} /> : tab.value === 'algorithm' ? <AlgChoice item={item} /> : <CaseHistory item={item} />}
       </Fragment>
-      <footer>
-        <StepButton isEnd={at === 0} onClick={() => showCase(cases[at - 1].id)}>
-          Previous
-        </StepButton>
-        <StepButton isEnd={at === cases.length - 1} onClick={() => showCase(cases[at + 1].id)}>
-          Next
-        </StepButton>
-        <button
-          type="button"
-          class="push"
-          title="A few turns at a time, until the whole algorithm works from memory"
-          onClick={() => learnCases([item.id])}
-        >
-          Learn in parts
-        </button>
-        <button type="button" class="primary" onClick={() => trainCases([item.id])}>
-          Train this case
-        </button>
-      </footer>
     </Dialog>
   );
 }
@@ -63,61 +73,53 @@ function CaseNumbers({ item }: { item: AlgCase }) {
   const recent = solved.slice(-RECENT);
   const tests = list.filter(isTest);
   const best = bestOf(list);
-  const seen = casesInSolves.value.get(item.id);
-  const speed = turnSpeed(recent);
-  const next = nextReview(item);
-  const facts: [string, string][] = [
-    ['Set', `${setById(item.set).name}, ${groupName(item.group).toLowerCase()}`],
-    ['Trained', list.length ? `${count(list.length, 'time')}, last ${daysAgo(list.at(-1)!.date)}` : 'Not yet'],
-  ];
-  if (seen) {
-    const times = seen.map(({ time }) => time);
-    facts.push(['In your solves', `${count(seen.length, 'time')}, turned in ${formatTime(meanValue(times))} on average, ${formatTime(Math.min(...times))} at best`]);
-  }
-  if (next) facts.push(['Next review', next]);
-
   return (
-    <>
-      <div class="case-head">
-        <CasePicture item={item} size={112} />
-        <dl class="facts-list">
-          {facts.map(([name, value]) => (
-            <div key={name}>
-              <dt>{name}</dt>
-              <dd>{value}</dd>
-            </div>
-          ))}
-        </dl>
-      </div>
-      {list.length > 0 && (
+    <Figures
+      list={[
+        { name: 'Best', value: best ? formatTime(attemptTime(best)) : '-', note: best ? daysAgo(best.date) : undefined },
+        { name: 'Average', value: formatTime(meanOf(recent)), note: <Trend attempts={list} /> },
+        { name: 'From memory', value: percent(solved.length, tests.length), note: tests.length ? `${solved.length} of ${tests.length}` : undefined },
+        { name: 'Turns/s', value: turnSpeed(recent)?.toFixed(1) ?? '-' },
+      ]}
+    />
+  );
+}
+
+function CaseProgress({ item }: { item: AlgCase }) {
+  const list = attemptsByCase.value.get(item.id) ?? [];
+  const seen = casesInSolves.value.get(item.id)?.map(({ time }) => time);
+  return (
+    <section>
+      {list.length === 0 ? (
+        <p class="muted">Your curve starts here once you have trained this case.</p>
+      ) : (
         <>
-          <div class="tiles inset">
-            <Tile label="Best" value={best ? formatTime(attemptTime(best)) : '-'} note={best ? daysAgo(best.date) : 'Not from memory yet'} />
-            <Tile label="Average" value={formatTime(meanOf(recent))} note={<Trend attempts={list} />} />
-            <Tile label="From memory" value={percent(solved.length, tests.length)} note={tests.length ? `${solved.length} of ${count(tests.length, 'try')}` : 'Always with the algorithm'} />
-            <Tile label="Turns per second" value={speed === null ? '-' : speed.toFixed(1)} />
-          </div>
-          <section>
-            <h3>Progress</h3>
-            <TimeChart attempts={list} height={200} showsBest />
-            {solved.length < list.length && (
-              <p class="legend">
-                <span>
-                  <i class="key open" /> Not from memory, so it doesn't count for the curve
-                </span>
-              </p>
-            )}
-          </section>
+          <TimeChart attempts={list} height={200} showsBest />
+          {!list.every(isFromMemory) && (
+            <p class="legend">
+              <span>
+                <i class="key open" /> Not from memory, so it doesn't count for the curve
+              </span>
+            </p>
+          )}
           <Rank item={item} />
+          <p class="muted">
+            Trained {count(list.length, 'time')}, last {daysAgo(list.at(-1)!.date)}.
+          </p>
         </>
       )}
-    </>
+      {seen && (
+        <p class="muted">
+          {count(seen.length, 'time')} in your solves, turned in {formatTime(meanValue(seen))} on average and {formatTime(Math.min(...seen))} at best.
+        </p>
+      )}
+    </section>
   );
 }
 
 function CaseHistory({ item }: { item: AlgCase }) {
   const list = attemptsByCase.value.get(item.id);
-  return list ? <AttemptTable list={list} showsCase={false} /> : null;
+  return list ? <AttemptTable list={list} showsCase={false} /> : <p class="muted">Every attempt shows up here, and you can delete one that went wrong.</p>;
 }
 
 function AlgChoice({ item }: { item: AlgCase }) {
@@ -126,8 +128,7 @@ function AlgChoice({ item }: { item: AlgCase }) {
   const current = chosenAlg(item);
   return (
     <section>
-      <h3>Your algorithm</h3>
-      <ul class="algs">
+      <ul class="algs" aria-label="Your algorithm">
         {algsOf(item).map((alg) => (
           <li key={alg}>
             <label>
@@ -153,10 +154,9 @@ function AlgChoice({ item }: { item: AlgCase }) {
         ))}
       </ul>
       <OwnAlgorithm item={item} />
-      <label class="check">
-        <input type="checkbox" checked={isInDeck(item.id)} onChange={() => changeReviews([item.id], !isInDeck(item.id))} />
+      <Switch isOn={isInDeck(item.id)} onChange={() => changeReviews([item.id], !isInDeck(item.id))}>
         Ask in reviews
-      </label>
+      </Switch>
     </section>
   );
 }
@@ -178,7 +178,7 @@ function OwnAlgorithm({ item }: { item: AlgCase }) {
 
   const add = (event: Event) => {
     event.preventDefault();
-    let alg = text.trim().replace(/\s+/g, ' ').replace(/[’‘`´′]/g, "'");
+    let alg = text.trim().replace(/\s+/g, ' ').replace(/[’‘`´′]/g, "'").replace(/[XYZ]/g, (name) => name.toLowerCase());
     if (!alg) return;
     try {
       if (!solves(alg, item)) return setProblem("This algorithm doesn't solve the case. Check it turn by turn.");
@@ -201,6 +201,7 @@ function OwnAlgorithm({ item }: { item: AlgCase }) {
           id="own-alg"
           value={text}
           autocomplete="off"
+          autocapitalize="characters"
           spellcheck={false}
           placeholder="R U R' U'"
           aria-describedby="own-alg-problem"

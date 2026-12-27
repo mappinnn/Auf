@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import type { GameRound } from '../src/data/records';
-import { hardTurns, hopRounds, rushRounds, tunnelRounds } from '../src/game/pace';
+import { HOP_RULES, type GameRound } from '../src/data/records';
+import { easyRounds, hardTurns, hopRounds, rushRounds, tunnelRounds } from '../src/game/pace';
 import { BeatDelay, CubeClock, MOST_DELAY, USUAL_DELAY } from '../src/game/timing';
 import { seeded } from './hopPlayers';
 
@@ -72,11 +72,18 @@ describe('how late everything is', () => {
 
 describe('rounds of three games in one list', () => {
   const round = (more: object): GameRound => ({ id: 'a', date: '2026-12-01T10:00:00.000Z', score: 50, streak: 9, mistakes: 2, time: 60_000, turns: {}, ...more });
-  const hop = (slips: Record<string, [number, number]>) => round({ hop: { hits: 40, solves: 0, bpm: 110, slips } });
+  const hop = (slips: Record<string, [number, number]>) => round({ hop: { hits: 40, solves: 0, bpm: 110, slips, rules: HOP_RULES } });
   const all = [round({ turns: { R: [4, 900] } }), round({ rush: { set: 'two', cases: {}, missed: [] } }), hop({ R: [10, 0], "B'": [5, 2] }), hop({ "B'": [6, 3], F2: [4, 4], L: [20, 1] })];
 
   it('are told apart', () => {
     expect([tunnelRounds(all), rushRounds(all, 'two'), hopRounds(all)]).toEqual([[all[0]], [all[1]], [all[2], all[3]]]);
+  });
+
+  it("don't compare runs of Turn Tide with those from the time when it was easier", () => {
+    const old = round({ score: 200, hop: { hits: 90, solves: 1, bpm: 120, slips: {} } });
+    expect(hopRounds([...all, old])).toEqual([all[2], all[3]]);
+    expect(easyRounds([...all, old])).toEqual([old]);
+    expect(tunnelRounds([...all, old])).toEqual([all[0]]);
   });
 
   it('show the turns that go wrong most, if there were enough of them', () => {

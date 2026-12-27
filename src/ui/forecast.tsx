@@ -1,4 +1,5 @@
-import { setById, type SetId } from '../algs/library';
+import type { ComponentChildren } from 'preact';
+import type { SetId } from '../algs/library';
 import { reviewCards } from '../data/cases';
 import { deck } from '../data/deck';
 import { dayOf, startOfDay } from '../train/review';
@@ -8,7 +9,7 @@ import { practiceDay } from './clock';
 const DAYS = 14;
 
 /** How many reviews are coming in the next two weeks, for the whole deck or one set. */
-export function ReviewForecast({ set }: { set?: SetId }) {
+export function ReviewForecast({ set, end }: { set?: SetId; end?: ComponentChildren }) {
   const today = practiceDay.value;
   const counts = Array.from({ length: DAYS }, () => 0);
   for (const item of deck.value) {
@@ -22,10 +23,10 @@ export function ReviewForecast({ set }: { set?: SetId }) {
     return i === 0 ? 'Today' : date.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric' });
   });
   const total = counts.reduce((a, b) => a + b, 0);
-  if (set && total === 0) return null;
   return (
     <ChartCard
-      title={set ? `Coming reviews of ${setById(set).name}` : 'Coming reviews'}
+      title="Coming reviews"
+      end={end}
       table={() => ({ head: ['Day', 'Cases'], rows: counts.map((count, i) => [names[i], count]) })}
     >
       <BarChart

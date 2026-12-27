@@ -8,12 +8,12 @@ import type { Theme } from '../tactics/themes';
 import { TacticTrainer } from '../tactics/trainer';
 import { trainingHold } from '../train/hold';
 import { AFTERWARDS, ALL_THE_WAY, HALF_WAY } from '../train/signs';
-import { KEEP, isTraining, keepApart, register, replaceOthers } from './asides';
+import { KEEP, isBusy, keepApart, register, replaceOthers } from './asides';
 import { practiceDay } from './clock';
 import { cube, highlight, isReceiving, learnTop, pretend, pretendTurn, seenByUser, stopDemo, stopPretending, type TurnReceiver } from './cube';
 import { tell } from './parts';
 import { playTurns, stopPlaying } from './playback';
-import { goTo, trainArea } from './route';
+import { goTo, leaveNow } from './route';
 import { SignListener } from './signs';
 import { scrambler } from './timer';
 
@@ -75,6 +75,7 @@ const newRun = (): TacticRun => ({
 
 const training = register({
   isOpen: () => !!tacticRun.value,
+  name: () => 'Puzzles',
   parting: () => '',
   close: endTactics,
 });
@@ -83,8 +84,7 @@ export function startTactics(replay?: TacticTry): void {
   batch(() => {
     const parting = replaceOthers(training);
     if (parting) tell(parting);
-    trainArea.value = 'tactics';
-    goTo('train');
+    goTo('train/now');
     if (!tacticRun.value) tacticRun.value = newRun();
     void choose(replay);
   });
@@ -97,6 +97,7 @@ export function endTactics(): void {
     stopPretending();
     highlight(null);
     update();
+    leaveNow('train', 'train/puzzles');
   });
 }
 
@@ -324,9 +325,8 @@ globalThis.addEventListener?.('pagehide', () => {
 export function resumeTactics(): void {
   try {
     const { at, run } = JSON.parse(sessionStorage.getItem(SAVED) ?? '{}');
-    if (!at || Date.now() - at > KEEP || isTraining()) return;
+    if (!at || Date.now() - at > KEEP || isBusy()) return;
     tacticRun.value = run.isDone ? { ...run, puzzle: null, isDone: false } : run;
-    trainArea.value = 'tactics';
   } catch {
     tacticRun.value = null;
   }

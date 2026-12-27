@@ -55,8 +55,9 @@ export function parseAlg(text: string): Move[] {
       }
       openAt = -1;
       group++;
-    } else if ((match = /^([URFDLB]w|[URFDLBurfdlbMESxyz])(2'|'2|2|3'|3|')?/.exec(rest))) {
-      const name = (match[1].endsWith('w') ? match[1][0].toLowerCase() : match[1]) as MoveName;
+    } else if ((match = /^([URFDLB]w|[URFDLBurfdlbMESxyzXYZ])(2'|'2|2|3'|3|')?/.exec(rest))) {
+      // Keyboards of phones like to write a turn of the whole cube with a capital letter.
+      const name = (/w|[XYZ]/.test(match[1]) ? match[1][0].toLowerCase() : match[1]) as MoveName;
       const suffix = match[2] ?? '';
       const amount = suffix.includes('2') ? 2 : suffix === "'" || suffix === '3' ? 3 : 1;
       moves.push({ name, amount, group });

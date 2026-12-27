@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { caseById } from '../src/algs/library';
+import { createRecording } from '../src/timer/recording';
 import { crossLength } from '../src/cross/table';
 import { breakDown, wayOf } from '../src/timer/breakdown';
-import { adviceFor, pickAdvice, praiseFor, turningTime, type Advice, type Knowledge, type SolveFacts } from '../src/timer/coach';
+import { adviceFor, pickAdvice, praiseFor, remarkOn, turningTime, type Advice, type Knowledge, type SolveFacts } from '../src/timer/coach';
 import { milestones, newMilestone, planFor, solvesToGo, standingOf, STICKERS } from '../src/timer/goal';
-import { pausesOf, stillIn, totalOf } from '../src/timer/pauses';
+import { noticeable, pausesOf, stillIn, totalOf } from '../src/timer/pauses';
 import { readRecording } from '../src/timer/recording';
 import { robotSolve, type Habits } from './robot';
 
@@ -38,6 +39,20 @@ describe('pauses', () => {
     const smooth = facts({ think: 0, turn: 0.15 });
     expect(smooth.pauses).toEqual([]);
     expect(turningTime(smooth)).toBe(smooth.time);
+  });
+
+  it('are a second in a slow solve, and shorter in a fast one', () => {
+    expect([90, 60, 30, 20, 15, 12, 10, 9, 6, 0].map((seconds) => noticeable(seconds * 1000))).toEqual([1000, 1000, 1000, 700, 500, 400, 300, 300, 300, 300]);
+    const { recording } = robotSolve({ pairs: true, looks: true, think: 0.5, turn: 0.08 });
+    const turns = readRecording(recording);
+    const stopsIn = (factor: number) => {
+      const slower = createRecording(recording.start, turns.map(({ turn }) => turn), turns.map(({ time }) => time * factor));
+      return pausesOf(readRecording(slower), breakDown(slower)!);
+    };
+    const fast = stopsIn(1);
+    expect(turns.at(-1)!.time).toBeLessThan(28_000);
+    expect(fast.length).toBeGreaterThan(2);
+    for (const { time } of fast) expect(time).toBeGreaterThanOrEqual(300);
   });
 });
 
@@ -83,6 +98,30 @@ describe('the coach', () => {
     }
   });
 
+  it('calls a solve smooth only if it was not much slower than usual', () => {
+    const usual = Array.from({ length: 12 }, () => facts({ pairs: true, looks: true, think: 0.45, turn: 0.08 }));
+    const time = usual.reduce((sum, one) => sum + one.time, 0) / usual.length;
+    expect(remarkOn({ ...usual[0], time }, usual)).toContain('smooth');
+    const slow = facts({ pairs: true, looks: true, think: 1.5, turn: 0.2 });
+    expect(remarkOn(slow, usual)).toMatch(/^Slower than usual, most of it in the (cross|first two layers|last layer): \d+\.\d s instead of \d+\.\d s\.$/);
+    expect(remarkOn(slow, usual.slice(0, 2))).toContain('smooth');
+  });
+
+  it('has something to say about a fast solve with short stops or a slow case', () => {
+    const quick: Knowledge = { timeOf: () => 900, known: { oll2: 10, pll2: 6 }, all: { oll2: 10, pll2: 6 } };
+    const solves = Array.from({ length: 20 }, () => facts({ pairs: true, looks: true, think: 0.45, turn: 0.08 }));
+    const list = solves.map((solve) => adviceFor(solve, quick));
+    expect(list.filter(({ length }) => length > 0).length).toBeGreaterThan(14);
+    list.forEach((advice, i) => {
+      for (const { saves, text } of advice) {
+        expect(saves).toBeGreaterThanOrEqual(noticeable(solves[i].time));
+        expect(saves).toBeLessThan(solves[i].time / 2);
+        expect(text).not.toContain(' 0.0 ');
+      }
+    });
+    expect(planFor(solves, quick)[0].saves).toBeGreaterThanOrEqual(300);
+  });
+
   it('changes the subject now and then, but not for something small', () => {
     const [big, small, tiny] = [10_000, 6000, 1200].map((saves, i) => ({ topic: ['cross', 'flow', 'detour'][i], saves }) as Advice);
     expect(pickAdvice([], [])).toBeNull();
@@ -108,6 +147,17 @@ describe('the coach', () => {
     const quickOnes = Array.from({ length: 4 }, () => facts({ think: 0, turn: 0.05 }));
     const praise = praiseFor(facts({ think: 3, turn: 0.8 }), quickOnes);
     expect(praise === null || praise.startsWith('Your fewest turns')).toBe(true);
+  });
+
+  it("doesn't praise a slower solve for stops that are only too short to count", () => {
+    const solve = facts({ think: 0, turn: 0.15 });
+    const one = { ...solve.breakdown, steps: solve.breakdown.steps.map((step) => ({ ...step, skipped: true })) };
+    const stop = (time: number) => ({ start: 0, time, index: 1, step: 'cross' as const, part: null, isBefore: false });
+    const like = (time: number, stops: number[]): SolveFacts => ({ ...solve, time, breakdown: one, pauses: stops.map(stop) });
+    // Stops count from 0.4 s on in a solve of 11.6 s, and from 0.5 s on in one of 13.8 s.
+    const before = Array.from({ length: 4 }, () => like(11_600, [400, 450]));
+    expect(praiseFor(like(13_800, []), before, 60)).toBeNull();
+    expect(praiseFor(like(13_800, []), before.map(({ time }) => like(time, [400, 900])), 60)).toBe('You stood still less than in the last 60 solves: 0% of the time.');
   });
 
   it('says how far it has looked back', () => {
@@ -174,6 +224,12 @@ describe('the goal', () => {
     expect(newMilestone([61_000, 59_990], minute)).toBe(minute);
     expect(newMilestone([59_000, 58_000], minute)).toBeNull();
     expect(newMilestone([59_000], minute)).toBeNull();
+  });
+
+  it('has a milestone for every second below ten', () => {
+    expect(milestones(7000, 14_000)).toEqual([13_000, 12_000, 11_000, 10_000, 9000, 8000, 7000]);
+    expect(milestones(10_000, 16_000)).toEqual([14_000, 12_000, 10_000]);
+    expect(newMilestone([9200, 8990], 7000)).toBe(9000);
   });
 
   it('plans over several solves', () => {

@@ -1,6 +1,7 @@
 import { caseById } from '../algs/library';
 import type { StageId } from './breakdown';
 import { adviceFor, type Advice, type Knowledge, type SolveFacts } from './coach';
+import { noticeable } from './pauses';
 import { meanValue } from './progress';
 
 /** How far it is to the time somebody wants to reach, and what gets them there. All times in milliseconds. */
@@ -49,7 +50,7 @@ export function standingOf(times: number[], goal: number): Standing | null {
 
 /** Round times on the way to the goal, slowest first and with the goal at the end. */
 export function milestones(goal: number, from: number): number[] {
-  const step = goal >= 40_000 ? 10_000 : goal >= 20_000 ? 5000 : 2000;
+  const step = goal >= 40_000 ? 10_000 : goal >= 20_000 ? 5000 : goal >= 10_000 ? 2000 : 1000;
   const list: number[] = [];
   for (let time = goal; time < from; time += step) list.unshift(time);
   return list;
@@ -86,8 +87,9 @@ export function planFor(solves: SolveFacts[], knowledge: Knowledge): PlanItem[] 
     }
   });
   const all = [...items.values()].sort((a, b) => b.saves - a.saves);
+  const worth = solves.length ? noticeable(meanValue(solves.map(({ time }) => time))) : 0;
   const cases = all.filter(({ advice }) => advice.topic === 'case');
-  return [...all.filter((item) => !cases.includes(item)), ...together(cases)].filter(({ saves }) => saves >= 1000).sort((a, b) => b.saves - a.saves);
+  return [...all.filter((item) => !cases.includes(item)), ...together(cases)].filter(({ saves }) => saves >= worth).sort((a, b) => b.saves - a.saves);
 }
 
 /** More cases at once are too many for one training. */

@@ -46,6 +46,9 @@ export function TurnStrip({ tracker, hold, label }: { tracker: ScrambleTracker; 
   );
 }
 
+/** Nothing right was turned so far. After a wrong first turn, the cube may have been held in another way. */
+export const isAtStart = (tracker: ScrambleTracker | null): boolean => !!tracker && tracker.next === 0 && !tracker.halfway;
+
 /** Turns to look at, not to follow. Those up to `done` were just shown. */
 export function TurnList({ turns, hold, label, done = 0 }: { turns: Turn[]; hold: Hold; label: string; done?: number }) {
   return (

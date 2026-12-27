@@ -5,6 +5,7 @@ import { inverseOf, parseAlg } from '../cube/notation';
 import { settings } from '../data/store';
 import { trainingHold } from '../train/hold';
 import { COLOR_NAMES, FACE_COLORS } from '../view/colors';
+import { showCase } from './windows';
 
 /** J Perm names groups for a white cross. */
 export const groupName = (name: string): string => name.replace('white', COLOR_NAMES[settings.value.cross]);
@@ -156,5 +157,15 @@ function Arrows({ item, centre }: { item: AlgCase; centre: (cell: number) => num
         );
       })}
     </g>
+  );
+}
+
+/** A case with its picture. A tap shows everything about it. */
+export function CaseLink({ item, size = 40 }: { item: AlgCase; size?: number }) {
+  return (
+    <button type="button" class="case-link" onClick={() => showCase(item.id)}>
+      <CasePicture item={item} size={size} />
+      {item.label}
+    </button>
   );
 }

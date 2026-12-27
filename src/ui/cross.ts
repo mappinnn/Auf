@@ -3,19 +3,19 @@ import { isPassed, isGood, LEVELS, randomLength, recentTries } from '../cross/le
 import { crossRoute, crossSetup } from '../cross/table';
 import { CrossTrainer, type CrossResult } from '../cross/trainer';
 import type { Face } from '../cube/geometry';
-import { applyTurns, simplify, type Facelets, type Turn } from '../cube/model';
+import { applyTurns, asMade, type Facelets, type Turn } from '../cube/model';
 import type { CrossTry } from '../data/records';
 import { addCross, changeSettings, crosses, place, settings } from '../data/store';
 import type { Recording } from '../timer/recording';
 import { AFTERWARDS, ALL_THE_WAY, HALF_WAY } from '../train/signs';
-import { KEEP, isTraining, keepApart, register, replaceOthers } from './asides';
+import { KEEP, isBusy, keepApart, register, replaceOthers } from './asides';
 import { trainingHold } from '../train/hold';
 import { confirmHold, cube, expectHold, facelets, isReceiving, learnPicture, learnTop, seenByUser, stopDemo, stopPretending, type TurnReceiver } from './cube';
 import { tell } from './parts';
 import { playTurns, stopPlaying } from './playback';
-import { goTo, page, trainArea } from './route';
+import { goTo, leaveNow, page } from './route';
 import { SignListener } from './signs';
-import { play } from './sound';
+import { playAlways } from './sound';
 
 /** A cross training that is going on. */
 export interface CrossRun {
@@ -87,6 +87,7 @@ const newRun = (): CrossRun => ({
 
 const training = register({
   isOpen: () => !!crossRun.value,
+  name: () => 'Cross',
   parting: () => (crossRun.value!.tries.length ? 'This replaces your cross training. Its results are saved.' : ''),
   close() {
     halt();
@@ -99,10 +100,9 @@ export function startCross(eyes = settings.value.crossEyes): void {
     const parting = replaceOthers(training);
     if (parting) tell(parting);
     if (eyes !== settings.value.crossEyes) changeSettings({ crossEyes: eyes });
-    trainArea.value = 'cross';
     endedCross.value = null;
     crossRun.value = newRun();
-    goTo('train');
+    goTo('train/now');
     choose();
   });
 }
@@ -142,17 +142,16 @@ globalThis.addEventListener?.('pagehide', save);
 export function resumeCross(): void {
   try {
     const { at, id, tries, start, cross, level, isRepeat, earlier, isDone } = JSON.parse(sessionStorage.getItem(SAVED) ?? '{}');
-    if (!at || Date.now() - at > KEEP || isTraining()) return;
+    if (!at || Date.now() - at > KEEP || isBusy()) return;
     const known = new Map(crosses.value.map((item) => [item.id, item]));
     crossRun.value = { id, start, cross, level, isRepeat, earlier: earlier ?? [], isDone, tries: tries.flatMap((one: string) => known.get(one) ?? []) };
-    trainArea.value = 'cross';
   } catch {
     // Nothing to go on with, or it can't be read.
   }
 }
 
 // A summary is for the moment after the training.
-page.subscribe(() => void (endedCross.value = null));
+page.subscribe((next) => void (next !== 'train/cross' && (endedCross.value = null)));
 
 export function endCross(): void {
   const now = crossRun.value;
@@ -162,6 +161,7 @@ export function endCross(): void {
     endedCross.value = now.tries.length ? now : null;
     crossRun.value = null;
     update();
+    leaveNow('train', 'train/cross');
   });
 }
 
@@ -270,7 +270,7 @@ function finish(result: CrossResult): void {
     ...(crossTrainer.isBlind ? { isBlind: true } : {}),
     ...(now.earlier.length ? { earlier: now.earlier } : {}),
   };
-  if (crossTrainer.isBlind && result.outcome !== 'helped') void play(result.outcome);
+  if (crossTrainer.isBlind && result.outcome !== 'helped') void playAlways(result.outcome);
   void addCross(item);
   crossRun.value = { ...now, tries: [...now.tries, item], earlier: [], isDone: true };
   signs.start();
@@ -356,7 +356,7 @@ export function leaveCross(): void {
 export function shortestWay(): { turns: Turn[]; isOwn: boolean } {
   const { turns, best, revealed } = crossTrainer;
   const last = lastTry.value;
-  const own = simplify(turns);
+  const own = asMade(turns);
   const isOwn = last?.outcome === 'solved' && last.turns <= last.best && !revealed && own.length > 0;
   return { turns: isOwn ? own : best, isOwn };
 }

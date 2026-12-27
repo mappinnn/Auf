@@ -1,6 +1,7 @@
 import { batch, computed, signal } from '@preact/signals';
 import type { Hold } from '../cube/geometry';
 import { SOLVED } from '../cube/model';
+import { isMixed } from '../cube/pieces';
 import { addSolve, place, settings, solves } from '../data/store';
 import { Scrambler } from '../scramble/scrambler';
 import type { Scramble } from '../scramble/solver';
@@ -9,6 +10,7 @@ import { SolveSession, type SolveResult } from '../timer/session';
 import { average, bestAverage, bestSingle, fastestScramble, finalTime, type Solve } from '../timer/stats';
 import { tell } from './parts';
 import { goTo } from './route';
+import { play } from './sound';
 import { confirmHold, cube, expectHold, facelets, learnPicture, learnTurn, notice, playDemo, type TurnReceiver } from './cube';
 
 /** Scrambles are written for white on top and green in front. */
@@ -30,8 +32,9 @@ export function watchSession(): typeof session {
 /** The solve on the big clock. */
 export const lastSolveId = signal('');
 export const lastSolve = computed(() => solves.value.find((solve) => solve.id === lastSolveId.value) ?? null);
+const SINGLE = 'single';
 const RECORDS: [string, (solves: Solve[]) => number | null][] = [
-  ['single', bestSingle],
+  [SINGLE, bestSingle],
   ['average of 5', (list) => bestAverage(list, 5)],
   ['average of 12', (list) => bestAverage(list, 12)],
 ];
@@ -67,11 +70,14 @@ export const backOnTrack = signal(false);
 
 let scramble: Scramble | null = null;
 /** The cube is mixed already, so the timer begins with that. */
-let isMixed = false;
+let startsMixed = false;
+
+/** The cube is mixed well enough. A solve from anywhere else would be a best time that isn't one. */
+export const canSolveNow = computed(() => isMixed(facelets.value));
 
 /** Goes to the timer and solves the cube as it is now. */
 export function solveAsItIs(): void {
-  isMixed = facelets.value !== SOLVED;
+  startsMixed = canSolveNow.value;
   goTo('timer');
 }
 
@@ -95,8 +101,8 @@ export const receiver: TurnReceiver = {
   rotated: (rotation, at) => session.rotate(rotation, at),
   moved() {
     const wasSolving = session.phase === 'solving';
-    const wasMixed = isMixed;
-    isMixed = false;
+    const wasMixed = startsMixed;
+    startsMixed = false;
     session.setFacelets(facelets.value);
     if (wasSolving && cube.value) {
       // A running solve just continues from the corrected position.
@@ -187,5 +193,6 @@ function finish(result: SolveResult): void {
   const solve: Solve = { id: crypto.randomUUID(), date: new Date().toISOString(), ...result };
   lastSolveId.value = solve.id;
   void addSolve(solve);
+  if (newRecords.value.includes(SINGLE)) play('best');
   void newScramble();
 }

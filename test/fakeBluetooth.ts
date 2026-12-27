@@ -137,6 +137,12 @@ export class FakeGanDevice extends EventTarget {
     this.send([0xd1, 1 + amount / 2, serial, ...Array.from({ length: amount / 2 }, (_, i) => (nibbles[2 * i] << 4) | nibbles[2 * i + 1])]);
   }
 
+  /** Tells how the cube is turned as a whole. Each number has a sign and 15 bits. */
+  rotate({ x, y, z, w }: { x: number; y: number; z: number; w: number }) {
+    const words = [w, x, y, z].map((value) => (value < 0 ? 0x8000 : 0) | Math.round(Math.min(1, Math.abs(value)) * 0x7fff));
+    this.send([0xec, 0x10, ...words.flatMap((word) => [word >> 8, word & 0xff])]);
+  }
+
   /** Sends quarter turns. All turns of one call share a packet, as a real cube does for slice moves. */
   turn(alg: string, milliseconds = 120) {
     const mask: Record<Face, number> = { U: 2, R: 32, F: 8, D: 1, L: 16, B: 4 };

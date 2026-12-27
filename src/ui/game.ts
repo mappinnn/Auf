@@ -1,17 +1,18 @@
 import { batch, signal } from '@preact/signals';
 import type { GameRound } from '../data/records';
-import { addGame, games, place, settings } from '../data/store';
+import { addGame, games, place } from '../data/store';
 import { bestScore, slowTurns, tunnelRounds } from '../game/pace';
-import { FACE, Round } from '../game/round';
+import { Round } from '../game/round';
 import { ALL_THE_WAY, HALF_WAY, type Meaning } from '../train/signs';
 import { register, replaceOthers } from './asides';
 import { confirmHold, cube, expectHold, isReceiving, learnPicture, notice, seenByUser, stopDemo, stopPretending, type TurnReceiver } from './cube';
 import { tell } from './parts';
-import { goTo, trainArea } from './route';
+import { closeSong, endSong, raceSong, slipSong, startSong, tuneUp } from './raceMusic';
+import { goTo, leaveNow } from './route';
 import { scenery, showState } from './scenery';
 import { BREATH, Breather, SignListener, STILL } from './signs';
-import { play, playStreak } from './sound';
-import { SCRAMBLE_HOLD, solveAsItIs } from './timer';
+import { play } from './sound';
+import { canSolveNow, SCRAMBLE_HOLD, solveAsItIs } from './timer';
 
 /** With so many right turns in a row, the tunnel is at its height. */
 const FULL_STREAK = 30;
@@ -44,7 +45,9 @@ function update(): void {
 }
 
 const training = register({
+  isGame: true,
   isOpen: () => !!gameRun.value,
+  name: () => 'Scramble Tunnel',
   parting: () => '',
   close: endGame,
 });
@@ -53,8 +56,7 @@ export function startGame(): void {
   batch(() => {
     const parting = replaceOthers(training);
     if (parting) tell(parting);
-    trainArea.value = 'game';
-    goTo('train');
+    goTo('games/now');
     begin();
   });
 }
@@ -62,8 +64,10 @@ export function startGame(): void {
 export function endGame(): void {
   batch(() => {
     halt();
+    closeSong();
     gameRun.value = null;
     update();
+    leaveNow('games', 'games/scramble-tunnel');
   });
 }
 
@@ -92,6 +96,7 @@ function begin(): void {
     expectHold(SCRAMBLE_HOLD);
     signs.start();
   }
+  tuneUp();
   update();
 }
 
@@ -99,9 +104,9 @@ export function again(): void {
   if (gameRun.value?.result) batch(begin);
 }
 
-/** The cube is well mixed by now. */
+/** After a few turns only, the cube isn't mixed yet. */
 export function solveScramble(): void {
-  if (gameRun.value?.result && cube.value) batch(solveAsItIs);
+  if (gameRun.value?.result && cube.value && canSolveNow.value) batch(solveAsItIs);
 }
 
 /** Ends the round when its time is up, even if the page can't be seen and nothing is drawn. */
@@ -115,6 +120,9 @@ function finish(): void {
   const { round } = run;
   if (!round.check(performance.now())) return watchTime();
   clearTimeout(endTimer);
+  endSong();
+  // A song has an end of its own.
+  if (!raceSong.value) play('over');
   const result: GameRound = {
     id: crypto.randomUUID(),
     date: new Date().toISOString(),
@@ -171,12 +179,12 @@ export const gameReceiver: TurnReceiver = {
       if (isStart) {
         signs.stop();
         confirmHold(SCRAMBLE_HOLD);
+        startSong({ left: () => round.left(performance.now()), isOpen: () => false });
       }
       if (isStart || answer === 'full') watchTime();
       if (answer === 'right' || answer === 'full') {
         learnPicture(turn, SCRAMBLE_HOLD);
         scenery?.hit(turn.face);
-        if (settings.value.gameSound) void playStreak(round.streak, FACE);
       }
       if (answer === 'full') {
         confirmHold(SCRAMBLE_HOLD);
@@ -184,7 +192,8 @@ export const gameReceiver: TurnReceiver = {
       }
       if (answer === 'wrong') {
         scenery?.miss();
-        if (settings.value.gameSound) void play('missed');
+        slipSong();
+        play('broken', !!raceSong.value);
       }
       update();
     });

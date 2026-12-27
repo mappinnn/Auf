@@ -33,6 +33,20 @@ export function leaveButton({ detail, currentTarget }: MouseEvent): void {
   });
 }
 
+const narrow = window.matchMedia?.('(max-width: 719px)');
+
+/** Whether the page has the shape of a phone, where the sections are at the bottom. */
+export function useNarrow(): boolean {
+  const [isNarrow, setNarrow] = useState(!!narrow?.matches);
+  useEffect(() => {
+    const change = () => setNarrow(narrow.matches);
+    change();
+    narrow.addEventListener('change', change);
+    return () => narrow.removeEventListener('change', change);
+  }, []);
+  return isNarrow;
+}
+
 /** The live 3D cube. */
 export function LiveCube() {
   const place = useRef<HTMLDivElement>(null);
@@ -80,10 +94,9 @@ export function RunningText({ read, running, class: className, role }: { read: (
 /** How many dialogs are open. */
 const dialogs = signal(0);
 
-/** A window above the page. Closes with Esc or a click beside it. */
-export function Dialog({ title, onClose, class: className = '', children }: { title: ComponentChildren; onClose: () => void; class?: string; children: ComponentChildren }) {
+/** What every window above the page has in common. It closes with Esc or a click beside it. */
+function useModal(onClose: () => void) {
   const element = useRef<HTMLDialogElement>(null);
-  const id = useId();
   const [level, setLevel] = useState(0);
   useLayoutEffect(() => {
     setLevel(++dialogs.value);
@@ -98,32 +111,151 @@ export function Dialog({ title, onClose, class: className = '', children }: { ti
       if (!usesKeyboard) (document.activeElement as HTMLElement | null)?.blur();
     };
   }, []);
+  const props = {
+    ref: element,
+    onCancel(event: Event) {
+      event.preventDefault();
+      onClose();
+    },
+    onMouseDown(event: MouseEvent) {
+      const { left, right, top, bottom } = element.current!.getBoundingClientRect();
+      const { clientX: x, clientY: y } = event;
+      if (event.target === element.current && (x < left || x > right || y < top || y > bottom)) onClose();
+    },
+  };
+  return { element, level, props };
+}
+
+interface DialogProps {
+  title: ComponentChildren;
+  /** Next to the title. */
+  picture?: ComponentChildren;
+  /** Below the title. */
+  about?: ComponentChildren;
+  onClose: () => void;
+  class?: string;
+  /** Stays in reach, however long the rest is. */
+  footer?: ComponentChildren;
+  children: ComponentChildren;
+}
+
+/** A window above the page. On a phone, it comes up from the bottom. */
+export function Dialog({ title, picture, about, onClose, class: className = '', footer, children }: DialogProps) {
+  const id = useId();
+  const { level, props } = useModal(onClose);
   return (
-    <dialog
-      ref={element}
-      class={className}
-      aria-labelledby={id}
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
-      onMouseDown={(event) => {
-        const { left, right, top, bottom } = element.current!.getBoundingClientRect();
-        const { clientX: x, clientY: y } = event;
-        if (event.target === element.current && (x < left || x > right || y < top || y > bottom)) onClose();
-      }}
-    >
-      <div class="dialog-body">
-        <header>
+    <dialog class={className} aria-labelledby={id} {...props}>
+      <header>
+        {picture}
+        <div>
           <h2 id={id}>{title}</h2>
-          <button type="button" class="quiet" onClick={onClose} aria-label="Close">
-            <Icon name="close" />
-          </button>
-        </header>
-        {children}
-      </div>
+          {about && <p>{about}</p>}
+        </div>
+        <button type="button" class="quiet" onClick={onClose} aria-label="Close">
+          <Icon name="close" />
+        </button>
+      </header>
+      <div class="dialog-body">{children}</div>
+      {footer && <footer>{footer}</footer>}
       {level > 0 && <Toast level={level} />}
     </dialog>
+  );
+}
+
+/** A button that opens a small window next to it, on a phone at the bottom. */
+export function Menu({ text, label, isOff, class: className, children }: { text: ComponentChildren; label?: string; isOff?: boolean; class?: string; children: (close: () => void) => ComponentChildren }) {
+  const [button, setButton] = useState<HTMLElement | null>(null);
+  const close = () => setButton(null);
+  return (
+    <>
+      <button type="button" class={className} aria-label={label} aria-haspopup="dialog" aria-expanded={!!button} disabled={isOff} onClick={(event) => setButton(event.currentTarget)}>
+        {text}
+      </button>
+      {button && (
+        <MenuWindow button={button} label={label} onClose={close}>
+          {children(close)}
+        </MenuWindow>
+      )}
+    </>
+  );
+}
+
+const GAP = 8;
+
+function MenuWindow({ button, label, onClose, children }: { button: HTMLElement; label?: string; onClose: () => void; children: ComponentChildren }) {
+  const { element, level, props } = useModal(onClose);
+  useLayoutEffect(() => {
+    const place = button.getBoundingClientRect();
+    const { offsetWidth: width, offsetHeight: height, style } = element.current!;
+    const left = place.left + width > innerWidth - 2 * GAP ? place.right - width : place.left;
+    const isAbove = place.bottom + 2 * GAP + height > innerHeight && place.top >= height + 2 * GAP;
+    const top = isAbove ? place.top - GAP - height : Math.min(place.bottom + GAP, innerHeight - GAP - height);
+    style.left = `${Math.max(GAP, left)}px`;
+    style.top = `${Math.max(GAP, top)}px`;
+    element.current!.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' });
+  }, []);
+  return (
+    <dialog class="menu" aria-label={label} {...props}>
+      {children}
+      {level > 0 && <Toast level={level} />}
+    </dialog>
+  );
+}
+
+/** A line of a menu. */
+export function MenuItem({ icon, note, isChosen, onClick, children, end }: { icon?: IconName; note?: string; isChosen?: boolean; onClick: () => void; children: ComponentChildren; end?: ComponentChildren }) {
+  return (
+    <button type="button" class="menu-item" aria-pressed={isChosen} onClick={onClick}>
+      {icon && <Icon name={icon} />}
+      <span>
+        {children}
+        {note && <small>{note}</small>}
+      </span>
+      {end}
+      {isChosen && <Icon name="check" />}
+    </button>
+  );
+}
+
+/** One of several, behind a button that shows which one it is. */
+export function Picker<T extends string | number>({ label, prefix, value, isOff, options, onChange }: { label: string; prefix?: string; value: T; isOff?: boolean; options: [T, string][]; onChange: (value: T) => void }) {
+  const text = options.find(([id]) => id === value)?.[1] ?? '';
+  const button = (
+    <>
+      <span>
+        {prefix && `${prefix} `}
+        {text}
+      </span>
+      <Icon name="down" />
+    </>
+  );
+  return (
+    <Menu class="picker" label={`${label}: ${text}`} text={button} isOff={isOff}>
+      {(close) =>
+        options.map(([id, name]) => (
+          <MenuItem
+            key={id}
+            isChosen={id === value}
+            onClick={() => {
+              close();
+              if (id !== value) onChange(id);
+            }}
+          >
+            {name}
+          </MenuItem>
+        ))
+      }
+    </Menu>
+  );
+}
+
+/** Something that is on or off. */
+export function Switch({ isOn, isOff, title, onChange, children }: { isOn: boolean; isOff?: boolean; title?: string; onChange: () => void; children: ComponentChildren }) {
+  return (
+    <label class="switch" title={title}>
+      <span>{children}</span>
+      <input type="checkbox" role="switch" checked={isOn} disabled={isOff} onChange={onChange} />
+    </label>
   );
 }
 
@@ -138,10 +270,16 @@ const ICONS = {
   review: 'M13 8a5 5 0 1 1-1.5-3.6M13 2.4v2.8h-2.8',
   table: 'M2.5 3.5h11v9h-11zM2.5 6.7h11M6.4 6.7v5.8',
   chart: 'M2.5 12.5l3.6-4.4 2.7 2.3 4.7-6',
+  back: 'M10 3.5L5.5 8 10 12.5',
+  down: 'M4 6l4 4 4-4',
+  bin: 'M3 4.6h10M6.4 4.6V2.8h3.2v1.8M4.4 4.6l.6 8.6h6l.6-8.6M6.9 7.2v3.6M9.1 7.2v3.6',
+  off: 'M8 2.2v5.4M4.6 4.5a5 5 0 1 0 6.8 0',
   guest: 'M8 8.2a2.9 2.9 0 1 0 0-5.8 2.9 2.9 0 0 0 0 5.8zM2.6 13.8c.5-2.6 2.7-3.9 5.4-3.9s4.9 1.3 5.4 3.9',
 };
 
-export function Icon({ name }: { name: keyof typeof ICONS }) {
+export type IconName = keyof typeof ICONS;
+
+export function Icon({ name }: { name: IconName }) {
   return (
     <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" class={`icon ${name}`}>
       <path d={ICONS[name]} />
@@ -162,11 +300,25 @@ export function Choice<T extends string>({ label, value, options, onChange }: { 
   );
 }
 
-/** Leads to the one before or after. At the end it does nothing, but keeps the focus for the way back. */
-export function StepButton({ isEnd, onClick, children }: { isEnd: boolean; onClick(): void; children: ComponentChildren }) {
+/** One of many. On a phone, the row can be moved sideways. */
+export function Chips<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: [id: T, text: string, note?: string | number][]; onChange: (value: T) => void }) {
   return (
-    <button type="button" aria-disabled={isEnd} onClick={() => !isEnd && onClick()}>
-      {children}
+    <div class="chips" role="group" aria-label={label}>
+      {options.map(([id, text, note]) => (
+        <button type="button" key={id} aria-pressed={id === value} onClick={() => id !== value && onChange(id)}>
+          {text}
+          {note !== undefined && <small>{note}</small>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Leads to the one before or after. At the end it does nothing, but keeps the focus for the way back. */
+export function StepButton({ to, label, isEnd, onClick }: { to: 'before' | 'after'; label: string; isEnd: boolean; onClick(): void }) {
+  return (
+    <button type="button" class="step" aria-label={label} title={label} aria-disabled={isEnd} onClick={() => !isEnd && onClick()}>
+      <Icon name={to === 'before' ? 'back' : 'open'} />
     </button>
   );
 }

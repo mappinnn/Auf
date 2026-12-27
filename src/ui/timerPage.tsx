@@ -1,18 +1,21 @@
 import { useEffect, useReducer } from 'preact/hooks';
-import { SOLVED } from '../cube/model';
 import { isDemo, place, settings, solves } from '../data/store';
 import { average, bestAverage, bestSingle, finalTime, formatSolve, formatTime, mean } from '../timer/stats';
 import { BreakdownSummary } from './breakdown';
-import { canConnect, connect, connecting, cube, facelets, notice, receiveTurns, startDemo } from './cube';
+import { canConnect, connect, connecting, cube, notice, receiveTurns, startDemo } from './cube';
 import { calendarDay } from './clock';
 import { CoachNote } from './coach';
-import { GoalLine, roundTime } from './goalPage';
-import { leaveButton, LiveCube, RunningText, useKeys } from './parts';
+import { roundTime } from './goal';
+import { GoalLine } from './goalLine';
+import { HeldCube, HoldNote } from './holdHint';
+import { Icon, leaveButton, RunningText, useKeys, useNarrow } from './parts';
 import { SlowCases } from './slowCases';
-import { showSolve, turnsPerSecond } from './solveDialog';
+import { turnsPerSecond } from './solveDialog';
+import { showEverySolve } from './solvesTab';
 import { count, inSeconds, listOf } from './text';
 import {
   backOnTrack,
+  canSolveNow,
   fastest,
   lastSolve,
   leaveTimer,
@@ -27,7 +30,8 @@ import {
   useOwnScramble,
   watchSession,
 } from './timer';
-import { describeTurn, TurnStrip, UndoHint } from './turns';
+import { describeTurn, isAtStart, TurnStrip, UndoHint } from './turns';
+import { showSolve } from './windows';
 
 export function TimerPage() {
   const { phase: sessionPhase } = watchSession();
@@ -52,7 +56,7 @@ export function TimerPage() {
       <main>
         {cube.value && <h1 class="hidden-text">Timer</h1>}
         {cube.value ? <Scramble /> : <Welcome />}
-        <LiveCube />
+        <HeldCube ask={phase === 'scrambling' && isAtStart(session.tracker) ? SCRAMBLE_HOLD : null} />
         <RunningText class="clock" role="timer" running={phase === 'solving' || phase === 'ready'} read={readClock} />
         <p class="hint" role="status">
           <Hint isOverdue={isOverdue} />
@@ -138,7 +142,7 @@ function ScrambleNote() {
   if (rerouted.value) return <>That was far off, so here is a new way to the same scramble.</>;
   if (backOnTrack.value && next) return <>Back on track. Go on from here.</>;
   if (tracker.halfway) return <>One more quarter turn of the same side.</>;
-  if (tracker.next === 0) return <>Hold the cube with white on top and green in front.</>;
+  if (tracker.next === 0) return <HoldNote {...SCRAMBLE_HOLD}>{describeTurn(next, SCRAMBLE_HOLD)}.</HoldNote>;
   return <>{describeTurn(next, SCRAMBLE_HOLD)}.</>;
 }
 
@@ -180,7 +184,8 @@ function Hint({ isOverdue }: { isOverdue: boolean }) {
   const last = lastSolve.value;
   switch (phase) {
     case 'solving':
-      return <>{count(turnCount, 'turn')}</>;
+      // Nobody wants to hear every single turn.
+      return <span aria-hidden="true">{count(turnCount, 'turn')}</span>;
     case 'ready':
       return isOverdue ? <>Inspection is over. Start now.</> : <>{describeScramble()} The clock starts with your next turn.</>;
     default:
@@ -222,8 +227,10 @@ function Actions() {
         </button>
       )}
       {phase === 'scrambling' && (
-        <button type="button" disabled={facelets.value === SOLVED} onClick={useOwnScramble}>
-          Use my own scramble
+        <button type="button" disabled={!canSolveNow.value} title={canSolveNow.value ? undefined : 'Mix the cube first'} onClick={useOwnScramble}>
+          <span>
+            Use my own<span class="on-wide"> scramble</span>
+          </span>
         </button>
       )}
       {phase === 'scrambling' && cube.value.isDemo && (
@@ -272,19 +279,21 @@ function Results() {
   );
 }
 
-const SHOWN = 100;
+/** The rest is one tap away, and the page doesn't get longer with every solve. */
+const SHOWN = { wide: 8, narrow: 4 };
 
 function SolveList() {
   const list = solves.value;
+  const most = useNarrow() ? SHOWN.narrow : SHOWN.wide;
   return (
     <section class="list">
-      <h2>{list.length ? `Solves (${list.length})` : 'Solves'}</h2>
+      <h2 class={list.length ? 'hidden-text' : undefined}>Solves</h2>
       {list.length === 0 && (
         <p class="muted">{isDemo.value ? "Demo times show up here. They aren't saved." : place.value === 'guest' ? "Your guest's times show up here." : 'Your times show up here.'}</p>
       )}
       <ol reversed>
         {list
-          .slice(-SHOWN)
+          .slice(-most)
           .reverse()
           .map((solve, i) => (
             <li key={solve.id}>
@@ -298,7 +307,12 @@ function SolveList() {
             </li>
           ))}
       </ol>
-      {list.length > SHOWN && <p class="muted">Older solves are in the statistics.</p>}
+      {list.length > 0 && (
+        <a class="show-all" href="#progress/solves/all" onClick={showEverySolve}>
+          {list.length > most ? `All ${list.length} solves` : 'More about your solves'}
+          <Icon name="open" />
+        </a>
+      )}
     </section>
   );
 }

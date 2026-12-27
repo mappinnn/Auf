@@ -13,7 +13,10 @@ import { makePuzzle, puzzleFrom } from '../src/tactics/puzzle';
 
 class FakeWorker {
   onmessage: (event: { data: unknown }) => void = () => {};
-  postMessage({ id, request }: { id: number; request: any }) {
+  terminate() {}
+  postMessage({ id, request }: { id: number; request?: any }) {
+    // Nobody listens to the music here.
+    if (!request) return;
     setTimeout(() => {
       const { kind, from, to, targets, wish, source } = request;
       const answers: Record<string, () => unknown> = {
@@ -78,6 +81,8 @@ export const fakeView = {
   CubeView: class {
     expectHold() {}
     confirmHold() {}
+    turnTo() {}
+    outline() {}
     resetOrientation() {}
     turn() {}
     show() {}
@@ -87,6 +92,18 @@ export const fakeView = {
     highlight() {}
   },
 };
+
+/** The way through the pages, without going back. */
+const fakeHistory = () => ({
+  state: null as unknown,
+  pushState(state: unknown) {
+    this.state = state;
+  },
+  replaceState(state: unknown) {
+    this.state = state;
+  },
+  back() {},
+});
 
 export const sleep = (milliseconds = 10) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
@@ -99,6 +116,7 @@ export async function openTraining(name: string, storage = new Map<string, strin
   vi.stubGlobal('localStorage', keep);
   vi.stubGlobal('sessionStorage', keep);
   vi.stubGlobal('document', { hidden: false, addEventListener() {}, removeEventListener() {}, createElement: element, querySelector: () => null });
+  vi.stubGlobal('history', fakeHistory());
   vi.stubGlobal('window', { ...globalThis, performance, setInterval, setTimeout, addEventListener() {}, location: { hash: '' }, matchMedia: () => ({ matches: false, addEventListener() {} }) });
   vi.stubGlobal('location', { hash: '' });
   vi.stubGlobal('addEventListener', (type: string, listener: () => void) => type === 'pagehide' && leaving.push(listener));
@@ -140,9 +158,10 @@ export async function openTraining(name: string, storage = new Map<string, strin
     showTactics: () => cube.receiveTurns(tactics.tacticReceiver),
     show,
     hide,
-    goTo(page: Parameters<typeof route.goTo>[0]) {
+    /** To what is under way in a section, or to another page. */
+    goTo(page: 'timer' | 'train' | 'review' | 'progress') {
       hide();
-      route.goTo(page);
+      route.goTo(page === 'timer' ? page : page === 'progress' ? 'progress/solves' : `${page}/now`);
       if (training.run.value) show();
     },
     /** Waits for the next case or its setup. */

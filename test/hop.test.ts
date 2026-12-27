@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { Player, seeded, SKILLS } from './hopPlayers';
 import { applyTurn, applyTurns, SOLVED, type Facelets, type Turn } from '../src/cube/model';
-import { BAR, Hop, isHit, levelOf, LIVES, mixTurns, type Leg, type Listener, type Tile } from '../src/game/hop';
+import { BAR, Hop, isHit, levelOf, LIVES, mixTurns, ROW, spread, type Leg, type Listener, type Tile } from '../src/game/hop';
 import { solveInLegs } from '../src/game/legs';
 import { Tempo } from '../src/game/tempo';
+import { blindIn, tideOf, TIDES, triggersIn } from '../src/game/tides';
 
 /** A run without a page. Its clock only moves when it is told to. */
 class Run {
@@ -83,13 +84,16 @@ describe('a run over the islands', () => {
   });
 
   it('gets faster and denser from island to island', () => {
-    const levels = Array.from({ length: 45 }, (_, i) => levelOf(i));
+    // After that, no hand is any faster.
+    const levels = Array.from({ length: 30 }, (_, i) => levelOf(i));
     const pace = ({ bpm, perBar }: (typeof levels)[number]) => (perBar * bpm) / 60 / BAR;
     levels.slice(1).forEach((level, i) => {
       expect(level.bpm).toBeGreaterThanOrEqual(levels[i].bpm);
       expect(pace(level)).toBeGreaterThan(pace(levels[i]));
     });
-    expect(pace(levels[0])).toBeLessThan(1);
+    expect(pace(levels[0])).toBeLessThan(1.2);
+    // A solve has eight parts, and after two of them it is really fast.
+    expect(pace(levels[16])).toBeGreaterThan(3);
   });
 
   it('grades a turn by its moment', async () => {
@@ -220,22 +224,51 @@ describe('a run over the islands', () => {
     );
   });
 
-  it('puts a spare sticker on the last turn of every part, as long as one is lost', async () => {
+  it('waits for a turn that is still on its way from the cube, also when the next one is close', async () => {
     const run = await Run.begin();
-    const spares = () => run.hop.legs.slice(run.hop.legs.indexOf(run.hop.leg!)).map(({ tiles }) => tiles.map(({ hasSpare }, i) => hasSpare && i === tiles.length - 1).filter(Boolean).length);
-    expect(run.hop.legs.flatMap(({ tiles }) => tiles).some(({ hasSpare }) => hasSpare)).toBe(false);
-    await run.to(0.5);
-    expect(run.hop.lives).toBe(LIVES - 1);
-    expect(spares().every((count) => count === 1)).toBe(true);
-    while (!run.tile.hasSpare) {
-      await run.to(0);
-      run.turn();
-    }
-    expect(run.hop.lives).toBe(LIVES - 1);
+    const { hop } = run;
+    const [one, two] = hop.leg!.tiles.slice(1);
     await run.to(0);
     run.turn();
-    expect(run.hop.lives).toBe(LIVES);
-    expect(spares().every((count) => count === 0)).toBe(true);
+    two.time = one.time + 0.24;
+    // It was made on the beat, but the message needs 0.2 seconds.
+    hop.update(hop['startedAt'] + (one.time + 0.2) * 1000);
+    expect(one.grade).toBeNull();
+    hop.turn({ face: one.face, amount: one.way! }, hop['startedAt'] + one.time * 1000);
+    expect(one.grade).toBe('perfect');
+    expect(hop.lives).toBe(LIVES);
+  });
+
+  it('gives a sticker back for a long row of right turns, and shows from afar where', async () => {
+    const run = await Run.begin();
+    const { hop } = run;
+    const spares = () => hop.legs.flatMap(({ tiles }) => tiles).filter(({ hasSpare, grade }) => hasSpare && !grade);
+    const play = async () => {
+      const { tile } = run;
+      await run.to(0);
+      run.turn();
+      if (!tile.way) run.turn({ face: tile.face, amount: 1 });
+    };
+    expect(spares()).toEqual([]);
+    expect(hop.untilSpare).toBeNull();
+    await run.to(0.5);
+    await run.to(0.5);
+    expect(hop.lives).toBe(LIVES - 2);
+    // Two are lost, so two lie on the way.
+    const left = hop.legs.flatMap(({ tiles }) => tiles).filter(({ grade }) => !grade);
+    expect(spares()[0]).toBe(left[ROW - 1]);
+    expect(spares()[1]).toBe(left[2 * ROW - 1]);
+    for (let i = 0; i < 5; i++) await play();
+    expect(hop.untilSpare).toBe(ROW - 5);
+    // A mistake puts it further away.
+    await run.to(0.5);
+    expect(hop.untilSpare).toBe(ROW);
+    for (let i = 0; i < ROW - 1; i++) await play();
+    expect(hop).toMatchObject({ lives: LIVES - 3, streak: ROW - 1 });
+    expect(run.tile.hasSpare).toBe(true);
+    await play();
+    expect(hop).toMatchObject({ lives: LIVES - 2, streak: ROW });
+    expect(hop.untilSpare).toBe(ROW);
   });
 
   it('knows which turns had enough time to tell how late somebody is', async () => {
@@ -275,6 +308,139 @@ describe('a run over the islands', () => {
     await settle();
     const turns = run.hop.legs.filter(({ round }) => round === 0).flatMap(({ tiles }) => tiles).map(({ face, way }): Turn => ({ face, amount: way ?? 2 }));
     expect(turns.reduce(applyTurn, other)).toBe(SOLVED);
+  });
+
+  it('also finds one if that happens while the next solve is being worked out', async () => {
+    const run = await Run.begin(MIXED);
+    const { hop } = run;
+    // Nearly done with the first solve, so the game asks for the next one.
+    while (hop['at'] < hop.legs.length - 3) {
+      await run.to(0);
+      if (hop['at'] >= hop.legs.length - 3) break;
+      const { way } = run.tile;
+      run.turn();
+      if (!way) run.turn();
+      hop.update(run.now);
+      if (!hop['isAsking']) await settle();
+    }
+    expect(hop['isAsking']).toBe(true);
+    const other = applyTurn(hop.facelets, { face: 'F', amount: 1 });
+    hop.correct(other);
+    await settle();
+    const { round } = hop.leg!;
+    const turns = hop.legs.filter((leg) => leg.round === round).flatMap(({ tiles }) => tiles).filter(({ grade }) => !grade).map(({ face, way }): Turn => ({ face, amount: way ?? 2 }));
+    expect(turns.reduce(applyTurn, other)).toBe(SOLVED);
+  });
+
+  it('never lets another song begin in a trigger or right after a half turn', async () => {
+    const { hop } = await Run.begin(MIXED);
+    const tiles = hop.legs.flatMap((leg) => leg.tiles);
+    const bar = hop.leg!.start + BAR;
+    const next = tiles.find(({ beat }) => beat >= bar)!;
+    const before = tiles[tiles.indexOf(next) - 1];
+    Object.assign(next, { trigger: null });
+    Object.assign(before, { way: 1, beat: bar - 0.5 });
+    expect(hop.canRetune(bar)).toBe(true);
+    before.way = null;
+    expect(hop.canRetune(bar)).toBe(false);
+    before.beat = bar - 1;
+    expect(hop.canRetune(bar)).toBe(true);
+    next.trigger = 1;
+    expect(hop.canRetune(bar)).toBe(false);
+    next.trigger = 0;
+    expect(hop.canRetune(bar)).toBe(true);
+  });
+});
+
+describe('special tiles', () => {
+  const alg = (text: string) => text.split(' ').map(([face, much]) => ({ face, amount: much === '2' ? 2 : much ? 3 : 1 }) as Turn);
+  const [first, blind, rip, spring] = TIDES;
+
+  it('are triggers: a slot is opened, the top turned and the slot closed again', () => {
+    const found = (text: string, tide = rip) => [...triggersIn(alg(text), tide)];
+    expect(found("U R U R' F2")).toEqual([[1, 3]]);
+    expect(found("R U R' U' R U R'")).toEqual([[0, 4], [4, 3]]);
+    // The first tide has short ones only, and one for each part.
+    expect(found("R U R' U' R U R'", first)).toEqual([[0, 3]]);
+    // Not without a new grip, not with a half turn, and not without going back.
+    for (const text of ["B U B'", "R U2 R'", 'R U R', "R D R'", "R U L'"]) expect(found(text)).toEqual([]);
+  });
+
+  it('go twice as fast as the beat, and stay in one piece', () => {
+    const turns = alg("U R U R' U' F' U' F U2 R U' R' L D2 R U R' U'");
+    for (let perBar = 2; perBar < 8; perBar += 0.25) {
+      for (const from of [0, 2, 8]) {
+        const tiles = spread(turns, from, perBar, { triggers: 9, tide: rip });
+        expect(tiles.map(({ name }) => name)).toEqual(turns.map(({ face, amount }) => face + ['', '', '2', "'"][amount]));
+        expect(tiles[0].beat).toBe(from);
+        tiles.slice(1).forEach(({ beat, trigger }, i) => {
+          expect(beat).toBeGreaterThan(tiles[i].beat);
+          if (trigger) expect(beat - tiles[i].beat).toBe(0.5);
+          if (!tiles[i].way) expect(beat - tiles[i].beat).toBeGreaterThanOrEqual(1);
+        });
+        // As long as there is room, every one begins on a full beat.
+        if (perBar <= 4) for (const { beat, trigger } of tiles) if (trigger === 0) expect(beat % 1).toBe(0);
+        // With seven turns in a bar, everything is as fast as a trigger, so there is nothing special about it.
+        if (perBar < 5.5) expect(tiles.filter(({ trigger }) => trigger === 0)).toHaveLength(4);
+      }
+    }
+  });
+
+  it('keep the pace, with triggers or without', () => {
+    const turns = Array.from({ length: 12 }, () => alg("R U R' F D' L U F'")).flat();
+    for (const perBar of [2, 2.5, 3, 4, 5]) {
+      const length = (triggers: number) => spread(turns, 0, perBar, { triggers, tide: rip }).at(-1)!.beat;
+      expect(Math.abs(length(9) / length(0) - 1), `${perBar} in a bar`).toBeLessThan(0.12);
+    }
+  });
+
+  it('are blind ones, never two in a row, at the start of a part or in a trigger', () => {
+    const turns = alg("U R U R' D F L2 D' B U2 L F' D R2");
+    for (let seed = 0; seed < 40; seed++) {
+      const places = [...blindIn(turns, blind, 0, seeded(seed))].map((after) => turns.length - 1 - after).sort((a, b) => a - b);
+      expect(places.length).toBeGreaterThan(2);
+      expect(places[0]).toBeGreaterThan(3); // R U R' is a trigger
+      places.slice(1).forEach((place, i) => expect(place - places[i]).toBeGreaterThan(1));
+    }
+    expect(blindIn(turns, first, 0, seeded(1)).size).toBe(0);
+    expect(blindIn(turns, first, 1, seeded(1)).size).toBe(1);
+    expect(blindIn(alg('R U'), spring, 3, seeded(1)).size).toBe(0);
+  });
+
+  it('come with the first solve already, and each solve is another tide', async () => {
+    for (let seed = 0; seed < 12; seed++) {
+      const { hop } = await Run.begin(SOLVED, seed);
+      const [mix, cross] = hop.legs;
+      expect(mix.tide.name).toBe('First tide');
+      expect(mix.tiles.filter(({ trigger }) => trigger === 0)).toHaveLength(1);
+      expect(cross.tiles.filter(({ isBlind }) => isBlind)).toHaveLength(cross.tiles.length > 2 ? 1 : 0);
+    }
+    expect([0, 1, 2, 3, 4, 5, 6, 7].map((round) => tideOf(round).name)).toEqual(['First tide', 'Blind tide', 'Rip tide', 'Spring tide', 'Blind tide', 'Rip tide', 'Spring tide', 'Blind tide']);
+  });
+
+  it('can be seen for a while before they go dark, also after a mistake', async () => {
+    const run = await Run.begin(MIXED, 4);
+    for (let i = 0; i < 6; i++) {
+      await run.to(0.5);
+      const { leg } = run.hop;
+      const beat = leg!.tiles.find(({ grade }) => !grade)!.beat;
+      for (const tile of leg!.tiles) if (tile.isBlind && !tile.grade) expect(tile.beat - beat).toBeGreaterThanOrEqual(4);
+    }
+  });
+
+  it('praise a trigger only if all of it was right', async () => {
+    const run = await Run.begin(applyTurns(SOLVED, alg("R U' R'")));
+    expect(run.hop.leg!.tiles.map(({ trigger }) => trigger)).toEqual([0, 1, 2]);
+    const heard: boolean[] = [];
+    for (let i = 0; i < 3; i++) {
+      const { tile } = run;
+      await run.to(0);
+      const ends = run.hop.endsTrigger.bind(run.hop);
+      const { listener } = run.hop as unknown as { listener: Listener };
+      listener.hit = () => void heard.push(ends(tile));
+      run.turn();
+    }
+    expect(heard).toEqual([false, false, true]);
   });
 });
 
