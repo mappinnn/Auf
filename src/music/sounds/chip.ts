@@ -1,4 +1,4 @@
-import { fade, hertz, RATE, silence, TAU, type Mono } from './basics';
+import { fade, filter, hertz, norm, RATE, silence, TAU, type Mono, type Stereo } from './basics';
 
 /** The sound chip of an old game console could change something once for every picture on the screen. */
 const FRAME = 1 / 60;
@@ -82,4 +82,10 @@ export function crush(data: Mono, rate: number, bits: number): Mono {
     }
     return x;
   });
+}
+
+/** Whatever goes through an old sampler comes out a little coarser, and much nicer. */
+export function sampled([left, right]: Stereo, { rate, bits, top }: { rate: number; bits: number; top: number }): Stereo {
+  const work = (side: Mono) => filter(filter(crush(side, rate, bits), 'low', top, 0.7), 'low', top * 1.2, 0.6);
+  return norm([work(left), work(right)], 0.85);
 }

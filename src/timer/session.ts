@@ -37,8 +37,13 @@ const LOST_AFTER = 6;
 const WHOLE_SCRAMBLE = 15;
 /** Up to so many quarter turns that lead back to the start were a slip: half a turn too far, and back. */
 export const SLIP_TURNS = 4;
+/** Milliseconds after the scramble in which a slip begins. Later, it is a solve that has begun with a wrong turn. */
+const SLIP_WITHIN = 1000;
 const INSPECTION = 15_000;
-const INSPECTION_DNF = 17_000;
+/** Milliseconds after the inspection from which a solve doesn't count any more. */
+export const LATEST = 2000;
+/** What a solve gets that starts with so much time left. */
+export const penaltyFor = (left: number): Penalty => (left >= 0 ? 'none' : left >= -LATEST ? '+2' : 'dnf');
 
 /** The course of a solve: scramble, inspect, solve. Knows nothing about Bluetooth or the page. */
 export class SolveSession {
@@ -46,12 +51,15 @@ export class SolveSession {
   facelets: Facelets = SOLVED;
   tracker: ScrambleTracker | null = null;
   inspection = true;
+  /** Whether looking for too long costs something. */
+  hasPenalties = true;
   /** Milliseconds from the first to the last turn of the scramble. Null if nobody knows. */
   scrambleTime: number | null = null;
 
   private scramble = '';
   private scrambleSince: number | null = null;
-  private readySince = 0;
+  /** When the inspection has started. */
+  readySince = 0;
   private startedAt = 0;
   private startedFrom: Facelets = SOLVED;
   private timed: TimedTurn[] = [];
@@ -82,6 +90,11 @@ export class SolveSession {
     this.scramble = '';
     this.scrambleTime = null;
     this.getReady();
+  }
+
+  /** The time to look at the cube starts from the beginning. */
+  inspectAgain(): void {
+    if (this.phase === 'ready') this.getReady();
   }
 
   reset(): void {
@@ -121,7 +134,7 @@ export class SolveSession {
       this.turns.push(turn);
       if (this.facelets === SOLVED) this.finish();
       // Turned too far while scrambling, and back again: the solve hasn't begun, and the inspection goes on.
-      else if (this.facelets === this.startedFrom && this.turns.length <= SLIP_TURNS) this.phase = 'ready';
+      else if (this.facelets === this.startedFrom && this.turns.length <= SLIP_TURNS && this.startedAt - this.readySince <= SLIP_WITHIN) this.phase = 'ready';
     }
   }
 
@@ -169,8 +182,6 @@ export class SolveSession {
   }
 
   private penalty(): Penalty {
-    if (!this.inspection) return 'none';
-    const inspected = this.startedAt - this.readySince;
-    return inspected > INSPECTION_DNF ? 'dnf' : inspected > INSPECTION ? '+2' : 'none';
+    return this.inspection && this.hasPenalties ? penaltyFor(INSPECTION - (this.startedAt - this.readySince)) : 'none';
   }
 }

@@ -2,22 +2,25 @@ import { formatTurn } from '../cube/model';
 import type { GameRound } from '../data/records';
 import { games, settings } from '../data/store';
 import { slowTurns, tunnelRounds, type Pace } from '../game/pace';
-import { BONUS, LENGTH } from '../game/round';
-import { cube, notice } from './cube';
-import { NoCube, SignButton } from './drillScreen';
+import { BONUS, FACE, LENGTH } from '../game/round';
+import { cube, lost, notice } from './cube';
+import { SignButton } from './drillScreen';
 import { again, endGame, gameReceiver, leaveGame, solveScramble, watchGame } from './game';
-import { Clock, describeScore, FaceMeter, Flashes, LookName, MusicButtons, Reach, Score, useTunnel } from './gameParts';
-import { HoldHint } from './holdHint';
+import { Clock, describeScore, FaceMeter, Flashes, GameTitle, LookName, MusicButtons, Reach, Score, useTunnel } from './gameParts';
+import { HoldNote, useHold } from './holdHint';
 import { leaveButton, LiveCube } from './parts';
 import { anotherSong, raceSong, toggleSong } from './raceMusic';
 import { inSeconds } from './text';
 import { canSolveNow, SCRAMBLE_HOLD } from './timer';
+import { describeTurn } from './turns';
+import { words } from '../words';
 
 /** Turns come one after the other, and the cube flies through a tunnel meanwhile. */
 export function GameScreen() {
   const { round, result } = watchGame();
   useTunnel(gameReceiver, leaveGame, again);
   const isReady = !result && !!cube.value;
+  useHold(isReady && round.phase === 'ready' ? SCRAMBLE_HOLD : null);
   return (
     <main class="game" onClick={leaveButton} data-phase={round.phase}>
       <LiveCube />
@@ -25,7 +28,6 @@ export function GameScreen() {
       <Flashes full={round.faces} miss={round.mistakes} />
       {round.phase === 'play' && <Numbers />}
       {!result && round.phase === 'ready' && <Welcome />}
-      {isReady && round.phase === 'ready' && <HoldHint {...SCRAMBLE_HOLD} />}
       {isReady && <NextTurns />}
       {result ? <Result result={result} /> : <Below />}
       {isReady && <MusicButtons song={round.phase === 'ready' ? raceSong.value?.name : null} isOn={settings.value.gameMusic} onNext={anotherSong} onToggle={toggleSong} />}
@@ -34,18 +36,17 @@ export function GameScreen() {
 }
 
 function Welcome() {
-  if (!cube.value) {
-    return (
-      <div class="game-title">
-        <NoCube />
-      </div>
-    );
-  }
+  // Any other turn does nothing yet, so it has to say which one it is.
+  const [first] = watchGame().round.queue;
   return (
-    <div class="game-title">
-      <h1>Scramble Tunnel</h1>
-      <p>As many correct turns as you can in {LENGTH / 1000} seconds. Your first turn starts the clock.</p>
-    </div>
+    <GameTitle name="Scramble Tunnel">
+      <p>As many correct turns as you can in {LENGTH / 1000} seconds.</p>
+      <p class="how-to-hold" role="status">
+        <HoldNote {...SCRAMBLE_HOLD}>
+          {describeTurn(first, SCRAMBLE_HOLD)} ({formatTurn(first)}) to start.
+        </HoldNote>
+      </p>
+    </GameTitle>
   );
 }
 
@@ -56,9 +57,10 @@ function Below() {
     <footer>
       <p role="status">
         {notice.value ||
+          lost.value ||
           (isNew
             ? 'That was too far off, so here are new turns.'
-            : cube.value?.isDemo && 'Turn the cube with the keyboard: I K right, J F up, H G front, D E left, S L down, W O back.')}
+            : cube.value?.isDemo && words.turnDemo)}
       </p>
       {round.phase === 'ready' ? (
         <SignButton sign={cube.value ? 'B4' : null} onClick={endGame}>
@@ -80,7 +82,7 @@ function Numbers() {
     <>
       <Score score={round.score} best={best} one="turn" many="turns" />
       <LookName points={round.score} />
-      <FaceMeter streak={round.streak} invitation="Fill the face" />
+      <FaceMeter streak={round.streak} invitation={`${FACE} in a row: +${BONUS / 1000}s`} />
       <Clock left={(now) => round.left(now)} length={LENGTH} bonuses={round.faces} bonus={BONUS} />
     </>
   );

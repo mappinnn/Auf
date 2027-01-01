@@ -134,6 +134,19 @@ describe('a solve', () => {
     expect(results[0].recording).not.toHaveProperty('motion');
   });
 
+  it('does not come from a sensor that has no idea what is up, but the picture still follows it', async () => {
+    const app = await openTraining('sway');
+    const { CubeView } = await import('../src/view/cubeView');
+    const follow = vi.spyOn(CubeView.prototype, 'followGyro');
+    await app.cube.connect();
+    app.sway(WHITE_UP);
+    expect(follow).toHaveBeenCalledTimes(1);
+    expect([app.cube.lastMoment(), app.cube.heldNow(() => 1)]).toEqual([[], null]);
+    app.hold(WHITE_UP);
+    expect(follow).toHaveBeenCalledTimes(2);
+    expect(app.cube.lastMoment()).toHaveLength(1);
+  });
+
   it('is stored with its rotations, also those that came while the cube was still', async () => {
     const app = await openTraining('motion');
     const { receiver, session } = await import('../src/ui/timer');

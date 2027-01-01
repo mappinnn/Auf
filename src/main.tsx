@@ -1,23 +1,21 @@
 import { render } from 'preact';
-import { backUpAutomatically } from './data/backup';
-import { openStore, resumeGuest } from './data/store';
+import { backUpAutomatically, lookForBackup, writeBackup } from './data/backup';
+import { start } from './start';
 import './style.css';
 import './shell.css';
 import './pages.css';
-import { App } from './ui/app';
-import { resumeCross } from './ui/cross';
-import { resumeRuns } from './ui/drill';
-import { resumeGuided } from './ui/guided';
-import { resumeLesson } from './ui/lesson';
-import { resumeTactics } from './ui/tactics';
+import { App, isAtRest } from './ui/app';
+import { readAhead } from './ui/readAhead';
 
-await openStore();
-resumeRuns();
-resumeLesson();
-resumeCross();
-resumeGuided();
-resumeTactics();
-// The guest comes last, so that what the user had under way is set aside for them.
-resumeGuest();
-backUpAutomatically();
-render(<App />, document.getElementById('app')!);
+const app = document.getElementById('app')!;
+// Rarely, the browser takes long to open its storage or never does. A white page would say nothing about it.
+const slow = setTimeout(() => {
+  render(<p class="notice">Auf is still opening your saved data. If this message stays, restart Chrome. Nothing is deleted.</p>, app);
+}, 4000);
+await start();
+clearTimeout(slow);
+// Every copy has all solves in it, so there is one a minute at most.
+backUpAutomatically(60_000, isAtRest, writeBackup, 4000);
+render(<App />, app);
+void lookForBackup();
+readAhead();

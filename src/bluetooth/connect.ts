@@ -16,8 +16,14 @@ import {
   GanGen4ProtocolDriver,
   type GanCubeEvent,
 } from '../vendor/gan/gan-cube-protocol';
+import { buildMacCandidatesFromName } from '../vendor/smartcube/mac-candidates';
+import { QIYI_CIC } from '../vendor/smartcube/qiyi';
 import { advertisedAddress, saveAddress, savedAddress, systemAddress } from './address';
+import { createBatteryCheck } from './battery';
+import { BRANDS, NAMES, brandOf, is2x2, type Brand } from './brands';
+import { FIRST_STATE_TIMEOUT, openOther } from './others';
 import type { CubeEvent, CubeSource } from './source';
+import { words } from '../words';
 
 /** The same cube model can speak different protocol generations, so its services decide. */
 const GENERATIONS = [
@@ -44,12 +50,6 @@ const GENERATIONS = [
   },
 ];
 
-const FIRST_STATE_TIMEOUT = 3000;
-
-/** The battery level is asked for again after five minutes, or after 30 seconds if there was no answer. */
-const BATTERY_CHECK = 5 * 60_000;
-const BATTERY_RETRY = 30_000;
-
 export interface ConnectOptions {
   onEvent(event: CubeEvent): void;
   onProgress(message: string): void;
@@ -64,9 +64,9 @@ export async function connectCube(options: ConnectOptions): Promise<CubeSource |
   let device: BluetoothDevice;
   try {
     device = await navigator.bluetooth.requestDevice({
-      filters: ['GAN', 'gan', 'MG', 'AiCube'].map((namePrefix) => ({ namePrefix })),
-      optionalServices: GENERATIONS.map((generation) => generation.service),
-      optionalManufacturerData: gan.GAN_CIC_LIST,
+      filters: NAMES.map((namePrefix) => ({ namePrefix })),
+      optionalServices: [...GENERATIONS.map((generation) => generation.service), ...BRANDS.flatMap(({ services }) => services)],
+      optionalManufacturerData: [...gan.GAN_CIC_LIST, QIYI_CIC],
     });
   } catch (error) {
     if (!(error instanceof DOMException) || error.name !== 'NotFoundError') throw error;
@@ -77,34 +77,48 @@ export async function connectCube(options: ConnectOptions): Promise<CubeSource |
     );
   }
 
-  const name = device.name ?? 'GAN cube';
-  if (gan.isGan251Device(name)) throw new ConnectError(`${name} is a 2x2 cube. Auf only works with 3x3 cubes.`);
+  // Some brands fill their names up with spaces.
+  const name = device.name?.trim() || 'GAN cube';
+  if (is2x2(name)) throw new ConnectError(`${name} is a 2x2 cube. Auf only works with 3x3 cubes.`);
   options.onProgress(`Connecting to ${name}`);
 
+  const brand = brandOf(name);
+  const needsAddress = !brand || brand.needsAddress;
+  const tryIt = (address: string) =>
+    brand ? tryOther(device, name, address, brand, options) : tryAddress(device, name, address, options);
+
   // The cube stops advertising once it is connected, so this has to come first.
-  const saved = savedAddress(name);
-  const advertised = saved ? null : await advertisedAddress(device);
+  const saved = needsAddress ? savedAddress(name) : null;
+  const advertised = saved || !needsAddress ? null : await advertisedAddress(device);
 
   try {
     await openGatt(device);
+    if (!needsAddress) {
+      const cube = await tryIt('');
+      if (cube) return cube;
+      throw noAnswer(name);
+    }
     for (const address of [saved, advertised]) {
-      const cube = address && (await tryAddress(device, name, address, options));
+      const cube = address && (await tryIt(address));
       if (cube) return cube;
     }
 
     options.onProgress(`Looking up the address of ${name}`);
     let address = await systemAddress(name);
     let rejected: string | null = null;
+    // Some names tell most of the address.
+    const guesses = buildMacCandidatesFromName(name);
     for (;;) {
-      address ??= await options.askAddress(name, rejected);
+      const guess = address ? undefined : guesses.shift();
+      address ??= guess ?? (await options.askAddress(name, rejected));
       if (!address) {
         device.gatt?.disconnect();
         return null;
       }
       options.onProgress(`Connecting to ${name}`);
-      const cube = await tryAddress(device, name, address, options);
+      const cube = await tryIt(address);
       if (cube) return cube;
-      rejected = address;
+      if (!guess) rejected = address;
       address = null;
     }
   } catch (error) {
@@ -113,13 +127,33 @@ export async function connectCube(options: ConnectOptions): Promise<CubeSource |
   }
 }
 
+const noAnswer = (name?: string) => new ConnectError(`${name} didn't answer. ${words.noAnswer}`);
+const unknownProtocol = (name: string) => new ConnectError(`${name} uses a protocol this app doesn't know.`);
+
 async function openGatt(device: BluetoothDevice): Promise<BluetoothRemoteGATTServer> {
   if (device.gatt!.connected) return device.gatt!;
   try {
     return await device.gatt!.connect();
   } catch {
-    throw new ConnectError(`${device.name} didn't answer. Turn a side to wake it, then connect again.`);
+    throw noAnswer(device.name);
   }
+}
+
+/** The same as `tryAddress`, for a cube that is not from GAN. */
+async function tryOther(
+  device: BluetoothDevice,
+  name: string,
+  address: string,
+  brand: Brand,
+  { onEvent }: ConnectOptions,
+): Promise<CubeSource | null> {
+  const gatt = await openGatt(device);
+  // Chrome complains if there is none of the services it was told about.
+  const services = await gatt.getPrimaryServices().catch(() => []);
+  if (!services.some(({ uuid }) => uuid.toLowerCase() === brand.services[0])) throw unknownProtocol(name);
+  const cube = await openOther(gatt, name, address, brand, onEvent);
+  if (cube && address) saveAddress(name, address);
+  return cube;
 }
 
 /** Connects with the given address. Resolves to null if the cube's data can't be read with it. */
@@ -132,7 +166,7 @@ async function tryAddress(
   const gatt = await openGatt(device);
   const services = await gatt.getPrimaryServices();
   const generation = GENERATIONS.find(({ service }) => services.some(({ uuid }) => uuid.toLowerCase() === service));
-  if (!generation) throw new ConnectError(`${name} uses a protocol this app doesn't know.`);
+  if (!generation) throw unknownProtocol(name);
 
   const service = await gatt.getPrimaryService(generation.service);
   const key = gan.GAN_ENCRYPTION_KEYS[name.startsWith('AiCube') ? 1 : 0];
@@ -151,14 +185,7 @@ async function tryAddress(
     { validateDecrypted: generation.isValid },
   )) as GanCubeClassicConnection;
 
-  let nextBatteryCheck = 0;
-  /** Only called when the cube is in use, so that it can fall asleep when nobody turns it. */
-  const checkBattery = () => {
-    const now = performance.now();
-    if (now < nextBatteryCheck) return;
-    nextBatteryCheck = now + BATTERY_RETRY;
-    connection.sendCubeCommand({ type: 'REQUEST_BATTERY' }).catch(() => {});
-  };
+  const battery = createBatteryCheck(() => void connection.sendCubeCommand({ type: 'REQUEST_BATTERY' }).catch(() => {}));
 
   const translator = createTranslator(onEvent);
   let subscription: Subscription | undefined;
@@ -168,8 +195,8 @@ async function tryAddress(
     subscription = connection.events$.subscribe((event) => {
       if (accepted) {
         translator.translate(event);
-        if (event.type === 'MOVE') checkBattery();
-        if (event.type === 'BATTERY') nextBatteryCheck = performance.now() + BATTERY_CHECK;
+        if (event.type === 'MOVE') battery.check();
+        if (event.type === 'BATTERY') battery.answered();
       } else if (event.type === 'FACELETS' && isRealCube(event.facelets)) {
         accepted = true;
         clearTimeout(timer);
@@ -189,7 +216,7 @@ async function tryAddress(
   }
 
   saveAddress(name, address);
-  checkBattery();
+  battery.check();
   return {
     name,
     isDemo: false,
@@ -237,7 +264,8 @@ function createTranslator(emit: (event: CubeEvent) => void) {
         emit({ type: 'gyro', quaternion: event.quaternion });
         break;
       case 'BATTERY':
-        emit({ type: 'battery', level: event.batteryLevel });
+        // A damaged packet has no number in it.
+        if (Number.isFinite(event.batteryLevel)) emit({ type: 'battery', level: event.batteryLevel });
         break;
       case 'DISCONNECT':
         emit({ type: 'disconnect' });

@@ -56,6 +56,6 @@ export function Nothing({ to, action, children }: { to?: Page; action?: string; 
 /** Whose results these are, if they aren't those of the user. */
 export function WhoseResults() {
   if (isDemo.value) return <p class="muted aside-note">You're using the demo cube. Its results and settings aren't saved, and your own are back when you disconnect it.</p>;
-  if (place.value === 'guest') return <p class="muted aside-note">These are only the results of your guest. Your own are back when you are.</p>;
+  if (place.value === 'guest') return <p class="muted aside-note">These are your guest's results. Your own return when you end guest mode.</p>;
   return null;
 }

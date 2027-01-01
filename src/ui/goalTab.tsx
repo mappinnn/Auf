@@ -9,7 +9,7 @@ import { formatTime } from '../timer/stats';
 import { openAlgorithms } from './algorithmsPage';
 import { exerciseName, openCases, startExercise } from './coach';
 import { knowledge, knownIn } from './facts';
-import { analysed, countsTenths, finishedSolves, measured, plan, roundTime, secondsLeft, standing } from './goal';
+import { analysed, countsTenths, finishedSolves, inSaves, measured, plan, roundTime, secondsLeft, standing } from './goal';
 import { GoalChoice, GOALS } from './goalChoice';
 import { GoalCube } from './goalCube';
 import { HowItWorks } from './pageParts';
@@ -218,7 +218,7 @@ function PlanStep({ item: { advice, saves, from }, isMain = false }: { item: Pla
   return (
     <div class={`plan-step ${isMain ? 'main' : ''}`}>
       <p class="plan-saves">
-        <b>{saves < 1000 || countsTenths() ? (saves / 1000).toFixed(1) : Math.round(saves / 1000)} s</b>
+        <b>{inSaves(saves)}s</b>
         <span>possible</span>
       </p>
       <div>
@@ -273,7 +273,7 @@ function TimeLost() {
               {target[i] / widest > 0.07 && <b>{measured(target[i])}</b>}
             </span>
           ))}
-          {total > goal && total - goal > widest * 0.12 && <em>{secondsLeft(total, goal)} s less</em>}
+          {total > goal && total - goal > widest * 0.12 && <em>{secondsLeft(total, goal)}s less</em>}
         </div>
         <div class="lost-row">
           <span>Goal {roundTime(goal)}</span>
@@ -288,7 +288,7 @@ function TimeLost() {
                 <i class="swatch" /> {STAGE_NAMES[stage]}
               </dt>
               <dd>
-                <b>{gap > 0 ? `${gap.toFixed(countsTenths() ? 1 : 0)} s to find` : 'Fast enough'}</b>
+                <b>{gap > 0 ? `${gap.toFixed(countsTenths() ? 1 : 0)}s to find` : 'Fast enough'}</b>
                 <small>
                   {measured(now[i])} now, {measured(target[i])} for the goal
                 </small>
@@ -328,7 +328,7 @@ function Skills() {
         <Skill name="Both in your solves" about={`Solves of the last ${LATEST} with OLL and PLL`} value={looks / LATEST} now={`${looks} of ${LATEST}`} onOpen={() => goTo('train/last-layer')} />
         <Skill
           name="Keep turning"
-          about={recent.length ? `So much of the time you turn. Aim for ${percent(TURNING, 1)}` : 'Shows up after a solve'}
+          about={recent.length ? `How much of the time you turn. Aim for ${percent(TURNING, 1)}` : 'Shows up after a solve'}
           value={turning / TURNING}
           now={recent.length ? percent(turning, 1) : '-'}
           onOpen={() => goTo('train/guided')}
@@ -348,7 +348,7 @@ function CaseSkill({ step }: { step: 'oll' | 'pll' }) {
   return (
     <Skill
       name={`${isFull ? 'Full' : '2-look'} ${step.toUpperCase()}`}
-      about="Cases you know from memory"
+      about={isFull ? 'Cases you know from memory' : 'Cases you trained from memory'}
       value={done / of}
       now={`${done} of ${of}`}
       onOpen={() => openAlgorithms(set, done < of ? openCases(set) : [])}

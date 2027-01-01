@@ -1,21 +1,20 @@
 import { setById, type AlgCase } from '../algs/library';
-import { attemptsByCase, casesInSolves } from '../data/cases';
+import { attemptsByCase } from '../data/cases';
 import type { Attempt } from '../data/records';
 import type { Outcome } from '../train/drill';
-import { attemptTime, bestOf, bestsIn, isFromMemory, isTest, meanOf, RECENT, recentTime, trendOf, turnSpeed } from '../train/insights';
+import { attemptTime, bestOf, bestsIn, isFromMemory, meanOf, RECENT, recentTime, trendOf } from '../train/insights';
 import { shortTime } from '../timer/curve';
 import { meanName, rollingMean, windowFor } from '../timer/progress';
 import { formatTime } from '../timer/stats';
 import { CasePicture } from './casePicture';
 import { LineChart } from './charts';
-import { nextReview } from './drill';
-import { count, daysAgo, describeChange, formatDate, shortDate } from './text';
+import { count, describeChange, formatDate, shortDate } from './text';
 
 export const OUTCOMES: Record<Outcome, string> = {
   solved: 'From memory',
-  detour: 'With a detour',
-  helped: 'Not from memory',
-  guided: 'Practised',
+  detour: 'Too many turns',
+  helped: 'Missed',
+  guided: 'Algorithm shown',
 };
 
 /** Every attempt at a case around the mean. Attempts that weren't from memory are hollow and don't count for it. */
@@ -82,7 +81,7 @@ export function Rank({ item }: { item: AlgCase }) {
         <span>{formatTime(low + span)}</span>
       </p>
       <p>
-        Faster than {faster} of your {others} other {setById(item.set).name} cases
+        {faster === others ? `Your fastest ${setById(item.set).name} case` : `Faster than ${faster} of your ${others} other ${setById(item.set).name} cases`}
       </p>
     </div>
   );
@@ -106,16 +105,7 @@ export function CaseInsights({ item, title, isSecret }: { item: AlgCase; title: 
   const solved = attempts.filter(isFromMemory);
   const best = bestOf(attempts);
   const recent = solved.slice(-RECENT);
-  const tests = attempts.filter(isTest).slice(-RECENT);
   const last = attempts.at(-1);
-  const seen = casesInSolves.value.get(item.id);
-  const next = nextReview(item);
-  const speed = turnSpeed(recent);
-  const facts: [string, string][] = [];
-  if (tests.length) facts.push(['From memory', `${tests.filter(isFromMemory).length} of ${tests.length === RECENT ? `last ${RECENT}` : tests.length}`]);
-  if (speed !== null) facts.push(['Turns per second', speed.toFixed(1)]);
-  if (seen) facts.push(['Turning in solves', `${formatTime(seen.reduce((sum, { time }) => sum + time, 0) / seen.length)} (${count(seen.length, 'time')})`]);
-  if (next) facts.push(['Next review', next]);
 
   return (
     <section class="insights" aria-label="Your numbers for this case">
@@ -123,7 +113,7 @@ export function CaseInsights({ item, title, isSecret }: { item: AlgCase; title: 
         {isSecret ? <span class="secret" aria-hidden="true">?</span> : <CasePicture item={item} size={48} />}
         <div>
           <p class="muted">{title}</p>
-          <h2>{isSecret ? 'Your numbers for it' : item.label}</h2>
+          <h2>{isSecret ? 'Your times' : item.label}</h2>
         </div>
       </header>
       {attempts.length === 0 ? (
@@ -134,33 +124,17 @@ export function CaseInsights({ item, title, isSecret }: { item: AlgCase; title: 
             <div>
               <span>Best</span>
               <b>{best ? formatTime(attemptTime(best)) : '-'}</b>
-              <small>{best ? daysAgo(best.date) : 'not from memory yet'}</small>
             </div>
             <div>
               <span>Average</span>
               <b>{formatTime(meanOf(recent))}</b>
-              <small>{solved.length >= 6 ? <Trend attempts={attempts} /> : recent.length ? `of ${recent.length}` : ''}</small>
             </div>
             <div>
               <span>Last</span>
               <b>{formatTime(attemptTime(last!))}</b>
-              <small>{daysAgo(last!.date)}</small>
             </div>
           </div>
           {attempts.length > 1 && <TimeChart attempts={attempts} height={128} />}
-          <Rank item={item} />
-          {facts.length > 0 && (
-            <table class="numbers">
-              <tbody>
-                {facts.map(([name, value]) => (
-                  <tr key={name}>
-                    <th scope="row">{name}</th>
-                    <td>{value}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
         </>
       )}
     </section>

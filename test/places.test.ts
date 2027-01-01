@@ -84,7 +84,7 @@ describe('the second place for backups', () => {
     const reason = async (folder: string) => (await ask('/place', { folder })).body.problem;
     expect(await reason('Documents')).toMatch(/whole path/);
     expect(await reason('~/nothing')).toMatch(/doesn't exist/);
-    expect(await reason(backups)).toMatch(/first copies/);
+    expect(await reason(backups)).toMatch(/first backups/);
     expect(await reason(join(computer.volumes, 'Locked'))).toMatch(/isn't allowed/);
     await writeFile(join(root, 'file'), '');
     expect(await reason(join(root, 'file'))).toMatch(/not a folder/);
@@ -109,5 +109,48 @@ describe('the second place for backups', () => {
     const result = await storeSecond(backups, PROFILE, CONTENT, 0);
     expect(result!.problem === '' || /doesn't answer/.test(result!.problem)).toBe(true);
     vi.restoreAllMocks();
+  });
+});
+
+describe('the backup of a browser that has lost its data', () => {
+  const [mine, small, large] = ['a', 'b', 'c'].map((letter) => letter.repeat(8) + PROFILE.slice(8));
+  const contentOf = (count: number) => JSON.stringify({ app: 'cube-timer', version: 1, solves: Array.from({ length: count }, (_, i) => ({ id: `${i}` })) });
+  beforeAll(async () => {
+    // The copy for the place that didn't answer in time may still be on its way.
+    await rm(backups, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+    for (const [profile, day, count] of [[mine, '2026-12-30', 90], [small, '2026-12-30', 1], [large, '2026-12-28', 50], [large, '2026-12-29', 40]] as const) {
+      await mkdir(join(backups, profile), { recursive: true });
+      await writeFile(join(backups, profile, `${day}.json`), contentOf(count));
+    }
+    // Kept aside, because it knew more once. The user has deleted some since then.
+    await writeFile(join(backups, large, '2026-12-29-1.json'), contentOf(60));
+    await writeFile(join(backups, 'notes.txt'), 'mine');
+  });
+
+  it('finds the newest one with the most in it, but never its own', async () => {
+    const { status, body } = await ask(`/other?profile=${mine}`);
+    expect([status, body]).toEqual([200, { profile: large, at: expect.any(String), solves: 40 }]);
+    expect((await ask(`/other?profile=${mine}&read=${large}`)).body.solves).toHaveLength(40);
+  });
+
+  it('finds the next one if the largest is damaged', async () => {
+    const file = join(backups, large, '2026-12-29.json');
+    const content = await readFile(file, 'utf8');
+    await writeFile(file, content.slice(0, -5));
+    expect((await ask(`/other?profile=${mine}`)).body).toMatchObject({ profile: small, solves: 1 });
+    await writeFile(file, content);
+  });
+
+  it('finds nothing where nothing is', async () => {
+    await rm(join(backups, small), { recursive: true });
+    await rm(join(backups, large), { recursive: true });
+    expect((await ask(`/other?profile=${mine}`)).body).toBeNull();
+    await rm(backups, { recursive: true });
+    expect((await ask(`/other?profile=${mine}`)).body).toBeNull();
+  });
+
+  it('gives it to nobody else, and reads nothing else', async () => {
+    expect((await ask(`/other?profile=${mine}`, undefined, 'cross-site')).status).toBe(403);
+    for (const name of ['..', '../../secret', large, 'notes.txt']) expect((await ask(`/other?profile=${mine}&read=${encodeURIComponent(name)}`)).status).toBe(404);
   });
 });

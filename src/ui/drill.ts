@@ -3,9 +3,9 @@ import { caseById, crossOf, type AlgCase } from '../algs/library';
 import type { Face, Hold } from '../cube/geometry';
 import { applyTurn, applyTurns, SOLVED, type Facelets, type Turn } from '../cube/model';
 import { algsOf, cardBefore, chosenAlg, reviewCards } from '../data/cases';
-import { addAttempt, attempts, cards, changeAttempt, changeSettings, place, settings } from '../data/store';
+import { addAttempt, attempts, cards, changeAttempt, place, settings } from '../data/store';
 import { deckSets, isInDeck } from '../data/deck';
-import type { Attempt, Settings } from '../data/records';
+import type { Attempt } from '../data/records';
 import type { Recording } from '../timer/recording';
 import type { DrillResult, DrillTask } from '../train/drill';
 import { layerAlgs, layerSetup, layersOf, newBestLayers, nextInLayer, randomLayer, type LayerKind } from '../train/layer';
@@ -16,7 +16,7 @@ import { AFTERWARDS, ALL_THE_WAY, GRADING, HALF_WAY } from '../train/signs';
 import { KEEP, keepApart, register, replaceOthers } from './asides';
 import { trainingHold } from '../train/hold';
 import { clock, updateClock } from './clock';
-import { confirmHold, cube, expectHold, facelets, isReceiving, rotationBefore, stopDemo, stopPretending, type TurnReceiver } from './cube';
+import { confirmHold, cube, expectHold, facelets, highlight, isReceiving, lookAt, rotationBefore, stopDemo, stopPretending, type TurnReceiver } from './cube';
 import { basicGrip, Hands } from './hands';
 import { tell } from './parts';
 import { goTo, leaveNow, page } from './route';
@@ -59,12 +59,12 @@ const changeRun = (mode: Run['mode'], next: Run | null) => void (runs.value = { 
 const isOpen = (now: Run | null): now is Run => !!now && (now.current !== null || now.layer !== null);
 /** The run that just ended, for its summary. */
 export const finished = signal<Run | null>(null);
-/** What was solved in the current run, oldest first, without what the user has deleted since. */
+/** What was solved in the current run, oldest first. */
 export const solvedNow = computed(() => {
   const id = run.value?.id;
   return id ? attempts.value.filter(({ session }) => session === id) : [];
 });
-/** The last answer of a review, which the user may still grade differently. Null if it was deleted or reviewed again since. */
+/** The last answer of a review, which the user may still grade differently. Null if the case was reviewed again since. */
 export const lastAnswer = computed((): { attempt: Attempt; before: Card | null; card: Card } | null => {
   const now = runs.value.review ?? (finished.value?.mode === 'review' ? finished.value : null);
   const last = now?.attempts.at(-1);
@@ -78,7 +78,14 @@ const hands = new Hands({ onDone: finishCase, onFinished: finishLayer });
 export const { drill } = hands;
 /** Counts changes of the drill. */
 const updates = signal(0);
-const update = () => void updates.value++;
+function update(): void {
+  updates.value++;
+  if (!isReceiving(receiver)) return;
+  const now = run.value;
+  // A solved case stays on the screen until the user asks for the next one. A setup needs all colours.
+  if (now?.current && (drill.phase === 'case' || now.isDone)) lookAt(caseById(now.current)!, drill.hold);
+  else highlight(null);
+}
 
 /** The drill for a component that has to redraw with every change of it. */
 export function watchDrill(): typeof drill {
@@ -96,11 +103,13 @@ export const queue = computed(() => {
   return buildQueue(ids, reviewCards.value, settings.value.newPerDay, clock.value);
 });
 export const openReviews = computed(() => queue.value.learning.length + queue.value.due.length + queue.value.fresh.length);
+/** The number next to Review. Whoever hasn't trained yet has nothing to repeat. */
+export const waitingReviews = computed(() => (attempts.value.length ? openReviews.value : 0));
 
 const training = register({
   isOpen: () => !!runs.value.train,
   name: () => runs.value.train!.title,
-  parting: () => (runs.value.train!.attempts.length ? `This replaces your training "${runs.value.train!.title}". Its results are saved.` : ''),
+  parting: () => (runs.value.train!.attempts.length ? `This replaces your training "${runs.value.train!.title}".${place.value === 'demo' ? '' : ' Its results are saved.'}` : ''),
   close() {
     if (serving === 'train') halt();
     changeRun('train', null);
@@ -366,32 +375,9 @@ function startWaiting(): void {
   signs.start(grip ? 0 : [1, 2, 3].find((amount) => applyTurn(position, { face: hold.up, amount } as Turn) === SOLVED));
 }
 
-/** The screen says at once that a case isn't solved. The sound waits until the hands rest, because the algorithm may go on. */
-const REST = 1000;
-let restTimer = 0;
-/** One sound for each try is enough. */
-let hasMissed = false;
-const isMissed = () => drill.phase === 'case' && !drill.revealed && (drill.shouldBeSolved || drill.rightTop !== null);
-
-function waitForRest(): void {
-  clearTimeout(restTimer);
-  if (hasMissed || !isMissed()) return;
-  restTimer = window.setTimeout(() => {
-    if (!isMissed()) return;
-    hasMissed = true;
-    play('missed');
-  }, REST);
-}
-
-function forgetMiss(): void {
-  clearTimeout(restTimer);
-  hasMissed = false;
-}
-
 /** Stops whatever the drill does or waits for. */
 function halt(): void {
   request++;
-  forgetMiss();
   signs.stop();
   stopDemo();
   drill.stop();
@@ -503,7 +489,6 @@ export const receiver: TurnReceiver = {
       }
       if (phase === 'setup' && drill.phase === 'case') confirmHold(drill.hold);
       else hands.turnPicture(hold);
-      waitForRest();
       update();
     });
   },
@@ -543,19 +528,8 @@ function keepUnfinished(now: Run): void {
 /** Called when another page takes over. The run goes on with the same case when the user comes back. */
 export function leaveDrill(): void {
   interrupt();
+  highlight(null);
   stopPretending();
-}
-
-/** Changes how cases appear or what they show, and starts the current one over. */
-export function changeDrill(change: Partial<Pick<Settings, 'setup' | 'showAlg'>>): void {
-  batch(() => {
-    changeSettings(change);
-    if (!isOpen(run.value) || !cube.value) return;
-    // The result on the screen can stay there.
-    if (isWaiting()) return;
-    interrupt();
-    void prepare();
-  });
 }
 
 export function reveal(): void {
@@ -600,7 +574,7 @@ function finishCase(result: DrillResult): void {
   batch(() => {
     if (mode === 'review') {
       attempt.grade = gradeOf(result);
-      // Whoever deletes the answer gets the stored card back, without what a slow solve has made of it.
+      // The stored card, without what a slow solve has made of it
       attempt.before = cards.value.get(result.caseId) ?? null;
       void addAttempt(attempt, schedule(reviewCards.value.get(result.caseId) ?? null, result.caseId, attempt.grade, Date.now()));
     } else {
@@ -619,14 +593,15 @@ function finishCase(result: DrillResult): void {
       isDone: !layer,
     });
   });
-  forgetMiss();
-  play('solved');
+  // In a whole last layer, only the solved cube makes a sound.
+  if (!layer) play('solved');
   startWaiting();
 }
 
 /** The last case of a last layer tells how long lining up the top took. */
 function finishLayer(finish: number): void {
   const now = runs.value[serving]!;
+  play('solved');
   startWaiting();
   if (now.layer!.isBroken) return changeRun(now.mode, { ...now, isDone: true });
   const attempt = { ...now.attempts.at(-1)!, finish };

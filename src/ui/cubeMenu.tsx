@@ -1,4 +1,3 @@
-import { place } from '../data/store';
 import { Battery } from './battery';
 import { battery, canConnect, connect, connecting, cube, disconnect, markSolved } from './cube';
 import { canEnter, enter } from './guest';
@@ -42,7 +41,7 @@ export function CubeMenu() {
               <b>{name}</b>
               <small>{isDemo ? 'On screen, for trying things out' : level === null ? 'Connected' : `Connected, battery ${level}%`}</small>
             </p>
-            <MenuItem icon="review" note="While you hold the cube the way the app asks for" onClick={then(resetView)}>
+            <MenuItem icon="review" note="If the cube on the screen is turned wrong. Hold white on top, green in front first" onClick={then(resetView)}>
               Reset view
             </MenuItem>
             <MenuItem icon="check" note="If the colours don't match your cube. Solve it first" onClick={then(() => void mark())}>
@@ -50,12 +49,12 @@ export function CubeMenu() {
             </MenuItem>
             <hr />
             {canEnter() && (
-              <MenuItem icon="guest" note="Then nothing counts for you" onClick={then(enter)}>
-                Somebody else is solving
+              <MenuItem icon="guest" note="Let someone else solve without affecting your results" onClick={then(enter)}>
+                Guest mode
               </MenuItem>
             )}
             <MenuItem icon="off" onClick={then(() => void disconnect())}>
-              {place.value === 'demo' ? 'Put it away' : 'Disconnect'}
+              Disconnect
             </MenuItem>
           </>
         );
@@ -69,5 +68,5 @@ async function mark(): Promise<void> {
   const isDone = await markSolved();
   if (!isDone) return tell("Your cube didn't answer. Turn a side and try again.");
   // A training may have told already what this means for it.
-  if (noteNow() === before) tell('Your cube counts as solved now.');
+  if (noteNow() === before) tell('Cube marked as solved.');
 }

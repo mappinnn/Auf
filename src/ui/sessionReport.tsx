@@ -3,18 +3,20 @@ import { useMemo, useState } from 'preact/hooks';
 import { caseById, setById } from '../algs/library';
 import { attemptsByCase } from '../data/cases';
 import type { Attempt } from '../data/records';
-import { attempts, removeAttempt } from '../data/store';
+import { attempts } from '../data/store';
+import { meanValue } from '../timer/progress';
 import { formatTime } from '../timer/stats';
 import { attemptTime, bestOf, bestsIn, clockTime, isFromMemory, isMissed, isTest, turnSpeed } from '../train/insights';
-import { kindOf, layersOf, type Layer } from '../train/layer';
+import { groupsOf, kindOf, layersOf, type Layer } from '../train/layer';
 import { nextToTrain, reportOn, type CaseResult, type Session, type SessionReport as Report } from '../train/sessions';
+import { LayerList } from './attemptList';
 import { Difference } from './breakdown';
 import { CaseLink, CasePicture } from './casePicture';
 import { ChartCard, Sparkline, StackChart } from './charts';
 import { bestLayers, LAYER_NAMES, trainCases } from './drill';
 import { OUTCOMES } from './insights';
+import { usualBefore } from './layers';
 import { Figures, PageHead } from './pageParts';
-import { Icon, tell } from './parts';
 import { axisTime, count, describeChange, formatDate, isSameDay, percent, period, practiceTime, shortDate, timeOfDay } from './text';
 import { showCase } from './windows';
 
@@ -34,63 +36,56 @@ export function SessionReport({ session, title, actions }: { session: Session; t
   const report = useMemo(() => reportOn(session, all), [session.attempts.length, all]);
   const { attempts: list } = session;
   const layers = layersOf(list);
+  const isLayers = list.some(({ layer }) => layer);
   const [first, last] = [list[0], list.at(-1)!];
   return (
     <main class="page summary">
       <PageHead title={title}>
-        {period(first.date, last.date)}, {count(list.length, 'attempt')} at {count(report.cases.length, 'case')}
+        {period(first.date, last.date)}, {isLayers ? count(groupsOf(list).length, 'last layer') : `${count(list.length, 'attempt')} at ${count(report.cases.length, 'case')}`}
         {list.some((attempt) => attempt.onScreen) && (list.every((attempt) => attempt.onScreen) ? ', on screen only' : ', partly on screen only')}
       </PageHead>
       <div class="actions start">{actions}</div>
       <SessionFigures report={report} list={list} layers={layers} />
-      {layers.length > 0 && <LayerChart layers={layers} />}
-      <AttemptChart list={list} report={report} />
+      {isLayers ? (
+        <section class="panel">
+          <h2>Each last layer</h2>
+          <LayerList list={list} isOpen={layers.length === 1} />
+        </section>
+      ) : (
+        <AttemptChart list={list} report={report} />
+      )}
+      {layers.length > 1 && <LayerChart layers={layers} />}
       <div class="columns">
         <NewBests cases={report.cases} />
         <NextSteps report={report} />
       </div>
       <CaseResults cases={report.cases} />
-      <AttemptTable list={list} />
+      {!isLayers && <AttemptTable list={list} />}
     </main>
   );
 }
 
 function SessionFigures({ report, list, layers }: { report: Report; list: Attempt[]; layers: Layer[] }) {
   const { tests, solved, time, change, practice, cases } = report;
-  const clean = layers.filter(({ isClean }) => isClean).map((layer) => layer.time);
   // With the algorithms on screen, nothing is from memory, but the times still tell something.
   const timed = tests.length ? solved : list;
   const bests = cases.filter((result) => result.isNewBest).length;
   const speed = turnSpeed(timed);
-  const text = change === null ? null : describeChange(change);
   return (
     <section class="panel">
       <Figures
         list={[
-          ...(layers.length
-            ? [
-                {
-                  name: 'Last layers solved',
-                  value: layers.length,
-                  note: clean.length ? `best ${formatTime(Math.min(...clean))}, mean ${formatTime(clean.reduce((a, b) => a + b, 0) / clean.length)}` : 'none all from memory',
-                },
-              ]
-            : []),
-          { name: 'From memory', value: percent(solved.length, tests.length), note: tests.length ? `${solved.length} of ${count(tests.length, 'try')}` : 'the algorithms were on screen' },
-          {
-            name: 'Average time',
-            value: formatTime(time),
-            tone: text ? (change! < 0 ? 'good' : 'bad') : undefined,
-            note: change === null ? 'nothing to compare with yet' : text ? `${change < 0 ? '▼' : '▲'} ${text} than usual` : 'as fast as usual',
-          },
+          ...(layers.length ? layerFigures(layers) : []),
+          { name: 'From memory', value: percent(solved.length, tests.length), note: tests.length ? `${solved.length} of ${count(tests.length, 'attempt')}` : 'the algorithms were on screen' },
+          ...(layers.length ? [] : [averageFigure(time, change)]),
           {
             name: 'Turns/s',
             value: speed === null ? '-' : speed.toFixed(1),
-            note: timed.length ? `${Number((timed.reduce((sum, { turns }) => sum + turns, 0) / timed.length).toFixed(1))} turns each time` : undefined,
+            note: timed.length ? `${Number((timed.reduce((sum, { turns }) => sum + turns, 0) / timed.length).toFixed(1))} turns on average` : undefined,
           },
-          { name: 'New best times', value: bests, note: bests ? `in ${count(bests, 'case')}` : undefined },
+          ...(layers.length ? [] : [{ name: 'New best times', value: bests, note: bests ? `in ${count(bests, 'case')}` : undefined }]),
           {
-            name: 'On the clock',
+            name: 'Solving time',
             value: practiceTime(practice),
             note: list.length > cases.length ? `${(list.length / cases.length).toFixed(1).replace('.0', '')} attempts per case` : undefined,
           },
@@ -98,6 +93,30 @@ function SessionFigures({ report, list, layers }: { report: Report; list: Attemp
       />
     </section>
   );
+}
+
+/** @param change by how many milliseconds it was slower than usual. Null if nothing is known about that. */
+function averageFigure(time: number | null, change: number | null) {
+  const text = change === null ? null : describeChange(change);
+  return {
+    name: 'Average time',
+    value: formatTime(time),
+    tone: text ? (change! < 0 ? ('good' as const) : ('bad' as const)) : undefined,
+    note: change === null ? 'nothing to compare with yet' : text ? `${change < 0 ? '▼' : '▲'} ${text} than usual` : 'as fast as usual',
+  };
+}
+
+/** What counts are whole last layers, not their cases. */
+function layerFigures(layers: Layer[]) {
+  const clean = layers.filter(({ isClean }) => isClean);
+  // Without one from memory, the others still tell something.
+  const times = (clean.length ? clean : layers).map(({ time }) => time);
+  const [average, usual] = [meanValue(times), clean.length ? usualBefore(layers[0]) : null];
+  return [
+    { name: 'Last layers', value: layers.length, note: clean.length === layers.length ? 'all from memory' : `${clean.length || 'none'} from memory` },
+    { name: 'Best', value: formatTime(Math.min(...times)) },
+    averageFigure(average, usual === null ? null : average - usual),
+  ];
 }
 
 /** Which attempts beat every time from before the session, and each other. */
@@ -139,7 +158,7 @@ function AttemptChart({ list, report }: { list: Attempt[]; report: Report }) {
           )}
           {hasMissed && (
             <span>
-              <Mark name="missed" /> Not from memory
+              <Mark name="missed" /> Missed
             </span>
           )}
         </>
@@ -178,7 +197,7 @@ function Mark({ name }: { name: 'best' | 'missed' }) {
 const isOll = ({ caseId }: Attempt) => caseById(caseId)!.set.startsWith('oll');
 
 /** OLL and PLL of whole last layers, one column each. */
-export function LayerChart({ layers, height, title = 'Whole last layers', tabs, end }: { layers: Layer[]; height?: number; title?: string; tabs?: ComponentChildren; end?: ComponentChildren }) {
+export function LayerChart({ layers, title = 'Whole last layers', tabs, end }: { layers: Layer[]; title?: string; tabs?: ComponentChildren; end?: ComponentChildren }) {
   const times = layers.map((layer) => {
     const oll = clockTime(layer.attempts.filter(isOll));
     return { oll, pll: layer.time - oll };
@@ -221,7 +240,6 @@ export function LayerChart({ layers, height, title = 'Whole last layers', tabs, 
       <StackChart
         label={`Times of ${count(layers.length, 'last layer')}`}
         parts={['oll', 'pll']}
-        height={height}
         format={axisTime}
         axisLabel={(i) => (isOneDay ? timeOfDay : shortDate)(layers[i].date)}
         stacks={layers.map((layer, i) => ({
@@ -277,7 +295,7 @@ function NewBests({ cases }: { cases: CaseResult[] }) {
 function NextSteps({ report }: { report: Report }) {
   const { missed, slower, slowest } = nextToTrain(report);
   const steps: [string, string, string[]][] = [
-    ['Not from memory', 'Missed cases', missed],
+    ['Missed', 'Missed cases', missed],
     ['Slower than usual', 'Slower than usual', slower],
     ['Longest times', 'Slowest cases', slowest],
   ];
@@ -380,7 +398,7 @@ function CaseResults({ cases }: { cases: CaseResult[] }) {
 
 const PAGE = 20;
 
-/** Every attempt in numbers. A faulty one, such as after dropping the cube, can be deleted. */
+/** Every attempt in numbers. */
 export function AttemptTable({ list, showsCase = true }: { list: Attempt[]; showsCase?: boolean }) {
   const [shown, setShown] = useState(PAGE);
   return (
@@ -397,9 +415,6 @@ export function AttemptTable({ list, showsCase = true }: { list: Attempt[]; show
               </th>
               <th scope="col">Result</th>
               {showsCase && <th scope="col">When</th>}
-              <th scope="col">
-                <span class="hidden-text">Delete</span>
-              </th>
             </tr>
           </thead>
           <tbody>
@@ -415,11 +430,6 @@ export function AttemptTable({ list, showsCase = true }: { list: Attempt[]; show
                   <td class="on-wide">{attempt.turns}</td>
                   <td class={isMissed(attempt) ? 'bad' : ''}>{OUTCOMES[attempt.outcome]}</td>
                   {showsCase && <td>{timeOfDay(attempt.date)}</td>}
-                  <td>
-                    <button type="button" class="quiet" aria-label={`Delete ${formatTime(attemptTime(attempt))}, ${formatDate(attempt.date)}`} title="Delete this attempt" onClick={() => tell('Attempt deleted.', removeAttempt(attempt.id))}>
-                      <Icon name="close" />
-                    </button>
-                  </td>
                 </tr>
               ))}
           </tbody>

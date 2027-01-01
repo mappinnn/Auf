@@ -1,5 +1,5 @@
+import type { Band, Play } from './band';
 import type { Sheet } from './sheet';
-import type { Sound } from './sounds/basics';
 import type { RoomName } from './sounds/rooms';
 
 /** One player of the band. */
@@ -34,12 +34,8 @@ interface Basics {
   /** Seconds by which people play too early or too late. */
   loose?: number;
   channels: Record<string, Channel>;
-  /**
-   * Tells every player what to do.
-   *
-   * @param isHalf a hop of the cube takes two beats, so the drums play at half time: one hop on the kick, one on the snare
-   */
-  write(sheet: Sheet, isHalf: boolean): void;
+  /** Tells every player what to do. */
+  write(sheet: Sheet): void;
 }
 
 /** A song for Turn Tide. It follows the way of the player. */
@@ -59,10 +55,13 @@ export interface TideSong extends Basics {
     /** and the cube is solved. */
     end: Stretch;
   };
-  /** Bars with the tune. Where nobody else plays it, the turns do. */
-  theme?: Stretch;
-  /** What a turn sounds like: a single note of one of the channels. */
-  turn: { channel: string; make(key: number): Sound };
+  /** The tones of its scale, in semitones above a C. A trigger moves in it, by so many tones at once. */
+  scale: number[];
+  leap: number;
+  /** How much louder the band gets where nobody turns for a while. Otherwise, the song would stop between two parts of a solve. */
+  open: number;
+  /** Tells the players what to do where somebody turns. Everybody plays the intro and the end as written. */
+  arrange(band: Band): Play;
 }
 
 /** A song for a game against the clock. It gets faster until the time is up. */

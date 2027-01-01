@@ -31,7 +31,7 @@
 | `src/view` | 3D cube, the tunnel and the islands of the games (three.js) |
 | `src/music` | Music for the games, calculated in the browser without sound files |
 | `src/vendor` | Code from other projects |
-| `server` | Vite plugins for backups and the Bluetooth address |
+| `server` | Vite plugins for backups and the Bluetooth address, and in `contact` the other side of the contact form |
 | `mac` | Mac app (Swift) |
 | `scripts` | Search for setup moves |
 | `test` | Tests, one file per topic |
@@ -42,8 +42,9 @@ tested without the pages.
 
 ## Tests
 
-The tests run without a cube. They use a simulated cube for the training and a recorded session of a GAN i4 for the
-Bluetooth connection.
+The tests run without a cube. They use a simulated cube for the training, and recorded sessions of a GAN i4 and of cubes
+from other brands for the Bluetooth connection. There is no recording of a MoYu MHC, so its messages are made up after the
+protocol.
 
 ## Technical notes
 
@@ -51,6 +52,19 @@ Bluetooth connection.
 
 Bluetooth packets can get lost. The cube gives every turn a number, so the app can see that one is missing and requests
 it again. A GAN i4 can also send two turns in one packet, for example when you turn a middle layer.
+
+### Cubes from other brands
+
+GAN cubes have their own code in `src/bluetooth/connect.ts`. All others are in the list in `src/bluetooth/brands.ts`, and
+`src/bluetooth/others.ts` evens out what they don't tell. A new brand needs a driver in `src/vendor/smartcube` and an
+entry in that list.
+
+- Every cube is asked for its position one second after the last turn, in case one got lost.
+- A cube that only tells its position gets its turns from the difference between two positions.
+- If Auf can't tell a cube that it is solved, it remembers where the cube thought it was at that moment, and counts from
+  there.
+- The motion sensors of GoCube and QiYi don't know what is up. They turn the picture, but tell nothing about how the cube
+  is held.
 
 ### Cross solutions
 

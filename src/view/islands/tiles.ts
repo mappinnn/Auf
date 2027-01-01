@@ -3,18 +3,16 @@ import { isHit, type Tile } from '../../game/hop';
 import type { Face } from '../../cube/geometry';
 import { HIDDEN, Letters } from './letters';
 import { reflects } from './mirror';
-import { clamp, COLORS, LIGHTS, smooth, tileGeometry } from './paint';
+import { clamp, COLORS, LIGHTS, NOTHING, smooth, tileGeometry, upload } from './paint';
 import { Quads } from './quads';
 import { bendAt, slopeAt } from './road';
+import type { Sea } from './seas';
 
 const THICK = 0.42;
 const MOST = 160;
 const FLAT = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
 const X = new THREE.Vector3(1, 0, 0);
-const STONE = new THREE.Color('#27303f');
-const LINE = new THREE.Color('#9fb0d6');
 const WHITE = new THREE.Color('#ffffff');
-const NIGHT = new THREE.Color('#0a0d15');
 const DARK = new THREE.Color('#2a3246');
 /** Letters have a touch of the colour of their tile. */
 const INKS: Record<Face, THREE.Color> = {
@@ -22,9 +20,8 @@ const INKS: Record<Face, THREE.Color> = {
 };
 /** How far they stand out from it. */
 const RAISED = 0.13;
-const PEARL = new THREE.Color('#dfe8ff');
 /** The same as the stickers that are left, at the top of the screen. */
-const LOST = new THREE.Color('#b7aaf6');
+const LOST = new THREE.Color('#9d84ff');
 /** How much wider than its tiles the ribbon of a trigger is. */
 const RIBBON = 1.34;
 const RIBBON_DOWN = 0.2;
@@ -43,12 +40,14 @@ export interface Spot {
 }
 
 /**
- * All tiles on the way. A colour always means a turn. Everything else is dark: the beats without a turn, and the islands.
- * Some tiles are special: a half turn lies on a second, wider tile, a white ribbon holds the turns of a trigger together,
+ * All tiles on the way. A colour of the cube always means a turn. Everything else has the colour of the sea: the beats
+ * without a turn, and the islands. Some tiles are special: a half turn lies on a second, wider tile, a ribbon holds the turns of a trigger together,
  * a blind tile turns over before the cube lands, and a spare sticker floats above the tile it is on.
  */
 export class Tiles {
   readonly group = new THREE.Group();
+  /** What lies flat on the tiles can't be seen in the water. */
+  readonly flats: THREE.Object3D[];
   private readonly slabs: THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
   private readonly spares: THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
   private readonly tops: Quads;
@@ -63,7 +62,8 @@ export class Tiles {
   /** Spare stickers are turned towards the camera. */
   lean = 0;
 
-  constructor() {
+  /** @param sea the colours of the sea as it is right now */
+  constructor(private readonly sea: Sea) {
     const slab = tileGeometry(1, 0.17, THICK, 0.045);
     slab.rotateX(-Math.PI / 2).translate(0, -THICK, 0);
     this.slabs = new THREE.InstancedMesh(slab, reflects(new THREE.MeshStandardMaterial({ roughness: 0.4, metalness: 0.05 })), MOST);
@@ -88,8 +88,10 @@ export class Tiles {
         gl_FragColor = vec4(tint.rgb, line * tint.a); if (gl_FragColor.a < .01) discard;
       }`, { additive: false, depthTest: false });
     this.frames.mesh.renderOrder = 5;
-    this.beams = new Quads(16, 'void main() { float h = (at.y + 1.) * .5; gl_FragColor = vec4(tint.rgb * exp(-at.x * at.x * 5.) * pow(max(0., 1. - h), 2.2) * tint.a, 1.); }');
-    this.group.add(this.slabs, this.spares, this.tops.mesh, this.letters.mesh, this.frames.mesh, this.beams.mesh);
+    // The water shows them as well, so where they are faint, they must not hide it.
+    this.beams = new Quads(16, 'void main() { float h = (at.y + 1.) * .5; gl_FragColor = vec4(tint.rgb, 1.) * exp(-at.x * at.x * 5.) * pow(max(0., 1. - h), 2.2) * tint.a; }', { premultipliedAlpha: true });
+    this.flats = [this.tops.mesh, this.letters.mesh, this.frames.mesh];
+    this.group.add(this.slabs, this.spares, ...this.flats, this.beams.mesh);
   }
 
   begin(): void {
@@ -139,10 +141,10 @@ export class Tiles {
     const isLost = !!tile.grade && !isDone;
     const { color } = this;
     color.copy(COLORS[face]);
-    // White must not look like one of the grey tiles.
-    if (isLost) color.lerp(STONE, 0.86).multiplyScalar(0.55);
+    // White must not look like a tile without a turn.
+    if (isLost) color.lerp(this.sea.stone, 0.86).multiplyScalar(0.55);
     else if (isDone) color.multiplyScalar(0.55 + 0.6 * Math.exp(-since * 3));
-    else color.multiplyScalar(isNext ? 0.6 + 0.4 * DIM[face] : 0.6 + near * 0.22 + (face === 'U' ? 0.16 : 0));
+    else color.multiplyScalar(isNext ? 0.92 + 0.08 * DIM[face] : 0.92 + near * 0.05);
     if (!tile.way) {
       // Two turns, two tiles.
       const wide = size * 1.26;
@@ -159,14 +161,15 @@ export class Tiles {
     this.write(spot, size, tile.name, this.under.copy(INKS[face]).multiplyScalar(isNext ? 1 : 0.9), COLORS[face], height * smooth(0.4, 0.9, up), height);
   }
 
-  /** It turns over like a card, and its back is black. */
+  /** It turns over like a card, and its back is dark. */
   private blind(spot: Spot, tile: Tile, size: number, up: number, over: number): void {
     const { face } = tile;
     const isBack = over > 0.5;
+    const { night } = this.sea;
     const long = size * Math.max(0.06, Math.abs(Math.cos(over * Math.PI)));
-    this.slab(spot, size, long, this.color.copy(isBack ? NIGHT : COLORS[face]).multiplyScalar(isBack ? 1 : 0.8));
+    this.slab(spot, size, long, this.color.copy(isBack ? night : COLORS[face]).multiplyScalar(isBack ? 1 : 0.92));
     this.tops.add(this.flat(spot, size, long, 0.012), isBack ? WHITE : LIGHTS[face], up * (isBack ? 1 : DIM[face]), isBack ? 0.9 : 0.4, 0, long / size);
-    this.write(spot, size, isBack ? HIDDEN : tile.name, isBack ? WHITE : INKS[face], isBack ? NIGHT : COLORS[face], smooth(0.5, 0, Math.min(over, 1 - over)), 1);
+    this.write(spot, size, isBack ? HIDDEN : tile.name, isBack ? WHITE : INKS[face], isBack ? night : COLORS[face], smooth(0.5, 0, Math.min(over, 1 - over)), 1);
   }
 
   /** The ribbon below a trigger, from one tile to the next. */
@@ -180,22 +183,22 @@ export class Tiles {
     helper.scale.set(wide, 1, Math.hypot(x, z) + wide);
     helper.updateMatrix();
     this.slabs.setMatrixAt(this.count, helper.matrix);
-    this.slabs.setColorAt(this.count++, this.color.copy(PEARL).multiplyScalar(0.35 + 0.75 * up));
+    this.slabs.setColorAt(this.count++, this.color.copy(this.sea.ribbon).multiplyScalar(0.35 + 0.75 * up));
   }
 
   /** A beat on which nothing has to be turned. */
   stone(spot: Spot, up: number, since: number): void {
     if (up <= 0.01) return;
     const light = since >= 0 ? Math.exp(-since * 5) : 0;
-    this.slab(spot, 0.95, 0.95, this.color.copy(STONE).multiplyScalar(0.8 + light));
-    this.tops.add(this.flat(spot, 0.95, 0.95, 0.012), LINE, up, 0.16 + light * 0.5, light * 0.2, 1);
+    this.slab(spot, 0.95, 0.95, this.color.copy(this.sea.stone).multiplyScalar(0.9 + light));
+    this.tops.add(this.flat(spot, 0.95, 0.95, 0.012), this.sea.line, up, 0.16 + light * 0.5, light * 0.2, 1);
   }
 
-  /** One tile of an island. There is nothing to turn, so it has no colour. */
+  /** One tile of an island. There is nothing to turn, so it has none of the cube's colours. */
   plot(spot: Spot, size: number, light: number, up: number): void {
     if (up <= 0.01) return;
-    this.slab(spot, size, size, this.color.copy(STONE).lerp(PEARL, clamp(light) * 0.75).multiplyScalar(0.9 + light * 0.5));
-    this.tops.add(this.flat(spot, size, size, 0.012), LINE, up, 0.2 + light * 0.5, light * 0.12, 1);
+    this.slab(spot, size, size, this.color.copy(this.sea.stone).lerp(this.sea.pearl, clamp(light) * 0.75).multiplyScalar(1 + light * 0.5));
+    this.tops.add(this.flat(spot, size, size, 0.012), this.sea.line, up, 0.2 + light * 0.5, light * 0.12, 1);
   }
 
   /** A sticker that somebody has lost. It sways above its tile until it is picked up. */
@@ -240,16 +243,25 @@ export class Tiles {
     this.beams.add(helper.matrix, LIGHTS[face], strength);
   }
 
+  /** Shows one of everything that nobody can see, until the next frame. */
+  rehearse(): void {
+    this.begin();
+    this.slabs.setMatrixAt(this.count++, NOTHING);
+    this.spares.setMatrixAt(this.spares.count++, NOTHING);
+    for (const part of [this.tops, this.frames, this.beams]) part.add(NOTHING, WHITE, 1);
+    this.letters.add(() => NOTHING, HIDDEN, WHITE, WHITE, 1);
+    this.end();
+  }
+
   end(): void {
     this.slabs.count = this.count;
-    this.slabs.instanceMatrix.needsUpdate = this.slabs.instanceColor!.needsUpdate = this.spares.instanceMatrix.needsUpdate = true;
+    upload(this.slabs.instanceMatrix, this.count);
+    upload(this.slabs.instanceColor!, this.count);
+    this.spares.visible = this.spares.count > 0;
+    if (this.spares.visible) upload(this.spares.instanceMatrix, this.spares.count);
     for (const part of [this.tops, this.frames, this.beams, this.letters]) part.end();
   }
 
-  /** What lies flat on the tiles can't be seen in the water. */
-  get flats(): THREE.Object3D[] {
-    return [this.tops.mesh, this.letters.mesh, this.frames.mesh];
-  }
 
   dispose(): void {
     this.letters.dispose();

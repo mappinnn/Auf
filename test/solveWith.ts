@@ -9,17 +9,17 @@ export const quarters = (turns: Turn[]): Turn[] =>
     amount === 2 ? [{ face, amount: 1 }, { face, amount: 1 }] : [{ face, amount }],
   );
 
-/** Plays a solve in which every part takes one second to recognise and 100 ms per turn. */
-export function solveWith(parts: string[], hold: Hold) {
+/** Plays a solve in which every part takes one second to recognise, or as long as `look` says, and 100 ms per turn. */
+export function solveWith(parts: string[], hold: Hold, look = 900) {
   const turns: Turn[] = [];
   const times: number[] = [];
   const ends: number[] = [];
-  let time = -1000;
+  let time = -look - 100;
   let held = hold;
   for (const part of parts) {
     const played = resolve(parseAlg(part), held);
     held = played.hold;
-    time += 900;
+    time += look;
     for (const turn of quarters(played.turns)) {
       turns.push(turn);
       times.push((time += 100));

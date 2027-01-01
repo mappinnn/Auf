@@ -20,6 +20,7 @@ const SET_NAMES: Record<RushSet, string> = {
   full: 'full OLL and PLL',
   'full-oll': 'full OLL',
   'full-pll': 'full PLL',
+  f2l: 'F2L',
 };
 
 const TRAIN = 3;
@@ -31,8 +32,8 @@ export function RoundDialog() {
   // The dialog stays open from round to round, so the focus stays on the button.
   useLayoutEffect(() => document.querySelector('.round-dialog .dialog-body')?.scrollTo(0, 0), [round]);
   if (!round) return null;
-  const { set, tries } = round.rush!;
-  const rounds = rushRounds(all, set);
+  const { set, known, tries } = round.rush!;
+  const rounds = rushRounds(all, set, !!known);
   const at = rounds.indexOf(round);
   const others = rounds.filter((other) => other !== round);
   const best = bestScore(others);
@@ -45,14 +46,15 @@ export function RoundDialog() {
       title={count(round.score, 'case')}
       about={
         <>
-          {formatDate(round.date)} · {SET_NAMES[set]} · {Math.round(seconds / 1000)} seconds
+          {formatDate(round.date)} · {SET_NAMES[set]}
+          {known && ', only cases you know'} · {Math.round(seconds / 1000)} seconds
           {best !== null && round.score > best && ' · Your best round'}
         </>
       }
       onClose={() => void (shownRound.value = '')}
       footer={
         <>
-          <StepButton to="before" label="Round before" isEnd={at === 0} onClick={() => void (shownRound.value = rounds[at - 1].id)} />
+          <StepButton to="before" label="Previous round" isEnd={at === 0} onClick={() => void (shownRound.value = rounds[at - 1].id)} />
           <StepButton to="after" label="Next round" isEnd={at === rounds.length - 1} onClick={() => void (shownRound.value = rounds[at + 1].id)} />
           {ids.length > 0 && (
             <button type="button" class="primary push" onClick={() => trainCases(ids, 'Slowest in Case Rush')}>
@@ -69,7 +71,7 @@ export function RoundDialog() {
           <Tries key={round.id} tries={tries} usual={usualTimes(others)} />
         </>
       ) : (
-        <p class="muted">This round is from before the app noted every case, so there are only averages.</p>
+        <p class="muted">Older round: only averages were saved.</p>
       )}
     </Dialog>
   );
@@ -199,7 +201,7 @@ function Tries({ tries, usual }: { tries: RushTry[]; usual: Map<string, number> 
                   {note && <small class={outcome === 'open' ? undefined : 'bad'}>{note}</small>}
                   {isRow(streak) && (
                     <small class="good">
-                      {streak} in a row, +{BONUS / 1000} s
+                      {streak} in a row, +{BONUS / 1000}s
                     </small>
                   )}
                 </span>

@@ -68,6 +68,28 @@ describe('the guided solve on the page', () => {
     expect(app.store.guided.value).toHaveLength(1);
   });
 
+  it('shows all turns to somebody new, but only if they have not chosen anything else', async () => {
+    const app = await open('guided-new');
+    const { settings, changeSettings } = app.store;
+    app.guided.startGuided({ isNew: true });
+    expect(settings.value.guide).toBe('turns');
+    app.guided.endGuided();
+    for (const guide of ['ask', 'turns'] as const) {
+      changeSettings({ guide });
+      app.guided.startGuided({ isNew: true });
+      expect(settings.value.guide).toBe(guide);
+      app.guided.endGuided();
+    }
+    changeSettings({ guide: 'look' });
+    await start(app);
+    expect(settings.value.guide).toBe('look');
+    await solve(app);
+    expect(app.store.guided.value).toHaveLength(1);
+    app.guided.endGuided();
+    app.guided.startGuided({ isNew: true });
+    expect(settings.value.guide).toBe('look');
+  });
+
   it('starts with the cube as it is', async () => {
     const app = await open('guided-as-is');
     await start(app);

@@ -3,8 +3,9 @@ import { useEffect } from 'preact/hooks';
 import { caseById, type SetId } from '../algs/library';
 import { attemptsByCase } from '../data/cases';
 import type { Attempt } from '../data/records';
-import { settings } from '../data/store';
-import type { Face, Hold } from '../cube/geometry';
+import { attempts, settings } from '../data/store';
+import type { Face } from '../cube/geometry';
+import type { Asked } from '../cube/holdCheck';
 import { applyTurn, SOLVED, type Turn } from '../cube/model';
 import type { Stage } from '../cube/stages';
 import { meanValue } from '../timer/progress';
@@ -14,20 +15,19 @@ import { kindOf, layersOf, type Layer } from '../train/layer';
 import { describeDue, type Grade } from '../train/review';
 import { FACE_NAMES } from '../train/setup';
 import { COLOR_NAMES } from '../view/colors';
+import { AttemptRow, LayerCases, LayerList } from './attemptList';
 import { CasePicture } from './casePicture';
 import { clock } from './clock';
 import { connect, connecting, cube, notice, receiveTurns, startDemo, canConnect, playDemo } from './cube';
 import {
-  changeDrill,
   endRun,
   GRADE_SIGNS,
   hasNext,
   isWaiting,
   lastAnswer,
-  layers,
   leaveDrill,
   next,
-  queue,
+  openReviews,
   receiver,
   regrade,
   repeat,
@@ -38,11 +38,14 @@ import {
   solvedNow,
   watchDrill,
 } from './drill';
-import { CaseInsights, OUTCOMES } from './insights';
+import { needsLetters } from './facts';
+import { CaseInsights } from './insights';
 import { HeldCube, HoldNote } from './holdHint';
-import { Choice, Icon, leaveButton, RunningText, useKeys } from './parts';
+import { layersOfKind, timesBefore, usualBefore } from './layers';
+import { Icon, leaveButton, RunningText, useKeys } from './parts';
 import { count, describeChange } from './text';
-import { AlgSteps, describeTurn, isAtStart, TurnStrip, UndoHint } from './turns';
+import { AlgSteps, describeTurn, Letters, isAtStart, TurnStrip } from './turns';
+import { words } from '../words';
 
 /** What a case asks for. */
 export const GOALS: Record<Stage, string> = {
@@ -85,10 +88,10 @@ export function DrillScreen() {
   });
 
   return (
-    <div class="workspace drill" onClick={leaveButton} data-phase={cube.value ? phase : 'offline'} data-revealed={revealed} data-running={isRunning}>
+    <div class="workspace drill" onClick={leaveButton} data-phase={cube.value ? phase : 'offline'} data-layer={!!run.value?.layer} data-revealed={revealed} data-running={isRunning}>
       <main>
         {cube.value ? <Task /> : <NoCube />}
-        <HeldCube ask={askedHold()} isQuiet={!!run.value?.attempts.length} />
+        <HeldCube ask={askedHold()} />
         <RunningText class="clock" role="timer" running={isRunning} read={readClock} />
         <p class="hint" role="status">
           {notice.value || <Hint />}
@@ -106,13 +109,14 @@ export function DrillScreen() {
 }
 
 /** How to hold the cube, until the first turn. Later cases of a last layer go on with the cube as it is. */
-function askedHold(): Hold | null {
+function askedHold(): Asked | null {
   const { phase, setup, hold, revealed, started, isOnScreen, follows } = watchDrill();
   if (isWaiting()) return null;
   if (phase === 'setup') return isAtStart(setup!.current) ? hold : null;
   if (phase !== 'case' || started || follows) return null;
-  if (isOnScreen) return settings.value.basicGrip || !run.value?.attempts.length ? hold : null;
-  return revealed ? hold : null;
+  // Whoever doesn't always hold the cube the same way may look at the case from any side first.
+  const isFixed = settings.value.basicGrip || (isOnScreen ? !run.value?.attempts.length : revealed);
+  return isFixed ? hold : { up: hold.up, front: null };
 }
 
 /** What the turns on the buttons mean. Four of a kind go all the way round, so the cube stays as it is. */
@@ -147,7 +151,7 @@ interface SignButtonProps {
 
 /** A button that shows how to do the same with the cube. */
 export function SignButton({ sign, keyName = sign && KEYS[sign], isMain, onClick, children }: SignButtonProps) {
-  const title = sign ? SIGNS[sign] + (keyName ? `, or press ${keyName}` : '') : undefined;
+  const title = sign ? SIGNS[sign] + (keyName ? words.orPress(keyName) : '') : undefined;
   return (
     <button type="button" class={isMain ? 'primary' : ''} title={title} onClick={onClick}>
       {children} {sign && <kbd>{sign}</kbd>}
@@ -155,7 +159,8 @@ export function SignButton({ sign, keyName = sign && KEYS[sign], isMain, onClick
   );
 }
 
-const endLabel = () => (run.value?.mode === 'review' ? 'End review' : 'End training');
+/** The first case shows what the turns on the buttons are for. */
+const isFirst = () => run.value!.attempts.length <= 1;
 
 function DuringCase() {
   const { phase, revealed, started, isOnScreen, knowsSides } = watchDrill();
@@ -179,7 +184,7 @@ function DuringCase() {
         </SignButton>
       )}
       <button type="button" onClick={endRun}>
-        {endLabel()}
+        End
       </button>
     </>
   );
@@ -202,13 +207,13 @@ function AfterCase() {
         </SignButton>
       )}
       <SignButton sign={knowsSides ? 'B4' : null} onClick={endRun}>
-        {endLabel()}
+        End
       </SignButton>
     </>
   );
 }
 
-/** What was solved last, unless it was deleted in the meantime. */
+/** What was solved last. */
 function lastAttempt(): Attempt | undefined {
   const last = solvedNow.value.at(-1);
   return last && last.id === run.value!.attempts.at(-1)?.id ? last : undefined;
@@ -240,7 +245,7 @@ export function NoCube() {
 }
 
 /** How to get the angle right, by the turns of the top that have to come first. */
-const TOP_FIRST = ['without turning the top first', 'and begin with U', 'and begin with U2', "and begin with U'"];
+const TOP_FIRST = ['without turning the top first', 'with U first', 'with U2 first', "with U' first"];
 
 function Task() {
   const { phase, task, setup, guide, revealed, hold, isLost, isOnScreen, started, shouldBeSolved, rightTop, asking } = watchDrill();
@@ -258,7 +263,7 @@ function Task() {
     return (
       <section class="strip">
         <p class="strip-note" role="status">
-          Looking for a way to the next case
+          Preparing the next case
         </p>
       </section>
     );
@@ -282,43 +287,45 @@ function Task() {
       <section class="strip">
         <LayerSteps />
         <h1>{GOALS[task.item.stage]}</h1>
-        <p class="strip-note">
-          {isOnScreen && !started
-            ? 'Pretend your cube looks like this one and solve it.'
-            : rightTop !== null
-              ? `Right algorithm, wrong angle. If ${COLOR_NAMES[hold.front]} was in front, start again ${TOP_FIRST[rightTop]}.`
-              : shouldBeSolved
-                ? 'Not solved yet. Go on, or turn the bottom all the way round to start again.'
-                : 'Stuck? Turn the left side all the way round to see the algorithm.'}
+        <p class="strip-note" role="status">
+          {isOnScreen && !started ? (
+            <OnScreenNote />
+          ) : rightTop !== null ? (
+            `Right algorithm, wrong angle. Start again ${TOP_FIRST[rightTop]}.`
+          ) : shouldBeSolved ? (
+            'Not solved yet. Go on, or turn the bottom all the way round to start again.'
+          ) : (
+            isFirst() && 'Stuck? Turn the left side all the way round to see the algorithm.'
+          )}
         </p>
       </section>
     );
   }
 
+  const isWordy = needsLetters(attempts.value.length);
   return (
-    <section class="strip guided">
-      <CasePicture item={task.item} size={96} />
-      <div>
-        <LayerSteps />
-        <h1>{task.item.label}</h1>
-        <AlgSteps steps={guide!.steps} fix={isLost || asking ? [] : guide!.fix} hold={guide!.currentHold} />
-        <p class={`strip-note ${guide!.fix.length && !asking ? 'warn' : ''}`} role="status">
-          {asking ? (
-            `Keep turning the ${FACE_NAMES[asking.face]} to ${asking.wish === 'again' ? 'start again' : 'skip this case'}, or turn it back.`
-          ) : isLost ? (
-            <>
-              That is far from this algorithm. Finish it your way, or turn the bottom all the way round to start
-              the case again.
-            </>
-          ) : guide!.fix.length ? (
-            <UndoHint fix={guide!.fix} hold={guide!.currentHold} then="then go on with the algorithm." />
-          ) : guide!.done > 0 ? null : isOnScreen ? (
-            <>Pretend your cube looks like this one and turn along.</>
-          ) : (
-            <HoldNote {...hold}>Turn along.</HoldNote>
-          )}
-        </p>
+    <section class="strip">
+      <LayerSteps />
+      <div class="guided">
+        <CasePicture item={task.item} size={96} />
+        <div>
+          <h1>{task.item.label}</h1>
+          <AlgSteps steps={guide!.steps} fix={isLost || asking ? [] : guide!.fix} hold={guide!.currentHold} />
+        </div>
       </div>
+      <p class="strip-note" role="status">
+        {asking ? (
+          `Keep turning the ${FACE_NAMES[asking.face]} to ${asking.wish === 'again' ? 'start again' : 'skip this case'}, or turn it back.`
+        ) : isLost ? (
+          'That is far from this algorithm. Finish it your way or start again.'
+        ) : guide!.done > 0 ? (
+          isWordy && !guide!.fix.length && <Letters steps={guide!.steps} />
+        ) : isOnScreen ? (
+          <OnScreenNote />
+        ) : (
+          <HoldNote {...hold}>{isWordy && !guide!.fix.length && <Letters steps={guide!.steps} />}</HoldNote>
+        )}
+      </p>
     </section>
   );
 }
@@ -330,16 +337,15 @@ function Result() {
   const { mode, cases } = run.value!;
   return (
     <section class="strip result">
+      <LayerSteps />
       <h1 class={isClean ? 'good' : ''}>
         {isClean && <Icon name="check" />}
         {layer ? 'Cube solved' : last ? caseById(last.caseId)!.label : 'Ready to go on'}
       </h1>
       <p class="strip-note">
         {!hasNext()
-          ? 'That was the last one for now. Turn the top halfway round to finish.'
-          : mode === 'review' || cases.length === 1
-            ? `Turn the top halfway round for ${cases.length === 1 ? 'another try' : 'the next case'}.`
-            : 'Turn the top halfway round for the next one, or the bottom to repeat this one.'}
+          ? 'That was the last one for now.'
+          : isFirst() && (mode === 'review' || cases.length === 1 ? 'Turn the top halfway round to go on.' : 'Turn the top halfway round for the next one, or the bottom to repeat this one.')}
       </p>
     </section>
   );
@@ -381,27 +387,29 @@ function LayerSteps() {
   );
 
   function isPassed(set: SetId, stage: Stage): boolean {
-    if (phase === 'finish') return true;
+    if (phase !== 'case') return true;
     const order = groups.flatMap(([, id]) => LOOKS[id]!.map(([other]) => id + other));
     return order.indexOf(set + stage) < order.indexOf(task!.item.set + task!.item.stage);
   }
 }
 
+/** The case is only on the screen, so the cube in the hand just has to be held the same way. */
+function OnScreenNote() {
+  const { hold, follows, revealed } = watchDrill();
+  // The cube is in the hands already.
+  if (follows) return null;
+  // Whoever asks for the algorithm has read the rest before.
+  const isNew = !revealed || (run.value?.mode === 'train' && settings.value.showAlg);
+  return <HoldNote {...hold}>{isFirst() && isNew && 'Pretend your cube looks like this one.'}</HoldNote>;
+}
+
 function SetupNote() {
   const { setup, hold } = watchDrill();
   const { current, hold: seen } = setup!;
-  if (current.fix.length) return <UndoHint fix={current.fix} hold={seen} then="then go on with the setup." />;
-  if (current.halfway) return <>One more quarter turn of the same side.</>;
-  if (current.next > 0) {
-    if (seen.front !== setup!.plans[0].hold.front) return <>Following you with {COLOR_NAMES[seen.front]} in front.</>;
-    return <>{describeTurn(current.turns[current.next], seen)}.</>;
-  }
-  return (
-    <>
-      <HoldNote {...hold}>{describeTurn(current.turns[0], seen)}.</HoldNote>
-      {current.turns.length > 14 && ' This way is longer than usual.'}
-    </>
-  );
+  const inWords = isFirst() && !current.fix.length && `${describeTurn(current.turns[current.next], seen)}.`;
+  if (current.next === 0) return <HoldNote {...hold}>{inWords}</HoldNote>;
+  if (seen.front !== setup!.plans[0].hold.front) return <>OK, {COLOR_NAMES[seen.front]} in front.</>;
+  return <>{inWords}</>;
 }
 
 /** How the last result compares with the ones before it. */
@@ -409,7 +417,7 @@ function comparison(time: number, earlier: { usual: number | null; best: number 
   if (earlier.best !== null && time < earlier.best) {
     // Somebody who is just learning a case beats every try before. That isn't a record yet, and the report doesn't call it one.
     if (earlier.isFirstSession) return { text: 'your fastest one so far', isBest: false };
-    return { text: `New best, ${((earlier.best - time) / 1000).toFixed(2)} s faster than before!`, isBest: true };
+    return { text: earlier.best - time < 10 ? 'New best, by less than 0.01s!' : `New best, ${((earlier.best - time) / 1000).toFixed(2)}s faster than before!`, isBest: true };
   }
   const change = earlier.usual === null ? null : describeChange(time - earlier.usual);
   return { text: change ? `${change} than usual` : earlier.usual === null ? '' : 'as fast as usual', isBest: false };
@@ -422,23 +430,20 @@ function Hint() {
   if (!cube.value || phase === 'case' || phase === 'finish') return null;
   if (!last) {
     return cube.value.isDemo ? (
-      <>Turn the cube with the keyboard: I K right, J F up, H G front, D E left, S L down, W O back.</>
+      <>{words.turnDemo}</>
     ) : null;
   }
   const layer = lastLayer();
   if (layer) {
-    const kind = kindOf(layer.attempts);
-    const earlier = layers.value.filter(({ id, isClean, attempts: list }) => isClean && id !== layer.id && kindOf(list) === kind);
-    const times = earlier.map(({ time }) => time);
+    const times = timesBefore(layer);
     const { text, isBest } = comparison(layer.time, {
       best: times.length ? Math.min(...times) : null,
-      // One or two say nothing about what is usual.
-      usual: times.length >= 3 ? meanValue(times.slice(-12)) : null,
-      isFirstSession: earlier.every(({ attempts: [first] }) => first.session === run.value!.id),
+      usual: usualBefore(layer),
+      isFirstSession: layersOfKind(kindOf(layer.attempts)).every(({ isClean, attempts: [first] }) => !isClean || first.session === run.value!.id),
     });
     return (
       <>
-        <strong>Last layer</strong> in {count(layer.attempts.length, 'step')}
+        <strong>Last layer</strong> in {count(layer.attempts.length, 'case')}
         {!layer.isClean ? ', but not all from memory' : text && <>, {isBest ? <strong class="good new-best">{text}</strong> : text}</>}
       </>
     );
@@ -454,7 +459,7 @@ function Hint() {
     <>
       <strong>{caseById(last.caseId)!.label}</strong>, {count(last.turns, 'turn')}
       {last.outcome === 'helped' && ', but not from memory'}
-      {last.outcome === 'detour' && ', with a detour'}
+      {last.outcome === 'detour' && ', with too many turns'}
       {last.outcome === 'solved' && text && <>, {isBest ? <strong class="good new-best">{text}</strong> : text}</>}
     </>
   );
@@ -483,7 +488,7 @@ export function Grading({ isOpen }: { isOpen: boolean }) {
       <div class="choice" role="group" aria-label="How well did you know it?">
         {GRADES.map(([grade, label], i) => (
           <button type="button" key={grade} aria-pressed={answer.attempt.grade === grade} onClick={() => regrade(grade)}>
-            {label} <kbd>{signOf(grade) ?? i + 1}</kbd>
+            {label} <kbd class={signOf(grade) ? undefined : 'keyboard-only'}>{signOf(grade) ?? i + 1}</kbd>
           </button>
         ))}
       </div>
@@ -535,8 +540,6 @@ function Progress() {
   const done = layer ? layersOf(attempts) : [];
   // Like in the report: one with help says little about how fast somebody is.
   const clean = done.filter(({ isClean }) => isClean).map(({ time }) => time);
-  const { learning, due, fresh } = queue.value;
-  const { setup, showAlg } = settings.value;
   return (
     <section class="session">
       <h2>{title}</h2>
@@ -551,20 +554,7 @@ function Progress() {
         </>
       )}
       {mode === 'review' && (
-        <dl class="counts">
-          <div>
-            <dt>New</dt>
-            <dd>{fresh.length}</dd>
-          </div>
-          <div>
-            <dt>Learning</dt>
-            <dd>{learning.length}</dd>
-          </div>
-          <div>
-            <dt>Due</dt>
-            <dd>{due.length}</dd>
-          </div>
-        </dl>
+        <p class="muted">{count(openReviews.value, 'case')} left for today</p>
       )}
       <table class="numbers">
         <tbody>
@@ -584,20 +574,6 @@ function Progress() {
           </tr>
         </tbody>
       </table>
-      <div class="session-options">
-        <Choice
-          label="Where cases appear"
-          value={setup}
-          options={[['cube', 'On my cube'], ['screen', 'On screen only']]}
-          onChange={(value) => changeDrill({ setup: value })}
-        />
-        {mode === 'train' && (
-          <label class="check">
-            <input type="checkbox" checked={showAlg} onChange={() => changeDrill({ showAlg: !showAlg })} />
-            Show algorithms
-          </label>
-        )}
-      </div>
     </section>
   );
 }
@@ -612,39 +588,47 @@ function Insights() {
     return <CaseInsights key={task.item.id} item={task.item} title="This case" isSecret={isSecret} />;
   }
   if (!last) return null;
+  const { layer } = run.value!;
+  if (layer) return <LayerInsights attempts={solvedNow.value.filter((attempt) => attempt.layer === layer.id)} time={lastLayer()?.time} />;
   return <CaseInsights key={last.caseId} item={caseById(last.caseId)!} title="Just solved" isSecret={false} />;
 }
 
-function AttemptList() {
-  const list = solvedNow.value;
+/** What each case of a last layer took. */
+function LayerInsights({ attempts: list, time }: { attempts: Attempt[]; time?: number }) {
   if (list.length === 0) return null;
   return (
-    <section class="list">
-      <h2>This session</h2>
-      <ol reversed>
-        {[...list].reverse().map((attempt) => (
-          <li key={attempt.id}>
-            <AttemptRow attempt={attempt} />
-          </li>
-        ))}
-      </ol>
+    <section class="insights">
+      <header>
+        <div>
+          <p class="muted">Just solved</p>
+          <h2>Last layer{time !== undefined && `, ${formatTime(time)}`}</h2>
+        </div>
+      </header>
+      <LayerCases attempts={list} time={time} />
     </section>
   );
 }
 
-export function AttemptRow({ attempt }: { attempt: Attempt }) {
-  const item = caseById(attempt.caseId)!;
+function AttemptList() {
+  const list = solvedNow.value;
+  const { layer } = run.value ?? {};
+  // The steps of the last layer at hand are on top already.
+  const over = layer && !isWaiting() ? list.filter((attempt) => attempt.layer !== layer.id) : list;
+  if (over.length === 0) return null;
   return (
-    <div class="row attempt">
-      <CasePicture item={item} size={40} />
-      <span>
-        <b>{item.label}</b>
-        <small class={isFromMemory(attempt) ? 'good' : isTest(attempt) ? 'bad' : 'muted'}>
-          {isFromMemory(attempt) && <Icon name="check" />}
-          {OUTCOMES[attempt.outcome]}
-        </small>
-      </span>
-      <b>{formatTime(attemptTime(attempt))}</b>
-    </div>
+    <section class="list">
+      <h2>This session</h2>
+      {layer ? (
+        <LayerList list={over} />
+      ) : (
+        <ol reversed>
+          {[...list].reverse().map((attempt) => (
+            <li key={attempt.id}>
+              <AttemptRow attempt={attempt} />
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
   );
 }

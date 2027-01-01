@@ -1,6 +1,7 @@
+import { effect } from '@preact/signals';
 import * as THREE from 'three';
 import { FACELETS, FACES, NORMAL, type Face } from '../cube/geometry';
-import { FACE_COLORS } from './colors';
+import { faceColors } from './colors';
 import { roundedSquare, type Backdrop } from './cubeView';
 import { lookOf, SECTION, stageOf, tilesOf, type Look, type Tile } from './looks';
 
@@ -10,7 +11,8 @@ const LENGTH = SECTIONS * SECTION;
 const NEAR = 20 + SECTION;
 const DARK = new THREE.Color('#1a1f23');
 const WHITE = new THREE.Color('#eef2ff');
-const COLORS = Object.fromEntries(FACES.map((face) => [face, new THREE.Color(FACE_COLORS[face])])) as Record<Face, THREE.Color>;
+const COLORS = Object.fromEntries(FACES.map((face) => [face, new THREE.Color()])) as Record<Face, THREE.Color>;
+effect(() => FACES.forEach((face) => COLORS[face].set(faceColors.value[face])));
 /** How much of their colour the walls show at most. The cube has to stay the brightest. */
 const TINT = 0.4;
 /** With a whole face of stickers on each side, the most that a section can have. */
@@ -150,6 +152,10 @@ export class Tunnel implements Backdrop {
     if (this.calm.matches) return;
     this.speed += speed;
     this.shake = Math.max(this.shake, shake);
+  }
+
+  get isBusy(): boolean {
+    return this.phase === 'play';
   }
 
   tick(seconds: number, camera: THREE.PerspectiveCamera, cube: THREE.Object3D, { width, height }: { width: number; height: number }): void {

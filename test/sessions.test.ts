@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Attempt } from '../src/data/records';
 import { bestOf, bestsIn, recentTime, trendOf, turnSpeed } from '../src/train/insights';
-import { layersOf, newBestLayers } from '../src/train/layer';
+import { groupsOf, layersOf, newBestLayers } from '../src/train/layer';
 import { nextToTrain, reportOn, sessionsOf } from '../src/train/sessions';
 
 let ids = 0;
@@ -100,6 +100,7 @@ describe('last layers', () => {
       attempt(4, 1000, { layer: 'c', outcome: 'helped', finish: 0 }),
     ];
     expect(layersOf(list).map(({ id, time, isClean }) => [id, time, isClean])).toEqual([['a', 1000 + 500 + 2000 + 300, true], ['c', 1000, false]]);
+    expect(groupsOf(list).map(({ id, attempts, layer }) => [id, attempts.length, layer?.time ?? null])).toEqual([['a', 2, 3800], ['b', 1, null], ['c', 1, 1000]]);
   });
 
   it('are a new best only from memory and within their kind', () => {

@@ -220,10 +220,6 @@ button.menu-item[aria-pressed='true'] .icon {
   color: var(--ink);
 }
 
-.menu-note {
-  padding: 4px 10px 8px;
-}
-
 .menu-options {
   display: grid;
   gap: 10px;
@@ -244,6 +240,12 @@ button.menu-item[aria-pressed='true'] .icon {
   min-height: 44px;
   padding-block: 4px;
   font-weight: 500;
+}
+
+/* On a narrow phone or with large text, the choices go below their name. */
+.setting:has(> .choice) {
+  flex-wrap: wrap;
+  gap: 6px 16px;
 }
 
 .switch {
@@ -287,6 +289,11 @@ button.menu-item[aria-pressed='true'] .icon {
   cursor: default;
 }
 
+a.setting {
+  color: inherit;
+  text-decoration: none;
+}
+
 button.setting {
   padding-inline: 0;
   border: 0;
@@ -326,6 +333,18 @@ dialog.case-dialog {
 
 dialog.solve-dialog {
   width: min(1040px, calc(100vw - 24px));
+}
+
+/* The tabs stay where they are, however much each of them shows. */
+@media (min-width: 720px) and (min-height: 521px) {
+  dialog.solve-dialog:has(.replay) {
+    height: min(863px, 100dvh - 37px);
+  }
+
+  /* The buttons stay at the bottom. */
+  dialog.solve-dialog:has(.replay) > .dialog-body {
+    flex: 1;
+  }
 }
 
 dialog::backdrop {
@@ -486,7 +505,7 @@ dialog > footer {
 
 /* The window keeps its size from tab to tab. */
 .case-dialog .dialog-body {
-  min-height: min(400px, 60dvh);
+  min-height: min(400px, 60dvh, 100dvh - 210px);
 }
 
 /* Settings */
@@ -495,7 +514,7 @@ dialog > footer {
   grid-template-columns: 148px minmax(0, 1fr);
   align-content: stretch;
   gap: 28px;
-  min-height: 380px;
+  min-height: min(380px, 100dvh - 120px);
 }
 
 .settings-dialog .dialog-body > .choice {
@@ -514,6 +533,14 @@ dialog > footer {
 .settings-dialog .dialog-body > .choice button[aria-pressed='true'] {
   background: var(--raised);
   box-shadow: none;
+}
+
+/* A window that opens from the settings is inside of theirs, but it has only one column and no size to keep. */
+.settings-dialog dialog .dialog-body {
+  grid-template: none / minmax(0, 1fr);
+  align-content: start;
+  gap: 14px;
+  min-height: 0;
 }
 
 .settings-group {
@@ -653,6 +680,12 @@ html[data-move='left'] {
 
   .cube-name {
     display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .top nav a {
+    padding: 0 8px;
   }
 }
 

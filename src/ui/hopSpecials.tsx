@@ -1,11 +1,11 @@
 import type { Face } from '../cube/geometry';
 import { ROW, type Hop, type Tile as Turn } from '../game/hop';
-import { FACE_COLORS } from '../view/colors';
+import { faceColors } from '../view/colors';
 
 /** A small picture of a tile, as it lies on the way. */
 function Tile({ name, kind }: { name: string; kind?: 'double' | 'blind' | 'spare' }) {
   return (
-    <i class="tile-key" data-kind={kind} data-face={kind ? undefined : name[0]} style={kind === 'blind' || kind === 'spare' ? undefined : { background: FACE_COLORS[name[0] as Face] }}>
+    <i class="tile-key" data-kind={kind} data-face={kind ? undefined : name[0]} style={kind === 'blind' || kind === 'spare' ? undefined : { background: faceColors.value[name[0] as Face] }}>
       {name}
     </i>
   );
@@ -14,10 +14,10 @@ function Tile({ name, kind }: { name: string; kind?: 'double' | 'blind' | 'spare
 type Special = 'double' | 'trigger' | 'blind';
 
 const SPECIALS = {
-  double: { name: 'Double', text: 'A half turn in one go, either way.', picture: <Tile name="R2" kind="double" /> },
+  double: { name: 'Double', text: 'A half turn, in either direction.', picture: <Tile name="R2" kind="double" /> },
   trigger: {
     name: 'Trigger',
-    text: 'Quick turns on a white ribbon, two on every beat.',
+    text: 'Quick turns, two per beat.',
     picture: (
       <span class="ribbon">
         <Tile name="R" />
@@ -26,8 +26,8 @@ const SPECIALS = {
       </span>
     ),
   },
-  blind: { name: 'Blind', text: 'It goes dark before you land. Remember the letter.', picture: <Tile name="?" kind="blind" /> },
-  spare: { name: 'Spare sticker', text: `After a mistake, ${ROW} right turns in a row bring one back.`, picture: <Tile name="" kind="spare" /> },
+  blind: { name: 'Blind', text: 'The letter disappears before you land.', picture: <Tile name="?" kind="blind" /> },
+  spare: { name: 'Extra life', text: `${ROW} right turns in a row make up for a mistake.`, picture: <Tile name="" kind="spare" /> },
 };
 
 /** Every special tile with a picture. */

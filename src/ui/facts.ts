@@ -11,6 +11,13 @@ import { readRecording, type Recording } from '../timer/recording';
 import type { Solve } from '../timer/stats';
 import { isFromMemory, recentTime } from '../train/insights';
 
+/** Whoever has solved a few times can read the turns, and knows how the timer starts. */
+const LEARNED = 5;
+/** Somebody with their first solves. Everything is said in words, and looking at the cube for long costs nothing. */
+export const isNew = computed(() => solves.value.length < LEARNED);
+/** Whether the letters of an algorithm need words, after so many tries with one. */
+export const needsLetters = (tries: number): boolean => isNew.value || tries < LEARNED;
+
 /** What the coach knows about your solves and your training. */
 
 const known = new WeakMap<Recording, SolveFacts>();

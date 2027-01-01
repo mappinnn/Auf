@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { HOP_RULES, type GameRound } from '../src/data/records';
-import { easyRounds, hardTurns, hopRounds, rushRounds, tunnelRounds } from '../src/game/pace';
+import { HOP_RULES, TIMED_RULES, type GameRound } from '../src/data/records';
+import { hardTurns, hopRounds, longestRun, rushRounds, timedRounds, tunnelRounds } from '../src/game/pace';
 import { BeatDelay, CubeClock, MOST_DELAY, USUAL_DELAY } from '../src/game/timing';
 import { seeded } from './hopPlayers';
 
@@ -79,11 +79,17 @@ describe('rounds of three games in one list', () => {
     expect([tunnelRounds(all), rushRounds(all, 'two'), hopRounds(all)]).toEqual([[all[0]], [all[1]], [all[2], all[3]]]);
   });
 
-  it("don't compare runs of Turn Tide with those from the time when it was easier", () => {
-    const old = round({ score: 200, hop: { hits: 90, solves: 1, bpm: 120, slips: {} } });
-    expect(hopRounds([...all, old])).toEqual([all[2], all[3]]);
-    expect(easyRounds([...all, old])).toEqual([old]);
-    expect(tunnelRounds([...all, old])).toEqual([all[0]]);
+  it("don't compare runs of Turn Tide with those from the time when there were no points", () => {
+    const run = { hits: 90, solves: 1, bpm: 120, slips: {} };
+    const easy = round({ score: 200, time: 200_000, hop: run });
+    const timed = round({ score: 90, time: 90_000, hop: { ...run, rules: TIMED_RULES } });
+    const rounds = [...all, easy, timed];
+    expect(hopRounds(rounds)).toEqual([all[2], all[3]]);
+    expect(timedRounds(rounds)).toEqual([easy, timed]);
+    expect(tunnelRounds(rounds)).toEqual([all[0]]);
+    // Staying in was just as hard before there were points, but not at the very beginning.
+    expect(longestRun(rounds)).toBe(90_000);
+    expect(longestRun([easy])).toBe(0);
   });
 
   it('show the turns that go wrong most, if there were enough of them', () => {

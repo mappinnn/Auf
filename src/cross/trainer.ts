@@ -1,5 +1,5 @@
 import { OPPOSITE, type Face, type Hold } from '../cube/geometry';
-import { applyTurn, applyTurns, SOLVED, type Facelets, type Turn } from '../cube/model';
+import { applyTurn, SOLVED, type Facelets, type Turn } from '../cube/model';
 import { ScrambleTracker } from '../scramble/tracker';
 import { countTurns } from '../timer/breakdown';
 import { solveDuration, type TimedTurn } from '../timer/duration';
@@ -206,10 +206,5 @@ export class CrossTrainer {
       outcome,
       recording: this.recording,
     });
-  }
-
-  /** The position after the shortest way was followed so far, for showing it. */
-  after(count: number): Facelets {
-    return applyTurns(this.start, this.best.slice(0, count));
   }
 }

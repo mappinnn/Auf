@@ -1,11 +1,11 @@
 import type { ComponentChildren } from 'preact';
 import { useLayoutEffect } from 'preact/hooks';
-import type { Face, Hold } from '../cube/geometry';
+import { rightOf, type Hold } from '../cube/geometry';
 import type { Asked } from '../cube/holdCheck';
-import { COLOR_NAMES, FACE_COLORS } from '../view/colors';
+import { COLOR_NAMES, faceColors } from '../view/colors';
 import { cube } from './cube';
-import { askForHold, holding, isHeld } from './holding';
-import { Icon, LiveCube } from './parts';
+import { askForHold, isHeld } from './holding';
+import { LiveCube } from './parts';
 
 /** Seen like the big cube: a little from above, and a little from the right. */
 const VIEW = { pitch: 0.48, yaw: 0.58 };
@@ -22,9 +22,9 @@ const SIDES = [
 ] as const;
 const CELLS = Array.from({ length: 9 }, (_, i) => [(i % 3) - 1, Math.floor(i / 3) - 1]);
 
-/** The cube as it should be held. Only the two sides that count have a colour. */
-function HoldPicture({ up, front }: Asked) {
-  const colors = { up: FACE_COLORS[up], front: front && FACE_COLORS[front], right: null };
+/** The cube as it should be held, for a page where the big one is busy with something else. */
+function HoldPicture({ up, front }: Hold) {
+  const colors = { up, front, right: rightOf({ up, front }) };
   return (
     <svg viewBox="0 0 100 100" aria-hidden="true">
       <polygon class="body" points={outline} />
@@ -32,7 +32,7 @@ function HoldPicture({ up, front }: Asked) {
         CELLS.map(([column, row]) => {
           const [x, y, half] = [column * 0.63, row * 0.63, 0.22];
           const points = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => project(at(x + a * half, y + b * half))).join(' ');
-          const fill = colors[side] ?? 'var(--blank)';
+          const fill = faceColors.value[colors[side]];
           return <polygon key={side + column + row} class="sticker" points={points} fill={fill} stroke={fill} />;
         }),
       )}
@@ -41,57 +41,43 @@ function HoldPicture({ up, front }: Asked) {
   );
 }
 
-function Part({ face, where, isRight, children }: { face: Face; where: string; isRight: boolean; children?: ComponentChildren }) {
-  const name = COLOR_NAMES[face];
-  return (
-    <li data-right={isRight}>
-      <i>{isRight && <Icon name="check" />}</i>
-      <span>
-        {name[0].toUpperCase() + name.slice(1)} {where}
-        {children}
-      </span>
-    </li>
-  );
+/** Watches how the cube is held as long as something waits for that. A green glow around the cube says that it can start. */
+export function useHold(ask: Asked | null): void {
+  const [up, front] = cube.value && ask ? [ask.up, ask.front] : [null, null];
+  useLayoutEffect(() => (up ? askForHold({ up, front }) : undefined), [up, front]);
 }
 
-/** Shows how to hold the cube before something starts, and what is right already. A green line says that it can start. */
-export function HoldHint({ up, front, isQuiet = false }: Asked & { isQuiet?: boolean }) {
-  useLayoutEffect(() => askForHold({ up, front }), [up, front]);
-  const now = holding.value;
-  // Whoever has read it once only needs it again when something is wrong.
-  if (isQuiet && !now) return null;
-  return (
-    <div class="hold-hint" data-ready={isHeld.value} data-quiet={isQuiet}>
-      <HoldPicture up={up} front={front} />
-      <ul>
-        <Part face={up} where="on top" isRight={!!now?.top} />
-        {front && (
-          <Part face={front} where="in front" isRight={!!now?.front}>
-            {now?.isLevel && <small>Tilt it up a little</small>}
-          </Part>
-        )}
-      </ul>
-    </div>
-  );
-}
-
-/** The live cube, with a hint next to it as long as the page asks for a hold. */
-export function HeldCube({ ask, isQuiet, children }: { ask: Asked | null; isQuiet?: boolean; children?: ComponentChildren }) {
+/** The live cube, with a green glow around it as soon as it is held as the page asks for. */
+export function HeldCube({ ask, children }: { ask: Asked | null; children?: ComponentChildren }) {
+  useHold(ask);
   return (
     <div class="board">
       <LiveCube />
-      {ask && cube.value && <HoldHint {...ask} isQuiet={isQuiet} />}
       {children}
     </div>
   );
 }
 
-/** What to do before the first turn, in words. As soon as the cube is held right, it says what comes next. */
-export function HoldNote({ up, front, how, children }: Hold & { how?: string; children: ComponentChildren }) {
-  if (!isHeld.value) return <>{how ?? `Hold the cube with ${COLOR_NAMES[up]} on top and ${COLOR_NAMES[front]} in front.`}</>;
+/** How to hold the cube, as a picture and in words. */
+export function HoldCard({ up, front, children }: Hold & { children: ComponentChildren }) {
+  useHold({ up, front });
+  return (
+    <div class="hold-card" data-ready={isHeld.value} role="status">
+      <HoldPicture up={up} front={front} />
+      <span>
+        <HoldNote up={up} front={front}>
+          {children}
+        </HoldNote>
+      </span>
+    </div>
+  );
+}
+
+/** How to hold the cube, in words. It stays until the first turn, because only the glow says whether it is held right. */
+export function HoldNote({ up, front, children }: Hold & { children?: ComponentChildren }) {
   return (
     <>
-      <span class="held">Ready.</span> {children}
+      Hold {COLOR_NAMES[up]} on top, {COLOR_NAMES[front]} in front. {children}
     </>
   );
 }

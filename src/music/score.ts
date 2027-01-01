@@ -92,8 +92,5 @@ export function placeAt(beat: number, before: Place | null, passages: Passage[],
   return { beat, beats, round, song, part, bar };
 }
 
-/** A hop of the cube takes two beats of the song, so it needs its drums at half time. */
-export const isHalf = ({ beats }: Choice): boolean => beats < BAR;
-
 /** How much faster than written a bar has to be. */
 export const paceOf = ({ song, beats }: Choice, bpm: number): number => (bpm * BAR) / beats / song.bpm;

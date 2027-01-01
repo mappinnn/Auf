@@ -1,20 +1,22 @@
 import { useEffect } from 'preact/hooks';
 import { formatMove } from '../cube/notation';
 import { isInDeck } from '../data/deck';
+import { attempts } from '../data/store';
 import { FACE_NAMES } from '../train/setup';
 import { COLOR_NAMES } from '../view/colors';
 import { CasePicture } from './casePicture';
 import { cube, notice, playDemo, receiveTurns } from './cube';
 import { NoCube, SignButton } from './drillScreen';
+import { needsLetters } from './facts';
 import { currentCase, drill, endLessons, isWaiting, leaveLesson, lessonReceiver, next, repeat, restart, reveal, watchLesson } from './lesson';
-import { HeldCube } from './holdHint';
+import { HeldCube, HoldNote } from './holdHint';
 import { Icon, leaveButton, useKeys } from './parts';
 import { changeReviews } from './reviews';
-import { UndoHint } from './turns';
+import { Letters } from './turns';
 
 /** An algorithm, learned part by part. */
 export function LessonScreen() {
-  const { last, isTipped } = watchLesson();
+  watchLesson();
   const asks = drill.phase === 'case' && !drill.started;
   useEffect(() => {
     const stop = receiveTurns(lessonReceiver);
@@ -39,7 +41,7 @@ export function LessonScreen() {
     <div class="workspace lesson" onClick={leaveButton}>
       <main>
         {cube.value ? <Task /> : <NoCube />}
-        <HeldCube ask={asks ? drill.hold : null} isQuiet={!!last && !isTipped} />
+        <HeldCube ask={asks ? drill.hold : null} />
         <p class="hint" role="status">
           {notice.value}
         </p>
@@ -72,7 +74,7 @@ function Task() {
       <p class={`strip-note ${drill.phase === 'case' && drill.revealed && drill.guide!.fix.length ? 'warn' : ''}`} role="status">
         <Note />
       </p>
-      <ol class="runs" aria-label={`${Math.min(right, times)} of ${times} runs from memory`} data-known={isKnown}>
+      <ol class="runs" aria-label={`${Math.min(right, times)} of ${times} correct tries from memory`} data-known={isKnown}>
         {Array.from({ length: times }, (_, i) => (
           <li key={i} class={i < right ? 'on' : ''}>
             {i < right && <Icon name="check" />}
@@ -115,18 +117,22 @@ function Parts() {
 
 function Note() {
   const { lesson, last, isTipped } = watchLesson();
-  const { part, isShown, isLast, isKnown, right, times } = lesson;
+  const { part, before, isShown, isLast, isKnown, right, times } = lesson;
   const { phase, guide, started, revealed, asking, hold } = drill;
   if (isKnown) return isLast ? 'You know the whole algorithm.' : 'This works from memory. Turn the top halfway round for the next part.';
   if (phase !== 'case') return last === 'right' ? 'Right!' : 'Now without looking.';
   if (asking) return `Keep turning the ${FACE_NAMES[asking.face]} to ${asking.wish === 'again' ? 'start again' : 'go on with the next part'}, or turn it back.`;
-  if (revealed && guide!.fix.length) return <UndoHint fix={guide!.fix} hold={guide!.currentHold} then="then go on." />;
-  if (started) return isShown || revealed ? 'Turn along.' : 'Every correct turn shows up.';
+  if (revealed && guide!.fix.length) return null;
+  if (started) {
+    const isReadable = revealed || (isShown && guide!.steps.findIndex(({ state }) => state === 'next') >= before);
+    if (isReadable && needsLetters(attempts.value.length)) return <Letters steps={guide!.steps} />;
+    return isShown || revealed ? 'Turn along.' : 'Every correct turn shows up.';
+  }
   const way = `with ${COLOR_NAMES[hold.up]} on top and ${COLOR_NAMES[hold.front]} in front`;
   // Some parts leave the cube tipped over, and every run begins in the same way.
   const turnBack = isTipped && `Hold the cube ${way} again. `;
   if (last === 'wrong') return <>{turnBack}From the start again.</>;
-  if (isShown && part === 0) return last ? <>{turnBack}Here it is once more.</> : `Pretend your cube looks like this one. Hold it ${way} and turn along.`;
+  if (isShown && part === 0) return last ? <>{turnBack}Here it is once more.</> : <HoldNote {...hold}>Pretend your cube looks like this one.</HoldNote>;
   if (isShown) return <>{turnBack}Begin from memory, then turn along with the new part.</>;
   if (right === 0) return <>{turnBack}Now from memory.</>;
   return (
@@ -164,7 +170,7 @@ function DuringRun() {
         </SignButton>
       )}
       <button type="button" onClick={endLessons}>
-        End lesson
+        End
       </button>
     </>
   );
@@ -187,7 +193,7 @@ function AfterPart() {
         </button>
       )}
       <SignButton sign={drill.knowsSides ? 'B4' : null} onClick={endLessons}>
-        End lesson
+        End
       </SignButton>
     </>
   );

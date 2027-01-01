@@ -219,3 +219,39 @@ export function wide(seconds: number, play: (data: Mono, side: 0 | 1) => void): 
   play(sound[1], 1);
   return sound;
 }
+
+/** Follows written notes: which one it is, since when, and how high it is right now. */
+export function* walk(notes: LineNote[], length: number, { slide = 0.04, from = -1, shake = 0.3, rate = 5.8, wait = 0.16 } = {}): Generator<{ i: number; note: LineNote; since: number; key: number; isOn: boolean; isNew: boolean }> {
+  let k = -1;
+  let start = 0;
+  for (let i = 0; i < length; i++) {
+    const t = i / RATE;
+    let isNew = false;
+    while (k + 1 < notes.length && t >= notes[k + 1].at) {
+      k++;
+      isNew = !notes[k].isTied || !k;
+      if (isNew) start = notes[k].at;
+    }
+    if (k < 0) continue;
+    const note = notes[k];
+    const since = t - note.at;
+    const origin = note.isTied && k ? notes[k - 1].key : note.key + from;
+    const wave = since > wait ? shake * Math.min(1, (since - wait) * 5) * Math.sin(TAU * rate * (since - wait)) : 0;
+    yield { i, note, since: t - start, key: note.key + (origin - note.key) * Math.exp((-4.5 * since) / slide) + wave, isOn: since < note.long, isNew };
+  }
+}
+
+/** Whatever is held steps back right after the hit, so that the next one has something to stand out from. */
+export function struck(sound: Sound, { to = 0.45, fall = 0.09 } = {}): Stereo {
+  return bothSides(sound).map((side) => side.map((value, i) => value * (to + (1 - to) * Math.exp(-Math.max(0, i / RATE - 0.05) / fall)))) as unknown as Stereo;
+}
+
+/** The same sound, but it comes out of nowhere and stops when it is loudest. */
+export function turned(sound: Sound, seconds: number): Stereo {
+  const long = count(seconds);
+  return norm(bothSides(sound).map((side) => {
+    const data = new Float32Array(long);
+    for (let i = 0; i < Math.min(long, side.length); i++) data[long - 1 - i] = side[i] * Math.min(1, i / 300);
+    return data;
+  }) as Stereo, 0.85);
+}

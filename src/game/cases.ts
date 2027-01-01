@@ -12,6 +12,7 @@ const SETS: Record<RushSet, SetId[]> = {
   full: ['oll', 'pll'],
   'full-oll': ['oll'],
   'full-pll': ['pll'],
+  f2l: ['f2l'],
 };
 
 export const casesOf = (set: RushSet): AlgCase[] => SETS[set].flatMap((id) => setById(id).cases);

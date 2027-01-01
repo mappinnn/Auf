@@ -2,15 +2,15 @@ import { computed, signal } from '@preact/signals';
 import { useState } from 'preact/hooks';
 import type { AlgCase } from '../algs/library';
 import { breakdownOf } from '../data/cases';
-import { settings, solves } from '../data/store';
+import { changeSettings, settings, solves } from '../data/store';
 import { methodName, STAGE_NAMES, STAGE_OF, STAGES, STEP_NAMES, wayOf, type Breakdown, type StageId, type StepId } from '../timer/breakdown';
 import type { SolveFacts } from '../timer/coach';
 import { shortTime } from '../timer/curve';
 import { solvesToGo } from '../timer/goal';
 import { noticeable, stillIn, totalOf } from '../timer/pauses';
-import { byPeriod, histogram, meanName, meanValue, rollingMean, windowFor } from '../timer/progress';
+import { averageName, byPeriod, histogram, meanValue, rollingOfficial, windowFor } from '../timer/progress';
 import { average, bestAverage, bestSingle, finalTime, formatSolve, formatTime, mean, roundMean, type Solve } from '../timer/stats';
-import { duration, StepBar } from './breakdown';
+import { duration, StepBar, useStepPick } from './breakdown';
 import { CaseLink } from './casePicture';
 import { BarChart, ChartCard, ChartTabs, LineChart, type LineChartProps } from './charts';
 import { clock } from './clock';
@@ -38,7 +38,7 @@ const ways = computed(() => {
   }
   return found;
 });
-const way = computed(() => (ways.value.size > 1 && ways.value.has(chosenWay.value) ? chosenWay.value : ''));
+const way = computed(() => (settings.value.extended && ways.value.size > 1 && ways.value.has(chosenWay.value) ? chosenWay.value : ''));
 
 /** All solves with the chosen method. */
 const pool = computed(() => {
@@ -58,15 +58,28 @@ export function showEverySolve(): void {
 }
 
 function WayPicker() {
-  if (ways.value.size < 2) return null;
+  if (!settings.value.extended || ways.value.size < 2) return null;
   return <Picker label="Method" value={way.value} options={[['', 'All methods'], ...ways.value]} onChange={(value) => void (chosenWay.value = value)} />;
 }
 
+/** The page starts with the numbers that matter most, and this adds all the others. */
+function ExtendedButton() {
+  const { extended } = settings.value;
+  return (
+    <button type="button" class="extended" aria-pressed={extended} onClick={() => changeSettings({ extended: !extended })}>
+      <span>
+        Extended<span class="on-wide"> stats</span>
+      </span>
+    </button>
+  );
+}
+
 const NoSolves = () =>
-  solves.value.length ? <Nothing>No solves in this time.</Nothing> : <Nothing to="timer" action="Go to the timer">Your progress shows up here after your first solve.</Nothing>;
+  solves.value.length ? <Nothing>No solves in this period.</Nothing> : <Nothing to="timer" action="Go to the timer">Your progress shows up here after your first solve.</Nothing>;
 
 export function SolvesTab() {
   const list = shown.value;
+  const { extended } = settings.value;
   return (
     <>
       <section class="panel">
@@ -74,6 +87,7 @@ export function SolvesTab() {
           <h2>{count(list.length, 'solve')}</h2>
           <div class="tools">
             <WayPicker />
+            {list.length > 0 && <ExtendedButton />}
             <RangePicker />
           </div>
         </header>
@@ -84,14 +98,18 @@ export function SolvesTab() {
       ) : (
         <>
           <OverTime list={list} />
-          <div class="columns">
-            <TimeSplit list={list} />
-            <Amounts list={list} />
-          </div>
-          <div class="columns">
-            <GoLink to="progress/solves/cases" title="Last layer cases">
-              Which ones cost you the most in real solves
-            </GoLink>
+          {extended && (
+            <div class="columns">
+              <TimeSplit list={list} />
+              <Amounts list={list} />
+            </div>
+          )}
+          <div class={extended ? 'columns' : undefined}>
+            {extended && (
+              <GoLink to="progress/solves/cases" title="Last layer cases">
+                Your slowest cases in real solves
+              </GoLink>
+            )}
             <GoLink to="progress/solves/all" title="All solves">
               Every solve with its steps
             </GoLink>
@@ -103,6 +121,7 @@ export function SolvesTab() {
 }
 
 function SolveFigures({ list }: { list: Solve[] }) {
+  const { extended } = settings.value;
   const best = list.reduce((a, b) => (finalTime(b) < finalTime(a) ? b : a));
   const half = Math.floor(list.length / 2);
   // The newer half against the older one tells whether things are getting better.
@@ -118,19 +137,24 @@ function SolveFigures({ list }: { list: Solve[] }) {
           ...(Number.isFinite(finalTime(best)) && { note: shortDate(best.date), onOpen: () => showSolve(best.id) }),
         },
         ...[5, 12, 50, 100, 1000]
-          .filter((size) => size <= 12 || list.length >= size)
+          .filter((size) => size <= 12 || (extended && list.length >= size))
           .map((size) => ({
+            // The latest one, as next to the timer: the same name always means the same number.
             name: `Average of ${size}`,
-            value: formatTime(bestAverage(list, size)),
-            note: list.length < size ? `after ${size} solves` : `now ${formatTime(average(list, size))}`,
+            value: formatTime(average(list, size)),
+            note: list.length < size ? `after ${size} solves` : `best ${formatTime(bestAverage(list, size))}`,
           })),
-        {
-          name: 'Mean',
-          value: formatTime(mean(list)),
-          tone: isSame ? undefined : change < 0 ? 'good' : 'bad',
-          note: change === null ? undefined : isSame ? 'as fast as before' : `${(Math.abs(change) / 1000).toFixed(1)} s ${change < 0 ? 'faster' : 'slower'} lately`,
-        },
-        { name: 'On the clock', value: practiceTime(list.reduce((sum, { time }) => sum + time, 0)) },
+        ...(extended
+          ? [
+              {
+                name: 'Average of all',
+                value: formatTime(mean(list)),
+                tone: isSame ? undefined : change < 0 ? ('good' as const) : ('bad' as const),
+                note: change === null ? undefined : isSame ? 'as fast as before' : `${(Math.abs(change) / 1000).toFixed(1)}s ${change < 0 ? 'faster' : 'slower'} lately`,
+              },
+              { name: 'Solving time', value: practiceTime(list.reduce((sum, { time }) => sum + time, 0)) },
+            ]
+          : []),
       ]}
     />
   );
@@ -164,15 +188,27 @@ function recordedIn(list: Solve[]): { recorded: Recorded[]; columns: StepColumn[
     const facts = factsOf(solve);
     return facts ? [{ solve, facts }] : [];
   });
-  const isMixed = new Set(recorded.map(({ facts }) => wayOf(facts.breakdown))).size > 1;
-  return { recorded, columns: recorded.length && !isMixed ? stepColumns(recorded[0].facts.breakdown) : stageColumns, isMixed };
+  if (recorded.length === 0) return { recorded, columns: stageColumns, isMixed: false };
+  const byWay = new Map<string, Recorded[]>();
+  for (const one of recorded) {
+    const way = wayOf(one.facts.breakdown);
+    const same = byWay.get(way);
+    if (same) same.push(one);
+    else byWay.set(way, [one]);
+  }
+  const usual = [...byWay.values()].reduce((a, b) => (b.length > a.length ? b : a));
+  const isMixed = usual.length < recorded.length * USUAL;
+  return isMixed ? { recorded, columns: stageColumns, isMixed } : { recorded: usual, columns: stepColumns(usual[0].facts.breakdown), isMixed };
 }
 
-/** "stops of a second or more". In faster solves, shorter ones count as well. */
+/** Now and then, a solve looks like one with another method. If nearly all have the same steps, it is left out. */
+const USUAL = 0.9;
+
+/** "pauses of a second or more". In faster solves, shorter ones count as well. */
 function countedStops(recorded: Recorded[]): string {
   const least = recorded.map(({ facts }) => noticeable(facts.time));
   const [short, long] = [Math.min(...least), Math.max(...least)];
-  return `stops of ${shortStop(short)} or more${short === long ? '' : `, in slower solves of ${shortStop(long)} or more`}`;
+  return `pauses of ${shortStop(short)} or more${short === long ? '' : `, in slower solves of ${shortStop(long)} or more`}`;
 }
 
 /** How much of a solve the hands stood still, in percent. */
@@ -188,11 +224,11 @@ interface Line {
   solves: Solve[];
   /** Null for a solve that wasn't finished. */
   values: (number | null)[];
-  /** The rolling mean. */
+  /** The rolling average. */
   line: (number | null)[];
   show(value: number | null): string;
   end(value: number): string;
-  /** What the mean is called. */
+  /** What the average is called. */
   mean: string;
   more?: Pick<LineChartProps, 'best' | 'goal'>;
   /** Solves that were faster than all before. */
@@ -210,15 +246,18 @@ function OverTime({ list }: { list: Solve[] }) {
   const size = windowFor(recorded.length);
   const lineOf = (id: string, name: string, read: (facts: SolveFacts) => number, show: Line['show'], end: Line['end'], about?: string): Line => {
     const values = recorded.map(({ facts }) => read(facts));
-    return { id, name, about, solves: recorded.map(({ solve }) => solve), values, line: rollingMean(values, size), show, end, mean: meanName(values.length, size) };
+    return { id, name, about, solves: recorded.map(({ solve }) => solve), values, line: rollingOfficial(values, size), show, end, mean: averageName(values.length, size) };
   };
+  const extendedLines = () => [
+    lineOf('still', 'Pauses', standingShare, showPercent, showPercent, `${capital(countedStops(recorded))}, as a share of the whole solve`),
+    lineOf('extra', 'Extra turns', ({ breakdown, bestCross }) => breakdown.steps[0].turns - bestCross, showTurns, showTurns, 'In the cross, beyond the shortest solution'),
+  ];
   const lines = [
     wholeTime(list),
     ...(recorded.length
       ? [
           ...columns.map(({ id, name, read }) => lineOf(id, name, (facts) => read(facts).time, formatTime, shortTime)),
-          lineOf('still', 'Standing still', standingShare, showPercent, showPercent, `${capital(countedStops(recorded))}, as a share of the whole solve`),
-          lineOf('extra', 'Extra turns', ({ breakdown, bestCross }) => breakdown.steps[0].turns - bestCross, showTurns, showTurns, 'In the cross, beyond the shortest way'),
+          ...(settings.value.extended ? extendedLines() : []),
         ]
       : []),
   ];
@@ -228,7 +267,7 @@ function OverTime({ list }: { list: Solve[] }) {
   return (
     <ChartCard
       title={line.name}
-      note={line.id === 'time' ? <TimeToGoal /> : (line.about ?? 'Its part of every solve')}
+      note={line.id === 'time' ? <TimeToGoal /> : (line.about ?? 'Share of each solve')}
       tabs={
         <ChartTabs
           label="What to show"
@@ -243,7 +282,7 @@ function OverTime({ list }: { list: Solve[] }) {
       })}
     >
       {last < 0 ? (
-        <p class="muted">No finished solve in this time.</p>
+        <p class="muted">No finished solve in this period.</p>
       ) : (
         <LineChart
           key={line.id}
@@ -273,14 +312,14 @@ function OverTime({ list }: { list: Solve[] }) {
 
 /** The time of every solve, with the best one and the goal. */
 function wholeTime(list: Solve[]): Line {
-  // Means and records also depend on the solves before the chosen time.
+  // Averages and records also depend on the solves before the chosen time.
   const all = pool.value;
   const offset = all.length - list.length;
   const times = all.map(finalTime).map((time) => (Number.isFinite(time) ? time : null));
   const values = times.slice(offset);
-  // Unlike an official average, a mean of finished solves has no gaps after a DNF.
+  // Unlike an official average, it has no gaps after a DNF.
   const size = windowFor(list.length);
-  const line = rollingMean(times, size).slice(offset).map((time) => time && roundMean(time));
+  const line = rollingOfficial(times, size).slice(offset).map((time) => time && roundMean(time));
   const done = times.filter((time) => time !== null);
   const records = new Set<number>();
   let fastest = Infinity;
@@ -299,7 +338,7 @@ function wholeTime(list: Solve[]): Line {
     line,
     show: formatTime,
     end: shortTime,
-    mean: meanName(done.length, size),
+    mean: averageName(done.length, size),
     records,
     more: {
       best: best >= 0 && values[best] != null ? { index: best, text: `Best ${formatTime(values[best])}` } : undefined,
@@ -317,6 +356,7 @@ function TimeToGoal() {
 }
 
 function TimeSplit({ list }: { list: Solve[] }) {
+  const { look, handlers } = useStepPick();
   const { recorded, columns, isMixed } = recordedIn(list);
   if (recorded.length === 0) {
     return (
@@ -330,17 +370,17 @@ function TimeSplit({ list }: { list: Solve[] }) {
   const means = values.map((column) => meanValue(column.map(({ time }) => time)));
   const total = means.reduce((a, b) => a + b, 0);
   return (
-    <section class="panel">
+    <section class="panel" {...handlers}>
       <h2>Where your time goes</h2>
-      <StepBar steps={columns.map(({ id }, n) => ({ id, time: means[n] }))} />
+      <StepBar steps={columns.map(({ id }, n) => ({ id, time: means[n] }))} look={look} />
       <div class="table-scroll">
         <table class="numbers breakdown-table">
           <thead>
             <tr>
               <th scope="col">Step</th>
-              <th scope="col">Mean</th>
+              <th scope="col">Average</th>
               <th scope="col">Share</th>
-              <th scope="col">Still</th>
+              <th scope="col">Pauses</th>
               <th scope="col">Turns</th>
               <th scope="col">Turns/s</th>
               <th scope="col">Best</th>
@@ -351,7 +391,7 @@ function TimeSplit({ list }: { list: Solve[] }) {
               const real = values[n].filter(({ skipped }) => !skipped);
               const turns = meanValue(values[n].map((value) => value.turns));
               return (
-                <tr key={id} data-step={id}>
+                <tr key={id} class={look(id)} data-step={id}>
                   <th scope="row">
                     <span class="swatch" />
                     {name}
@@ -371,8 +411,8 @@ function TimeSplit({ list }: { list: Solve[] }) {
         </table>
       </div>
       <p class="muted">
-        Mean of {count(recorded.length, 'solve')}
-        {isMixed ? ' with different methods' : `, ${methodName(recorded[0].facts.breakdown)}`}. Still adds up the {countedStops(recorded)}.
+        Average of {count(recorded.length, 'solve')}
+        {isMixed ? ' with different methods' : `, ${methodName(recorded[0].facts.breakdown)}`}. "Pauses" adds up all {countedStops(recorded)}.
       </p>
     </section>
   );
@@ -389,7 +429,7 @@ function Amounts({ list }: { list: Solve[] }) {
     <Choice
       label="What to count"
       value={amounts.value}
-      options={[['spread', 'Spread'], ['periods', isWeek ? 'Per week' : 'Per day']]}
+      options={[['spread', 'Distribution'], ['periods', isWeek ? 'Per week' : 'Per day']]}
       onChange={(value) => void (amounts.value = value)}
     />
   );
@@ -400,12 +440,12 @@ function Amounts({ list }: { list: Solve[] }) {
         title="Solves"
         end={choice}
         table={() => ({
-          head: [isWeek ? 'Week' : 'Day', 'Solves', 'Mean'],
+          head: [isWeek ? 'Week' : 'Day', 'Solves', 'Average'],
           rows: periods.map((period) => [periodName(period), period.items.length, formatTime(mean(period.items))]).reverse(),
         })}
       >
         <BarChart
-          label={`Solves in ${periods.length} ${isWeek ? 'weeks' : 'days'}`}
+          label={`Solves in ${count(periods.length, isWeek ? 'week' : 'day')}`}
           height={200}
           start={latestPeriod(periods)}
           format={String}
@@ -415,7 +455,7 @@ function Amounts({ list }: { list: Solve[] }) {
             reading: {
               value: String(period.items.length),
               name: `${period.items.length === 1 ? 'solve' : 'solves'}, ${periodInText(period)}`,
-              detail: mean(period.items) === null ? undefined : `mean ${formatTime(mean(period.items))}`,
+              detail: mean(period.items) === null ? undefined : `average ${formatTime(mean(period.items))}`,
             },
           }))}
         />
@@ -429,17 +469,17 @@ function Amounts({ list }: { list: Solve[] }) {
   return (
     <ChartCard key="spread" title="Solves" end={choice} table={() => ({ head: ['Time', 'Solves'], rows: bins.map((bin) => [text(bin), bin.count]) })}>
       {bins.length === 0 ? (
-        <p class="muted">No finished solve in this time.</p>
+        <p class="muted">No finished solve in this period.</p>
       ) : (
         <BarChart
-          label={`How often each time occurs in ${whole} solves`}
+          label={`How often each time occurs in ${count(whole, 'solve')}`}
           height={200}
           format={String}
           start={bins.reduce((most, bin, i) => (bin.count > bins[most].count ? i : most), 0)}
           bars={bins.map((bin) => {
             below += bin.count;
             return {
-              label: axisTime(bin.from, size).replace(' s', ''),
+              label: axisTime(bin.from, size).replace('s', ''),
               value: bin.count,
               reading: { value: String(bin.count), name: `${bin.count === 1 ? 'solve' : 'solves'} from ${text(bin)}`, detail: `${percent(below, whole)} under ${axisTime(bin.to, size)}` },
             };
@@ -482,7 +522,7 @@ export function LayerCasesPage() {
       </PageHead>
       <WhoseResults />
       {rows.length === 0 ? (
-        <Nothing>{range.value === 'all' ? 'Once you solve the last layer with OLL and PLL, its cases show up here.' : 'No OLL or PLL in this time.'}</Nothing>
+        <Nothing>{range.value === 'all' ? 'Once you solve the last layer with OLL and PLL, its cases show up here.' : 'No OLL or PLL in this period.'}</Nothing>
       ) : (
         <section class="panel">
           <div class="table-scroll">
@@ -490,7 +530,7 @@ export function LayerCasesPage() {
               <thead>
                 <tr>
                   <th scope="col">Case</th>
-                  <th scope="col">Mean</th>
+                  <th scope="col">Average</th>
                   <th scope="col">Looking</th>
                   <th scope="col">Turning</th>
                   <th scope="col">Best</th>
@@ -525,6 +565,7 @@ const PAGE = 50;
 
 export function AllSolvesPage() {
   const list = shown.value;
+  const { extended } = settings.value;
   const [most, setMost] = useState(PAGE);
   return (
     <main class="page">
@@ -552,9 +593,9 @@ export function AllSolvesPage() {
                       {name}
                     </th>
                   ))}
-                  <th scope="col">Standing still</th>
+                  {extended && <th scope="col">Pauses</th>}
                   <th scope="col">Turns</th>
-                  <th scope="col">Turns/s</th>
+                  {extended && <th scope="col">Turns/s</th>}
                 </tr>
               </thead>
               <tbody>
@@ -576,9 +617,9 @@ export function AllSolvesPage() {
                         {stageColumns.map(({ id, read }) => (
                           <td key={id}>{facts ? formatTime(read(facts).time) : '-'}</td>
                         ))}
-                        <td>{facts ? showPercent(standingShare(facts)) : '-'}</td>
+                        {extended && <td>{facts ? showPercent(standingShare(facts)) : '-'}</td>}
                         <td>{solve.turns}</td>
-                        <td>{turnsPerSecond(solve)}</td>
+                        {extended && <td>{turnsPerSecond(solve)}</td>}
                       </tr>
                     );
                   })}

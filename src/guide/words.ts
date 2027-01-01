@@ -40,9 +40,9 @@ export const STEP_NAMES: Record<GuideStepId, string> = {
   cross: 'Cross',
   pair: 'Pair',
   'oll-edges': 'OLL edges',
-  oll: 'OLL',
+  oll: 'OLL corners',
   'pll-corners': 'PLL corners',
-  pll: 'PLL',
+  pll: 'PLL edges',
 };
 
 export function hintFor(plan: Plan, facelets: Facelets, cross: Face): Hint {
@@ -77,17 +77,17 @@ function crossHint(length: number, facelets: Facelets, cross: Face): Hint {
     title: `The ${color(cross)} cross, ${plural(length, 'turn')} away`,
     look:
       together < 2
-        ? `Find the four ${color(cross)} edges first. They are lit on the cube.`
+        ? `Find the four ${color(cross)} edges first. Everything else is grey.`
         : together === 4
           ? 'All four edges fit together. Only their layer has to turn.'
-          : `${together === 2 ? 'Two' : 'Three'} of the four lit edges fit together already. Keep them that way.`,
+          : `${together === 2 ? 'Two' : 'Three'} of the four ${color(cross)} edges fit together already. Keep them that way.`,
     idea: 'Say where each edge goes before you turn the first one.',
   };
 }
 
 const FREE: Hint = {
   title: 'Free a stuck piece',
-  look: 'Every open pair has a piece in the wrong slot. The two lit pieces sit in one of these slots.',
+  look: 'Every open pair has a piece in the wrong slot. The picture shows the slot to start with.',
   idea: 'Lift the slot, turn the top and lower it again. Something else goes in, and the stuck pieces come out on top.',
 };
 
@@ -164,7 +164,7 @@ const LOOKS: Record<string, (top: string) => string> = {
   'pll2-diagonal': () => 'Look at the corners from the side. No side shows the same colour twice.',
   'pll2-h': () => 'All four edges are wrong, and each one belongs to the opposite side.',
   'pll2-z': () => 'All four edges are wrong, and each one belongs to a neighbouring side.',
-  'pll2-ua': () => 'One side is finished. The other three edges have to move on counterclockwise.',
+  'pll2-ua': () => 'One side is finished. The other three edges have to move on anticlockwise.',
   'pll2-ub': () => 'One side is finished. The other three edges have to move on clockwise.',
 };
 

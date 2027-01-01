@@ -4,6 +4,7 @@ import { ALL_TURNS } from '../src/cross/table';
 import { FACES, type Face } from '../src/cube/geometry';
 import { applyTurns, invert, SOLVED, type Facelets, type Turn } from '../src/cube/model';
 import { inverseOf, parseAlg } from '../src/cube/notation';
+import { CORNERS, CROSS_VIEWS, EDGES, isPieceHome, isSlotSolved } from '../src/cube/pieces';
 import type { GuidedStep } from '../src/data/records';
 import { GuidedCourse, type Help } from '../src/guide/course';
 import { easyAlg } from '../src/guide/pairs';
@@ -60,6 +61,38 @@ describe('a guided solve', () => {
       expect(steps.every(({ caseId }) => caseId === undefined || caseById(caseId))).toBe(true);
       expect(steps.filter(({ step, turns }) => step === 'pair' && turns > 0).every(({ caseId }) => caseId?.startsWith('f2l-'))).toBe(true);
     }
+  });
+
+  it('shows the cross, the finished pairs and the next pair in colour, and in the last layer what the case is about', () => {
+    const seen = new Set<string>();
+    for (let i = 0; i < 24; i++) {
+      const cross = FACES[i % 6];
+      const { top, crossEdges, slots } = CROSS_VIEWS[cross];
+      const app = open(2, applyTurns(SOLVED, mix()), cross, i % 2 ? 'full' : 'two');
+      const { course } = app;
+      while (course.phase === 'solve') {
+        const { plan, lit, facelets } = course;
+        if (plan!.kind === 'cross') expect(lit).toEqual(crossEdges);
+        if (plan!.kind === 'pair') {
+          const finished = slots.filter((slot) => isSlotSolved(facelets, slot));
+          expect(lit).toHaveLength(4 + 2 * finished.length + 2);
+          expect(new Set(lit).size).toBe(lit!.length);
+          expect(lit).toEqual(expect.arrayContaining([...crossEdges, ...finished.flatMap(({ corner, edge }) => [corner, edge])]));
+          // What isn't at home yet is the pair.
+          expect(lit!.slice(0, -2).every((piece) => isPieceHome(facelets, piece))).toBe(true);
+          if (plan!.pair.kind === 'insert') expect(lit).toEqual(expect.arrayContaining([plan!.pair.slot.corner, plan!.pair.slot.edge]));
+        }
+        if (plan!.kind === 'case') {
+          const grey = lit ? [...EDGES, ...CORNERS].filter((piece) => !lit.includes(piece)) : [];
+          const length = { 'oll-edges': 3, 'pll-corners': 2 }[plan!.item.stage as string];
+          expect(grey).toHaveLength(length ? 4 : 0);
+          expect(grey.every(({ faces }) => faces.length === length && faces.includes(top))).toBe(true);
+        }
+        seen.add(plan!.kind === 'case' ? plan!.item.stage : plan!.kind);
+        app.follow();
+      }
+    }
+    expect([...seen].sort()).toEqual(['cross', 'oll', 'oll-edges', 'pair', 'pll', 'pll-corners']);
   });
 
   it('notes a scramble first and begins when it is done', () => {

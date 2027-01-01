@@ -11,7 +11,7 @@ import { Lesson, type LessonState } from '../train/lesson';
 import { randomTarget } from '../train/setup';
 import { AFTERWARDS, ALL_THE_WAY, HALF_WAY } from '../train/signs';
 import { KEEP, isBusy, keepApart, register, replaceOthers } from './asides';
-import { cube, isReceiving, stopDemo, stopPretending, type TurnReceiver } from './cube';
+import { cube, highlight, isReceiving, lookAt, stopDemo, stopPretending, type TurnReceiver } from './cube';
 import { trainCases } from './drill';
 import { Hands } from './hands';
 import { tell } from './parts';
@@ -40,7 +40,10 @@ export function watchLesson(): LessonRun {
   updates.value;
   return lessonRun.value!;
 }
-const update = () => void updates.value++;
+function update(): void {
+  updates.value++;
+  if (lessonRun.value && isReceiving(lessonReceiver)) lookAt(currentCase(), hold());
+}
 
 const hands = new Hands({ onDone: (result) => finishRun(result) });
 export const { drill } = hands;
@@ -82,6 +85,7 @@ export function endLessons(): void {
 /** Called when another page takes over. The lesson goes on with the same part when the user comes back. */
 export function leaveLesson(): void {
   halt();
+  highlight(null);
   stopPretending();
 }
 

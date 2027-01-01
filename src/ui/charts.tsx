@@ -105,12 +105,12 @@ function useWidth() {
 }
 
 /** Round numbers that cover a range in about `count` steps. */
-export function niceTicks(min: number, max: number, count: number, whole = false): number[] {
+function niceTicks(min: number, max: number, count: number): number[] {
   const span = max - min || Math.abs(max) || 1;
-  const rough = whole ? Math.max(1, span / count) : span / count;
+  const rough = span / count;
   const power = 10 ** Math.floor(Math.log10(rough));
   const steps = [1, 2, 2.5, 5, 10].map((factor) => factor * power);
-  const step = steps.find((size) => size >= rough && (!whole || Number.isInteger(size)))!;
+  const step = steps.find((size) => size >= rough)!;
   const first = Math.floor(min / step + 1e-9) * step;
   const ticks: number[] = [];
   for (let value = first; ; value += step) {
@@ -252,7 +252,7 @@ export function LineChart({ label, line, dots, hollow = [], read, end, axisLabel
     return (
       <div ref={ref} class="graph">
         <Readout {...read(count - 1, false)} isNarrow={width < NARROW} />
-        <p class="muted">One result so far. The curve starts with the next one.</p>
+        <p class="muted">The chart starts with your second result.</p>
       </div>
     );
   }

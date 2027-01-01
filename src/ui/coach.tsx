@@ -4,12 +4,13 @@ import type { Solve } from '../timer/stats';
 import { startCross } from './cross';
 import { trainCases, trainLayers } from './drill';
 import { coachFor, isKnown } from './facts';
+import { startGuided } from './guided';
 import { Icon } from './parts';
 import { count } from './text';
 import { showSolve } from './windows';
 
 /** Cases of a set that the user can't solve from memory yet. All of them once they know every one. */
-export function openCases(id: 'oll2' | 'pll2' | 'oll' | 'pll'): string[] {
+export function openCases(id: 'f2l' | 'oll2' | 'pll2' | 'oll' | 'pll'): string[] {
   const ids = setById(id).cases.map((item) => item.id);
   const open = ids.filter((caseId) => !isKnown(caseId));
   return open.length ? open : ids;
@@ -22,9 +23,11 @@ export function exerciseName(exercise: Exercise): string {
     case 'cases':
       return exercise.ids.length === 1 ? 'Train this case' : `Train these ${exercise.ids.length}`;
     case 'set':
-      return `Train ${count(openCases(exercise.set).length, exercise.set.startsWith('oll') ? 'OLL case' : 'PLL case')}`;
+      return `Train ${count(openCases(exercise.set).length, `${exercise.set.slice(0, 3).toUpperCase()} case`)}`;
     case 'layers':
       return 'Train last layers';
+    case 'guided':
+      return 'Start a guided solve';
     case 'replay':
       return 'Show me';
   }
@@ -43,6 +46,8 @@ export function startExercise(exercise: Exercise, solve?: Solve): void {
     }
     case 'layers':
       return trainLayers('two');
+    case 'guided':
+      return startGuided({ isNew: exercise.isNew });
     case 'replay':
       return solve && showSolve(solve.id, exercise.index);
   }

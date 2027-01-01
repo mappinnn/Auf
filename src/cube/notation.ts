@@ -62,7 +62,7 @@ export function parseAlg(text: string): Move[] {
       const amount = suffix.includes('2') ? 2 : suffix === "'" || suffix === '3' ? 3 : 1;
       moves.push({ name, amount, group });
     } else {
-      throw new NotationError(`"${rest.split(/\s/)[0]}" is not a cube move.`);
+      throw new NotationError(`"${rest.split(/\s/)[0]}" is not a turn.`);
     }
     rest = rest.slice(match[0].length);
   }

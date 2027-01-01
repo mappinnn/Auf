@@ -6,6 +6,7 @@ import { inverseOf, parseAlg, resolve } from '../src/cube/notation';
 import { isReached, relevant, variants } from '../src/cube/stages';
 import { findRoute } from '../src/scramble/solver';
 import { Drill, type DrillResult, type DrillTask } from '../src/train/drill';
+import { GripFinder } from '../src/train/grip';
 import { AlgGuide } from '../src/train/guide';
 import { Rounds } from '../src/train/rounds';
 import { ALL_THE_WAY, Repeats } from '../src/train/signs';
@@ -592,6 +593,22 @@ describe('cases on the screen', () => {
     expect([drill.revealed, drill.wantsSkip]).toEqual([true, false]);
     play(four('R'));
     expect(drill.wantsSkip).toBe(true);
+  });
+
+  it('never take the middle of an algorithm for a solved pair in another grip', () => {
+    const item = caseById('f2l-29')!;
+    const [alg] = item.algs;
+    for (const trust of ['earlier', 'sensed'] as const)
+      for (const topTurns of [0, 1, 2, 3] as const) {
+        const start = randomTarget(item, alg, HOLD, topTurns, randomFrom(topTurns + 1));
+        const moves = parseAlg(alg);
+        const top = topTurnsBefore(start, moves, HOLD, 'f2l')!;
+        const finder = new GripFinder(start, HOLD, 'f2l', item.algs, HOLD, trust);
+        for (const turn of quarters([...(top ? [{ face: HOLD.up, amount: top }] : []), ...resolve(moves, HOLD).turns])) {
+          expect(finder.turn(turn, false)).toBe(false);
+          expect(finder.grip).toEqual(HOLD);
+        }
+      }
   });
 
   it('lead through a wrong turn of the shown algorithm and back', () => {

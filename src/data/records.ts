@@ -26,7 +26,7 @@ export interface Attempt {
   turns: number;
   /** Only in reviews. */
   grade?: Grade;
-  /** Only in reviews: the card before this answer, to go back to when the answer is deleted. Null if it was the first. */
+  /** Only in reviews: the card before this answer, which another grade starts from. Null if it was the first. */
   before?: Card | null;
   /** Shared by everything trained in one go. Missing in attempts from before the app noted it. */
   session?: string;
@@ -111,8 +111,8 @@ export interface TacticTry {
   slot?: [Face, Face];
 }
 
-/** Which last layer cases come up in Case Rush. */
-export const RUSH_SETS = ['two', 'two-oll', 'two-pll', 'full', 'full-oll', 'full-pll'] as const;
+/** Which cases come up in Case Rush. */
+export const RUSH_SETS = ['two', 'two-oll', 'two-pll', 'full', 'full-oll', 'full-pll', 'f2l'] as const;
 export type RushSet = (typeof RUSH_SETS)[number];
 const RUSH_OUTCOMES = ['solved', 'helped', 'skipped', 'open'] as const;
 
@@ -140,7 +140,7 @@ export interface GameRound {
   id: string;
   /** ISO date. */
   date: string;
-  /** Right turns, solved cases, or seconds in Turn Tide. */
+  /** Right turns, solved cases, or points in Turn Tide. Before those were counted, it was the seconds. */
   score: number;
   /** The most of them in a row. */
   streak: number;
@@ -152,6 +152,8 @@ export interface GameRound {
   /** Only in Case Rush. */
   rush?: {
     set: RushSet;
+    /** Only cases that the user knew came up, which is much easier. */
+    known?: true;
     /** For every solved case, with the time to find it. */
     cases: Sums;
     /** Cases that were skipped or needed help, the same one maybe several times. */
@@ -168,12 +170,17 @@ export interface GameRound {
     bpm: number;
     /** For every kind of turn: how often it came up, and how often it went wrong. */
     slips: Sums;
+    /** Perfect turns and the highest combo. Only in runs with points. */
+    perfect?: number;
+    combo?: number;
     /** Missing in runs from before 1.9.0. Those were easier, so nobody can compare them with later ones. */
-    rules?: typeof HOP_RULES;
+    rules?: typeof TIMED_RULES | typeof HOP_RULES;
   };
 }
-/** Goes up when Turn Tide gets harder or easier. */
-export const HOP_RULES = 2;
+/** Goes up when nobody can compare the scores of Turn Tide any more. */
+export const HOP_RULES = 3;
+/** Just as hard, but a run was only as good as it was long. */
+export const TIMED_RULES = 2;
 
 /** What the user decided about a case. */
 export interface Choice {
@@ -186,11 +193,17 @@ export interface Choice {
   paused?: boolean;
 }
 
+/** Light or dark. `auto` is whatever the computer or phone uses. */
+export type Appearance = 'auto' | 'light' | 'dark';
+
 export interface Settings {
   inspection: boolean;
   /** Says out loud how much of the inspection is over. */
   inspectionCalls: boolean;
   followRotation: boolean;
+  appearance: Appearance;
+  /** Sticker colours that people with any kind of colour blindness can tell apart. */
+  colorBlind: boolean;
   /** Colour of the cross in training. */
   cross: Face;
   /** The user always goes back to the same grip, so the app doesn't have to find out how they hold the cube. */
@@ -221,6 +234,8 @@ export interface Settings {
   tactics: Theme | 'mix';
   /** The time to reach, in milliseconds. */
   goal: number;
+  /** Shows all numbers about the solves, not only the most important ones. */
+  extended: boolean;
   /** Short sounds, such as the one for a new best time. */
   sounds: boolean;
   /** Music in Scramble Tunnel and Case Rush. */
@@ -231,6 +246,8 @@ export interface Settings {
   hopDelay: number;
   /** Which cases come up in Case Rush. */
   rush: RushSet;
+  /** The algorithms for the last layer there, also while pairs come up. */
+  rushKind: 'two' | 'full';
   /** Only cases that were solved from memory before. */
   rushKnown: boolean;
 }
@@ -239,6 +256,8 @@ export const DEFAULT_SETTINGS: Settings = {
   inspection: true,
   inspectionCalls: false,
   followRotation: true,
+  appearance: 'auto',
+  colorBlind: false,
   cross: 'U',
   basicGrip: true,
   showAlg: false,
@@ -256,11 +275,13 @@ export const DEFAULT_SETTINGS: Settings = {
   guide: 'look',
   tactics: 'mix',
   goal: 60_000,
+  extended: false,
   sounds: true,
   gameMusic: true,
   hopMusic: true,
   hopDelay: USUAL_DELAY,
   rush: 'two',
+  rushKind: 'two',
   rushKnown: false,
 };
 
@@ -285,6 +306,8 @@ export const noData = (): Data => ({ solves: [], attempts: [], cards: [], choice
 
 const isText = (value: unknown): value is string => typeof value === 'string';
 const isAmount = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+/** The last moment that a date can hold. A later day comes from a damaged file. */
+const LAST_DAY = 8.64e15;
 /** Nobody turns for longer than a day. Such a time comes from a damaged file. */
 const LONGEST = 24 * 60 * 60 * 1000;
 const isTime = (value: unknown): value is number => isAmount(value) && value <= LONGEST;
@@ -338,7 +361,7 @@ export function readAttempt(value: unknown): Attempt | null {
 export function readCard(value: unknown): Card | null {
   const { caseId, state, due, interval, ease, step, reviews, lapses, firstDay } = (value ?? {}) as Card;
   if (!isText(caseId) || !caseById(caseId) || !isOneOf(state, ['learning', 'review'])) return null;
-  if (![due, interval, ease, step, reviews, lapses, firstDay].every(isAmount) || ease < 1 || step > 1) return null;
+  if (![due, interval, ease, step, reviews, lapses, firstDay].every(isAmount) || ease < 1 || step > 1 || due > LAST_DAY) return null;
   return { caseId, state, due, interval, ease, step, reviews, lapses, firstDay };
 }
 
@@ -394,8 +417,10 @@ export function readGame(value: unknown): GameRound | null {
   const round = { id, date, score, streak, mistakes, time, turns: readSums(turns, isTurn) };
   if (hop !== undefined) {
     if (![hop?.hits, hop?.solves, hop?.bpm].every(isAmount)) return null;
-    const { hits, solves, bpm, slips, rules } = hop;
-    return { ...round, hop: { hits, solves, bpm, slips: readSums(slips, isTurn), ...(rules === HOP_RULES && { rules }) } };
+    const { hits, solves, bpm, slips, perfect, combo, rules } = hop;
+    const run = { hits, solves, bpm, slips: readSums(slips, isTurn) };
+    if (rules !== HOP_RULES) return { ...round, hop: { ...run, ...(rules === TIMED_RULES && { rules }) } };
+    return isAmount(perfect) && isAmount(combo) ? { ...round, hop: { ...run, perfect, combo, rules } } : null;
   }
   if (rush === undefined) return round;
   // Without knowing which cases came up, its score can't be compared with others.
@@ -406,6 +431,7 @@ export function readGame(value: unknown): GameRound | null {
     ...round,
     rush: {
       set: rush.set,
+      ...(rush.known === true && { known: true as const }),
       cases: readSums(rush.cases, (caseId) => !!caseById(caseId)),
       missed,
       // With one of them missing, the others would tell something wrong.
@@ -442,12 +468,14 @@ const LEVEL_NUMBERS = LEVELS.map((_, i) => i);
 export function readSettings(value: unknown): Settings {
   const given = (typeof value === 'object' && value ? value : {}) as Partial<Settings>;
   const defaults = DEFAULT_SETTINGS;
-  const flag = (key: 'inspection' | 'inspectionCalls' | 'followRotation' | 'basicGrip' | 'showAlg' | 'trainAnyAngle' | 'reviewAnyAngle' | 'sounds' | 'gameMusic' | 'hopMusic' | 'rushKnown') =>
+  const flag = (key: 'inspection' | 'inspectionCalls' | 'followRotation' | 'colorBlind' | 'basicGrip' | 'showAlg' | 'trainAnyAngle' | 'reviewAnyAngle' | 'extended' | 'sounds' | 'gameMusic' | 'hopMusic' | 'rushKnown') =>
     typeof given[key] === 'boolean' ? given[key] : defaults[key];
   return {
     inspection: flag('inspection'),
     inspectionCalls: flag('inspectionCalls'),
     followRotation: flag('followRotation'),
+    appearance: isOneOf(given.appearance, ['auto', 'light', 'dark']) ? given.appearance! : defaults.appearance,
+    colorBlind: flag('colorBlind'),
     cross: isOneOf(given.cross, FACES) ? given.cross! : defaults.cross,
     basicGrip: flag('basicGrip'),
     showAlg: flag('showAlg'),
@@ -466,11 +494,13 @@ export function readSettings(value: unknown): Settings {
     guide: isOneOf(given.guide, ['ask', 'look', 'turns']) ? given.guide! : defaults.guide,
     tactics: isOneOf(given.tactics, ['mix', ...THEME_IDS]) ? given.tactics! : defaults.tactics,
     goal: isAmount(given.goal) ? Math.min(MOST_GOAL, Math.max(LEAST_GOAL, Math.round(given.goal / 1000) * 1000)) : defaults.goal,
+    extended: flag('extended'),
     sounds: flag('sounds'),
     gameMusic: flag('gameMusic'),
     hopMusic: flag('hopMusic'),
     hopDelay: Number.isFinite(given.hopDelay) ? Math.min(MOST_DELAY, Math.max(LEAST_DELAY, Math.round(given.hopDelay!))) : defaults.hopDelay,
     rush: isOneOf(given.rush, RUSH_SETS) ? given.rush! : defaults.rush,
+    rushKind: isOneOf(given.rushKind, ['two', 'full']) ? given.rushKind! : given.rush?.startsWith?.('full') ? 'full' : defaults.rushKind,
     rushKnown: flag('rushKnown'),
     newPerDay: isAmount(given.newPerDay) ? Math.min(200, Math.round(given.newPerDay)) : defaults.newPerDay,
   };

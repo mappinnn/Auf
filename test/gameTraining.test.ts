@@ -170,7 +170,7 @@ describe('the scramble game on the page', () => {
     await play(5);
     await app.cube.cube.value!.disconnect();
     expect(round().phase).toBe('ready');
-    expect(app.cube.notice.value).toContain('in the middle of your round');
+    expect(app.cube.notice.value).toContain('during your round');
     await app.cube.connect();
     await play(3);
     expect(round().score).toBe(3);

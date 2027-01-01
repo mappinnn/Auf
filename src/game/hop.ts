@@ -1,6 +1,7 @@
 import { FACES, OPPOSITE, type Face } from '../cube/geometry';
 import { applyTurn, applyTurns, formatTurn, simplify, SOLVED, type Facelets, type Turn } from '../cube/model';
-import type { Leg as Plan } from './legs';
+import { tidy, type Leg as Plan } from './legs';
+import { Points, type Gain } from './points';
 import { Tempo } from './tempo';
 import { blindIn, tideOf, triggerFor, triggersIn, type Tide } from './tides';
 
@@ -115,12 +116,12 @@ export interface Leg {
 }
 
 export interface Listener {
-  hit(tile: Tile): void;
+  hit(tile: Tile, gain: Gain): void;
   slip(tile: Tile, slip: Slip): void;
   /** A turn in a break. It costs nothing, but the way is another one now. */
   stray(): void;
-  /** A part is done. */
-  leg(leg: Leg): void;
+  /** A part is done, and maybe the cube is solved with it. */
+  leg(leg: Leg, isSolved: boolean): void;
   over(): void;
 }
 
@@ -137,9 +138,6 @@ export const tempoAt = (index: number): number => Math.min(MOST_BPM, Math.round(
 
 /** With any slower tempo, not all turns of a leg would find a place in its bars. */
 export const leastTempo = (index: number): number => Math.min(MOST_BPM, (paceOf(index) * 60 * BAR) / MOST_PER_BAR);
-
-/** Turns per second at the tempo that a run has reached. */
-export const paceAt = (bpm: number): number => paceOf((bpm - FIRST_BPM) / MORE_BPM);
 
 /** How fast a leg is. The turns per second are the same with every tempo. */
 export function levelOf(index: number, bpm = tempoAt(index)): Pick<Leg, 'bpm' | 'perBar' | 'pace' | 'good'> {
@@ -253,7 +251,7 @@ const turnsOf = (tiles: Tile[]): Turn[] => tiles.map(({ face, way, begun }) => (
 export class Hop {
   phase: 'ready' | 'play' | 'over' = 'ready';
   lives = LIVES;
-  streak = 0;
+  readonly points = new Points();
   longest = 0;
   /** Turns on the beat. */
   hits = 0;
@@ -324,9 +322,26 @@ export class Hop {
     if (this.leg) this.goOnWith(turnsOf(this.leg.tiles.filter(({ grade }) => !grade)), now, PAUSE_LEAD, true);
   }
 
+  /** Somebody has had enough, although there are stickers left. */
+  stop(now = performance.now()): void {
+    if (this.phase !== 'play') return;
+    this.finish(this.time(now));
+    this.isPaused = false;
+  }
+
+  /** Right turns since the last mistake. */
+  get streak(): number {
+    return this.points.row;
+  }
+
   /** The part that is being solved, or comes next. */
   get leg(): Leg | undefined {
     return this.legs[this.at];
+  }
+
+  /** How far the run has got, also while a new way is worked out. */
+  get reached(): Leg | undefined {
+    return this.leg ?? this.legs.at(-1);
   }
 
   /** What to turn next. */
@@ -377,9 +392,14 @@ export class Hop {
   }
 
   private async solveMixed(from: Facelets = SOLVED): Promise<Plan[] | null> {
-    const turns = mixTurns(this.random);
-    const plans = await this.solve(applyTurns(from, turns));
-    return plans && [{ kind: 'mix', name: '', turns }, ...plans];
+    for (;;) {
+      const turns = mixTurns(this.random);
+      const plans = await this.solve(applyTurns(from, turns));
+      if (!plans) return null;
+      const legs = tidy([{ kind: 'mix', name: '', turns }, ...plans]);
+      // Now and then, the solution is the mix turned back, and nothing would be left to play.
+      if (legs.length) return legs;
+    }
   }
 
   /** Has the next round ready before it is needed. */
@@ -387,13 +407,16 @@ export class Hop {
     this.isAsking = true;
     this.isCorrected = false;
     const last = this.legs.at(-1)!;
-    const plans = await this.solveMixed();
+    // Usually, the solve before it is still under way. After a break it may be done, and the cube turned further.
+    const from = this.next ? SOLVED : this.facelets;
+    const plans = await this.solveMixed(from);
     this.isAsking = false;
     if (this.isCorrected && this.phase === 'play') return this.ask(this.facelets);
     if (this.phase !== 'play' || !plans || this.legs.at(-1) !== last) return;
-    const from = this.legs.length;
+    if (!this.next && this.facelets !== from) return this.extend();
+    const first = this.legs.length;
     this.add(plans, last.round + 1);
-    this.place(from, this.after(last));
+    this.place(first, Math.max(this.after(last), isFull(this.tempo.beatOf(this.time() + LEAD))));
   }
 
   private add(plans: Plan[], round: number): void {
@@ -504,10 +527,16 @@ export class Hop {
 
   /** Whether a turn has finished a trigger without a mistake. */
   endsTrigger(tile: Tile): boolean {
+    return this.triggerUntil(tile).length > 0;
+  }
+
+  /** The turns of the trigger that ends with this one, if all of them were right. */
+  private triggerUntil(tile: Tile): Tile[] {
     const tiles = this.leg?.tiles ?? [];
     const at = tiles.indexOf(tile);
-    if (!tile.trigger || (tiles[at + 1]?.trigger ?? 0) > tile.trigger) return false;
-    return tiles.slice(at - tile.trigger, at + 1).every(isHit);
+    if (!tile.trigger || (tiles[at + 1]?.trigger ?? 0) > tile.trigger) return [];
+    const trigger = tiles.slice(at - tile.trigger, at + 1);
+    return trigger.every(isHit) ? trigger : [];
   }
 
   /** Right turns that are still missing for the next spare sticker. Null if none is lost. */
@@ -540,7 +569,9 @@ export class Hop {
     const back: Turn = { face: turn.face, amount: (4 - turn.amount) as Turn['amount'] };
     if (this.isPaused || (tile.isFirst && !tile.begun && off < -good - (tile.way ? TOO_LATE : HALF_TURN))) {
       this.goOnWith(simplify([back, ...rest]), this.isPaused ? this.pausedAt : now, SHORT_LEAD, false);
-      return this.listener.stray();
+      // It may have been the last turn of the part, only too late. Then there is nothing to wait for.
+      if (this.leg === leg) this.listener.stray();
+      return;
     }
     const way = tile.way ?? tile.begun?.way;
     if (turn.face !== tile.face || (way && turn.amount !== way)) {
@@ -566,9 +597,10 @@ export class Hop {
       Object.assign(tile, { grade: far <= PERFECT ? 'perfect' : 'good', hitAt: time });
       this.hits++;
       if (far <= PERFECT) this.perfect++;
-      this.longest = Math.max(this.longest, ++this.streak);
+      const gain = this.points.hit(tile, this.triggerUntil(tile));
+      this.longest = Math.max(this.longest, this.streak);
       if (tile.hasSpare) this.lives++;
-      this.listener.hit(tile);
+      this.listener.hit(tile, gain);
       this.putSpares();
     }
     if (this.phase === 'play' && leg.tiles.every(({ grade }) => grade)) this.finishLeg();
@@ -576,7 +608,7 @@ export class Hop {
 
   private fail(tile: Tile, slip: Slip, time: number): void {
     Object.assign(tile, { grade: slip, hitAt: time });
-    this.streak = 0;
+    this.points.slip(time);
     this.mistakes++;
     this.lives--;
     this.putSpares();
@@ -586,9 +618,15 @@ export class Hop {
 
   private finishLeg(): void {
     const leg = this.legs[this.at++];
-    if (this.legs[this.at]?.round !== leg.round) this.solves++;
+    const isHome = this.legs[this.at]?.round !== leg.round;
+    // It only counts if somebody has played for it, so not in a break.
+    const isEarned = isHome && !this.isPaused && this.legs.some(({ round, tiles }) => round === leg.round && tiles.some(isHit));
+    if (isEarned) {
+      this.solves++;
+      this.points.solved();
+    }
     this.limit = 0;
-    this.listener.leg(leg);
+    this.listener.leg(leg, isEarned);
   }
 
   private finish(time = this.time()): void {

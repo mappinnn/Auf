@@ -2,10 +2,10 @@ import { useEffect } from 'preact/hooks';
 import { counted, extraTurns, isGood, LEVELS, NEEDED, passedLevels, triesOf, WINDOW } from '../cross/levels';
 import { asMade } from '../cube/model';
 import type { CrossTry } from '../data/records';
-import { changeSettings, crosses, removeCross, settings, solves } from '../data/store';
+import { changeSettings, crosses, settings } from '../data/store';
 import { formatTime } from '../timer/stats';
 import { COLOR_NAMES } from '../view/colors';
-import { meanName, rollingMean, windowFor } from '../timer/progress';
+import { averageName, rollingMean, windowFor } from '../timer/progress';
 import { ChartCard, LineChart } from './charts';
 import {
   crossReceiver,
@@ -34,18 +34,15 @@ import {
 } from './cross';
 import { cube, notice, playDemo, receiveTurns } from './cube';
 import { NoCube, SignButton } from './drillScreen';
-import { factsOf } from './facts';
 import { HeldCube, HoldNote } from './holdHint';
-import { Figures, Hero, HowItWorks } from './pageParts';
-import { Choice, Icon, leaveButton, RunningText, tell, useKeys } from './parts';
+import { Figures, Hero } from './pageParts';
+import { Choice, Icon, leaveButton, RunningText, useKeys } from './parts';
 import { shownTurns } from './playback';
 import { playAlways } from './sound';
 import { count, formatDate, shortDate } from './text';
 import { PartPicture } from './trainPictures';
-import { describeTurn, isAtStart, TurnList, TurnStrip, UndoHint } from './turns';
-
-/** "1.4 turns more than needed", as somebody would say it. */
-const describeExtra = (extra: number) => (extra < 0.05 ? 'no turn too many' : `${count(Number(extra.toFixed(1)), 'turn')} more than needed`);
+import { describeTurn, isAtStart, TurnList, TurnStrip } from './turns';
+import { words } from '../words';
 
 /** One cross after another, hands on the cube: set up, look, solve. */
 export function CrossScreen() {
@@ -102,21 +99,13 @@ function Task() {
   const color = COLOR_NAMES[cross];
   if (crossRun.value?.isDone) return <Result />;
   if (phase === 'setup' && tracker) {
-    const { fix, halfway, next: at, turns } = tracker;
+    const { fix, next: at, turns } = tracker;
     return (
       <section class="strip">
         <h1>Set up the cross</h1>
         <TurnStrip tracker={tracker} hold={hold} label="Turns to the cross" />
-        <p class={`strip-note ${fix.length ? 'warn' : ''}`} role="status">
-          {fix.length ? (
-            <UndoHint fix={fix} hold={hold} then="then go on with the setup." />
-          ) : halfway ? (
-            'One more quarter turn of the same side.'
-          ) : at > 0 ? (
-            `${describeTurn(turns[at], hold)}.`
-          ) : (
-            <HoldNote {...hold}>{describeTurn(turns[0], hold)}.</HoldNote>
-          )}
+        <p class="strip-note" role="status">
+          {at > 0 ? !fix.length && `${describeTurn(turns[at], hold)}.` : <HoldNote {...hold}>{!fix.length && `${describeTurn(turns[0], hold)}.`}</HoldNote>}
         </p>
       </section>
     );
@@ -125,14 +114,10 @@ function Task() {
   if (revealed) {
     return (
       <section class="strip">
-        <h1>The shortest way</h1>
-        <TurnStrip tracker={tracker!} hold={hold} label="Shortest way to the cross" />
-        <p class={`strip-note ${tracker!.fix.length ? 'warn' : ''}`} role="status">
-          {tracker!.fix.length ? (
-            <UndoHint fix={tracker!.fix} hold={hold} then="then go on." />
-          ) : (
-            `Turn along with ${COLOR_NAMES[hold.up]} on top, and watch where the ${color} edges go.`
-          )}
+        <h1>The shortest solution</h1>
+        <TurnStrip tracker={tracker!} hold={hold} label="Shortest solution of the cross" />
+        <p class="strip-note" role="status">
+          Turn along with {COLOR_NAMES[hold.up]} on top, and watch where the {color} edges go.
         </p>
       </section>
     );
@@ -141,7 +126,7 @@ function Task() {
     return (
       <section class="strip">
         <h1>Eyes closed</h1>
-        <p class="strip-note">Two bright tones: the cross is solved. A low one: it isn't, so have a look.</p>
+        <p class="strip-note">Two rising tones: the cross is solved. Two falling ones: it isn't, so have a look.</p>
       </section>
     );
   }
@@ -162,8 +147,8 @@ function Task() {
       </h1>
       <p class="strip-note">
         {phase === 'plan'
-          ? `Find all four ${color} edges and plan the whole way first. Take your time, the clock starts with your first turn.`
-          : 'Stuck? Turn the left side all the way round to see the shortest way.'}
+          ? `Find all four ${color} edges and plan the whole cross first. Take your time, the clock starts with your first turn.`
+          : 'Stuck? Turn the left side all the way round to see the shortest solution.'}
       </p>
     </section>
   );
@@ -199,7 +184,7 @@ function Result() {
           : last.isBlind
             ? `Solved with closed eyes, in ${count(last.turns, 'turn')}`
           : extra <= 0
-            ? `${count(last.turns, 'turn')}, no way is shorter`
+            ? `${count(last.turns, 'turn')}, the shortest solution`
             : `${count(last.turns, 'turn')}, ${last.best} ${last.best === 1 ? 'was' : 'were'} possible`}
       </h1>
       {best.length > 0 && (
@@ -213,9 +198,9 @@ function Result() {
             </div>
           )}
           <div>
-            <dt>{shortest.isOwn ? 'Your way' : 'Shortest'}</dt>
+            <dt>{shortest.isOwn ? 'Your solution' : 'Shortest'}</dt>
             <dd>
-              <TurnList turns={shortest.turns} hold={hold} label="Shortest way" done={shownTurns.value ?? 0} />
+              <TurnList turns={shortest.turns} hold={hold} label="Shortest solution" done={shownTurns.value ?? 0} />
             </dd>
           </div>
         </dl>
@@ -246,7 +231,7 @@ function Hint() {
     return null;
   }
   if (phase === 'setup' && cube.value.isDemo && !crossRun.value?.tries.length) {
-    return <>Turn the cube with the keyboard: I K right, J F up, H G front, D E left, S L down, W O back.</>;
+    return <>{words.turnDemo}</>;
   }
   return null;
 }
@@ -258,18 +243,18 @@ function DuringCross() {
     <>
       {isInTheDark ? (
         <SignButton sign="L4" onClick={openEyes}>
-          I'm lost
+          Give up
         </SignButton>
       ) : (
         isOpen &&
         !revealed && (
           <SignButton sign="L4" onClick={reveal}>
-            Show the way
+            Show the solution
           </SignButton>
         )
       )}
       {phase === 'solve' && (
-        <SignButton sign="D4" keyName="the space bar once the way is shown" onClick={startOver}>
+        <SignButton sign="D4" keyName="the space bar once the solution is shown" onClick={startOver}>
           Set up again
         </SignButton>
       )}
@@ -289,7 +274,7 @@ function DuringCross() {
         </SignButton>
       )}
       <button type="button" onClick={endCross}>
-        End training
+        End
       </button>
     </>
   );
@@ -307,11 +292,11 @@ function AfterCross() {
       </SignButton>
       {best.length > 0 && (
         <SignButton sign="L2" onClick={showWay}>
-          Play the shortest way
+          Play the shortest solution
         </SignButton>
       )}
       <SignButton sign="B4" onClick={endCross}>
-        End training
+        End
       </SignButton>
     </>
   );
@@ -329,7 +314,7 @@ function LevelDots({ tries }: { tries: CrossTry[] }) {
   );
 }
 
-/** Without what the user has deleted since. */
+/** Only what is stored here. A guest takes their tries along. */
 function stillThere(tries: CrossTry[]): CrossTry[] {
   const known = new Set(crosses.value.map(({ id }) => id));
   return tries.filter(({ id }) => known.has(id));
@@ -359,14 +344,14 @@ function Progress() {
       </label>
       <LevelDots tries={recent} />
       <p class="muted">
-        {recent.length > 0 && `${recent.filter(isGood).length} of ${recent.length} good so far. `}
-        {current < LEVELS.length - 1 ? `${NEEDED} good ones of ${WINDOW} lead to the next level.` : 'This is the last level.'}{' '}
-        {isBlind.value ? 'Good means solved without a look, however many turns it takes.' : `Good means at most ${LEVELS[current].spare} more than the shortest way.`}
+        {recent.length > 0 && `${recent.filter(isGood).length} of ${recent.length} right so far. `}
+        {current < LEVELS.length - 1 ? `Get ${NEEDED} of ${WINDOW} right to reach the next level.` : 'This is the last level.'}{' '}
+        {isBlind.value ? 'It counts if you solve it without looking.' : `Right means at most ${count(LEVELS[current].spare, 'turn')} more than the shortest solution.`}
       </p>
       <table class="numbers">
         <tbody>
           <tr>
-            <th scope="row">{isBlind.value ? 'Solved with closed eyes' : 'Crosses solved alone'}</th>
+            <th scope="row">{isBlind.value ? 'Solved with closed eyes' : 'Solved without help'}</th>
             <td>{own.length ? `${solved.length} of ${own.length}` : '-'}</td>
           </tr>
           <tr>
@@ -410,15 +395,6 @@ function Tries({ list }: { list: CrossTry[] }) {
               </small>
             </span>
             <b>{formatTime(item.time)}</b>
-            <button
-              type="button"
-              class="quiet"
-              aria-label="Delete this cross"
-              title="Delete"
-              onClick={() => tell('Cross deleted.', removeCross(item.id))}
-            >
-              <Icon name="close" />
-            </button>
           </div>
         </li>
       ))}
@@ -426,12 +402,11 @@ function Tries({ list }: { list: CrossTry[] }) {
   );
 }
 
-/** The levels, what came of the last training, and how the crosses in solves are doing. */
+/** The levels, and what came of the training. */
 export function CrossPage() {
-  const { cross, crossEyes } = settings.value;
+  const { crossEyes } = settings.value;
   const current = level.value;
   const passed = passedLevels(crosses.value, isBlind.value);
-  const color = COLOR_NAMES[cross];
   return (
     <main class="page">
       <Hero
@@ -473,24 +448,12 @@ export function CrossPage() {
             <button type="button" onClick={() => void playAlways('missed')}>
               <Icon name="play" /> Not solved
             </button>
-            <span class="muted">Can you hear these two sounds? The low one comes when your hands rest for {REST / 1000} seconds.</span>
+            <span class="muted">Check that you hear both sounds. The second one also comes if you stop for {REST / 1000} seconds.</span>
           </p>
         )}
       </Hero>
       <EndedCross />
-      <CrossInSolves />
       <CrossProgress />
-      <HowItWorks>
-        <p>
-          You turn your cube to a {color} cross that is a few turns away, plan it without a clock and solve it. Then you see the shortest way. {NEEDED} good ones of {WINDOW} lead to
-          the next level. Most crosses in real solves need 5 to 7 turns, and none needs more than 8.
-        </p>
-        <p>
-          With closed eyes, you plan every turn first and then solve it without a look. That only works with a whole plan, and with one you don't have to stop during the cross. A
-          sound tells you if it worked.
-        </p>
-        <p>This works with your real cube only, because you have to look at it from all sides.</p>
-      </HowItWorks>
     </main>
   );
 }
@@ -505,7 +468,7 @@ function EndedCross() {
   return (
     <section class="panel cross-ended">
       <header>
-        <h2>This training</h2>
+        <h2>This session</h2>
         <button type="button" onClick={() => startCross()}>
           More crosses
         </button>
@@ -513,46 +476,13 @@ function EndedCross() {
       <Figures
         list={[
           { name: 'Crosses', value: own.length },
-          { name: 'Good ones', value: `${good.length} of ${own.length}` },
+          { name: 'Good crosses', value: `${good.length} of ${own.length}` },
           { name: 'Extra turns', value: extra === null ? '-' : String(Number(extra.toFixed(1))), note: own.some(({ outcome }) => outcome === 'missed') ? 'per solved cross' : 'per cross' },
         ]}
       />
       <div class="list">
         <Tries list={list} />
       </div>
-    </section>
-  );
-}
-
-const SOLVES = 12;
-
-/** The same numbers from real solves: what the training is for. */
-function CrossInSolves() {
-  const list = solves.value.slice(-60).flatMap((solve) => factsOf(solve) ?? []).slice(-SOLVES);
-  if (list.length === 0) return null;
-  const mean = (read: (item: (typeof list)[0]) => number) => list.reduce((sum, item) => sum + read(item), 0) / list.length;
-  const turns = mean(({ breakdown }) => breakdown.steps[0].turns);
-  const best = mean(({ bestCross }) => bestCross);
-  const time = mean(({ breakdown }) => breakdown.steps[0].end);
-  const show = (value: number) => String(Number(value.toFixed(1)));
-  return (
-    <section class="panel">
-      <h2>In your {list.length === 1 ? 'last solve' : `last ${list.length} solves`}</h2>
-      <div class="cross-compare" role="img" aria-label={`Your cross took ${show(turns)} turns, ${show(best)} were possible`}>
-        <div>
-          <span>You</span>
-          <i style={{ width: '100%' }} />
-          <b>{show(turns)} turns</b>
-        </div>
-        <div>
-          <span>Shortest</span>
-          <i class="possible" style={{ width: `${(best / Math.max(turns, best)) * 100}%` }} />
-          <b>{show(best)} turns</b>
-        </div>
-      </div>
-      <p class="muted">
-        Your cross takes {(time / 1000).toFixed(1)} s and {describeExtra(turns - best)}. Every solve you do with the cube counts here.
-      </p>
     </section>
   );
 }
@@ -567,7 +497,7 @@ function CrossProgress() {
   return (
     <ChartCard
       title="Extra turns over time"
-      note={`Turns beyond the shortest way in training${isBlind.value ? ' with closed eyes' : ''}`}
+      note={`Turns beyond the shortest solution in training${isBlind.value ? ' with closed eyes' : ''}`}
       table={() => ({
         head: ['Date', 'Level', 'Turns', 'Shortest', 'Time'],
         rows: list.map((item) => [formatDate(item.date), LEVELS[item.level].name, item.turns, item.best, formatTime(item.time)]).reverse(),
@@ -582,7 +512,7 @@ function CrossProgress() {
         axisLabel={(i) => shortDate(list[i].date)}
         read={(i, isPointed) => ({
           value: show(line[i]),
-          name: `extra, ${meanName(list.length, size)}`,
+          name: `extra, ${averageName(list.length, size)}`,
           mark: 'line',
           detail: `${isPointed ? 'this' : 'last'} cross ${list[i].turns} turns, ${list[i].best} possible${isPointed ? `, ${formatDate(list[i].date)}` : ''}`,
           detailMark: 'dot',

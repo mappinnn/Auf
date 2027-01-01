@@ -1,10 +1,10 @@
-import { topTurnsBefore, type AlgCase } from '../algs/library';
+import { setById, topTurnsBefore, type AlgCase } from '../algs/library';
 import { bestCross, crossLength, easiest } from '../cross/table';
 import { OPPOSITE, type Face } from '../cube/geometry';
 import { applyTurn, applyTurns, simplify, SOLVED, type Facelets, type Turn } from '../cube/model';
 import { parseAlg, resolve } from '../cube/notation';
 import { CROSS_VIEWS, isCornerSolved, isPieceHome, isSlotSolved } from '../cube/pieces';
-import { holdsWithTop, type Stage } from '../cube/stages';
+import { holdsWithTop, isReached, type Stage } from '../cube/stages';
 import { homeWays } from '../tactics/search';
 import { turnTopFirst } from '../train/guide';
 import { trainingHold } from '../train/hold';
@@ -94,6 +94,8 @@ export function analyse(recording: Recording, breakdown: Breakdown, pauses: Paus
   const states: Facelets[] = [recording.start];
   for (const { turn } of turns) states.push(applyTurn(states.at(-1)!, turn));
 
+  const turnsIn = (from: number, to: number) => turns.slice(from, to).map(({ turn }) => turn);
+
   const hold = trainingHold(cross);
   const seen = (turn: Turn) => asSeenBy(hold, turn);
   const lineOf = (step: Step, part: Part | null, shortest: Turn[] | null, isRight = shortest !== null): Line => {
@@ -133,12 +135,21 @@ export function analyse(recording: Recording, breakdown: Breakdown, pauses: Paus
       const line = lineOf(step, part, null);
       if (!line.algCase) return [line];
       const algs = algsOf(line.algCase);
-      const isAlg = isAlgOf(algs, turns.slice(from, to).map(({ turn }) => turn), cross);
-      return [lineOf(step, part, isAlg ? null : algWay(states[from], line.algCase, algs, cross), isAlg)];
+      const isAlg = isAlgOf(algs, turnsIn(from, to), cross);
+      const way = isAlg ? null : algWay(states[from], line.algCase, algs, cross);
+      return [lineOf(step, part, way && getsAsFar(applyTurns(states[from], way), states[to], cross) ? way : null, isAlg)];
     });
   });
 
-  const detours = [...detoursInCross(states, turns, lines[0], cross), ...lines.flatMap((line) => detourOf(line, turns, pauses) ?? [])];
+  // Whoever turns what the app shows for a pair lost no time, even if there is a shorter way. One turn more may line up
+  // the top, but turns that were taken back don't belong to it.
+  const isAsShown = ({ step, better, from, to, turns: made }: Line): boolean => {
+    if (step !== 'f2l' || !better) return false;
+    const own = turnsIn(from, to);
+    return made <= simplify(own).length + 1 && isAlgOf(setById('f2l').cases.flatMap(algsOf), own, cross);
+  };
+  const longer = lines.filter((line) => !isAsShown(line)).flatMap((line) => detourOf(line, turns, pauses) ?? []);
+  const detours = [...detoursInCross(states, turns, lines[0], cross), ...longer];
   return {
     lines,
     luck: luckIn(breakdown),
@@ -191,6 +202,11 @@ function shortestTo(start: Facelets, end: Facelets, step: 'f2l' | 'corners' | 'm
   const hold = holdsWithTop(OPPOSITE[cross]).find((other) => slot.faces.every((face) => ['F', 'R'].includes(asSeenBy(other, { face, amount: 1 }).face)))!;
   return easiest(ways, (turn) => asSeenBy(hold, turn));
 }
+
+/** One algorithm may do what others need two for. A way that stops halfway isn't a shorter one. */
+const getsAsFar = (end: Facelets, reached: Facelets, cross: Face): boolean =>
+  LAST_STAGES.every((stage) => !isReached(reached, stage, cross) || isReached(end, stage, cross));
+const LAST_STAGES = ['oll-edges', 'oll', 'pll-corners', 'pll'] as const;
 
 /** The turns of the first algorithm that fits, with the top lined up before it, and after it if that solves the cube. */
 function algWay(start: Facelets, { stage }: AlgCase, algs: string[], cross: Face): Turn[] | null {

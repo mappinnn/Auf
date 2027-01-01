@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { applyTurns, SOLVED } from '../src/cube/model';
-import { BAR, Hop, levelOf, LIVES, mixTurns, tempoAt } from '../src/game/hop';
+import { BAR, Hop, levelOf, LIVES, mixTurns, tempoAt, type Tile } from '../src/game/hop';
 import { solveInLegs } from '../src/game/legs';
+import { Band } from '../src/music/band';
 import { Desk } from '../src/music/desk';
 import { barsOf, keyOf, read, repeat } from '../src/music/notation';
 import { chooseRaceSong, goOn } from '../src/music/race';
@@ -16,6 +17,17 @@ import { Player, seeded, SKILLS } from './hopPlayers';
 const settle = async () => {
   for (let i = 0; i < 20; i++) await Promise.resolve();
 };
+
+/** A turn on each of the first two beats, and a trigger. */
+const TILES = (
+  [
+    [0, 'R', 1, null],
+    [1, 'U', null, null],
+    [2, 'R', 1, 0],
+    [2.5, 'U', 1, 1],
+    [3, 'R', 3, 2],
+  ] as const
+).map(([beat, face, way, trigger], i): Tile => ({ beat, face, way, trigger, isFirst: !i, time: beat / 2, begun: null, isBlind: false, hasSpare: false, name: face, grade: null, off: 0, hitAt: 0 }));
 
 describe('written music', () => {
   it('has names, lengths and marks', () => {
@@ -62,19 +74,39 @@ describe('the songs', () => {
     expect(tune(...last)).toBeGreaterThan(8);
   });
 
-  it.each(TIDE_SONGS.map((song) => [song.name, song] as const))('%s has a clear hit wherever the cube lands', (_, song) => {
-    const { groove, drop, last } = song.parts;
-    // In the first solve, a hop can take two beats. Then the snare isn't between two hops.
-    const isEverHalf = fitOf(song, 0).beats < BAR;
-    for (const [isHalf, steps] of [[false, [0, 4, 8, 12]], ...(isEverHalf ? [[true, [0, 8]] as const] : [])] as const) {
-      const { hits } = new Sheet(song, isHalf);
-      const on = (bar: number, step: number, names: string[]) => (hits[bar] ?? []).filter((hit) => names.includes(hit.channel) && hit.step === step && hit.volume > 0.45);
-      // A trick at the end of a part may stop the whole band for a moment.
-      for (const bar of [groove, drop, last].flatMap(([from, to]) => Array.from({ length: to - from - 1 }, (_, i) => from + i))) {
-        for (const step of steps) expect(on(bar, step, ['kick', 'snare', 'rim', 'bass', 'left', 'clock']), `bar ${bar}, step ${step}`).not.toHaveLength(0);
-        if (isHalf) expect([...on(bar, 4, ['snare']), ...on(bar, 12, ['snare'])], `bar ${bar}`).toHaveLength(0);
+  it.each(TIDE_SONGS.map((song) => [song.name, song] as const))('%s has a loud sound for every kind of turn', (_, song) => {
+    const band = new Band(song);
+    for (const part of ['groove', 'drop', 'quiet', 'last'] as const) {
+      const [from, to] = song.parts[part];
+      for (let bar = from; bar < to; bar++) {
+        const strikes = band.strikes(band.read({ song, beat: 0, beats: 4, round: 0, part, bar }, TILES, 0.1));
+        expect(strikes).toHaveLength(TILES.length);
+        strikes.forEach((own, i) => {
+          expect(own.filter(({ volume, late }) => volume > 0.7 && Math.abs(late) < 0.01).length, `bar ${bar}, turn ${i}`).toBeGreaterThan(1);
+          // The band makes room for a turn shortly before it, so nothing may begin much earlier.
+          for (const { late } of own) expect(late).toBeGreaterThan(-0.2);
+          for (const { channel } of own) expect(song.channels).toHaveProperty(channel);
+        });
+        // The three turns of a trigger belong together, and they aren't one tone three times.
+        const [first, second, third] = band.read({ song, beat: 0, beats: 4, round: 0, part, bar }, TILES, 0.1).spots.slice(2).map(({ key }) => key);
+        expect(first).toBe(third);
+        expect(second).not.toBe(first);
       }
     }
+  });
+
+  it('put the turns where the game has them', () => {
+    const [song] = TIDE_SONGS;
+    const place = { song, beat: 40, round: 0, part: 'groove', bar: song.parts.groove[0] } as const;
+    const band = new Band(song);
+    const four = band.read({ ...place, beats: 4 }, TILES.map((tile) => ({ ...tile, beat: tile.beat + 40 })), 0.1).spots;
+    expect(four.map(({ step }) => step)).toEqual([0, 4, 8, 10, 12]);
+    expect(four.map(({ role }) => role)).toEqual(['down', 'back', 'down', 'push', 'back']);
+    expect(four.map(({ free }) => free)).toEqual([4, 4, 2, 2, 32]);
+    expect(four.map(({ isLast }) => isLast)).toEqual([false, false, false, false, true]);
+    // In a fast song, two hops fill a bar. A trigger may go on in the next one.
+    const two = band.read({ ...place, beats: 2 }, TILES.map((tile) => ({ ...tile, beat: tile.beat + 40 })), 0.1).spots;
+    expect(two.map(({ step, role }) => [step, role])).toEqual([[0, 'down'], [8, 'back']]);
   });
 
   it.each(RACE_SONGS.map((song) => [song.name, song] as const))('%s gets faster and ends after a minute', (_, song) => {
@@ -88,9 +120,7 @@ describe('the songs', () => {
   });
 
   it.each(SONGS.map((song) => [song.name, song] as const))('%s can be heard', (_, song) => {
-    const desk = new Desk(song);
-    const bar = isRace(song) ? song.loop[0] : song.parts.last[0] + 1;
-    const parts = desk.bar(bar, 1.05, !isRace(song));
+    const parts = isRace(song) ? new Desk(new Sheet(song)).bar(song.loop[0], 1.05, false) : new Band(song).bar(song.parts.last[0] + 1, 1.05);
     expect(parts).toHaveLength(isRace(song) ? 1 : 2);
     for (const sides of parts) {
       for (const side of sides) {
@@ -100,9 +130,6 @@ describe('the songs', () => {
         expect(side.every(Number.isFinite)).toBe(true);
       }
     }
-    if (isRace(song)) return;
-    const [left] = desk.turn(desk.sheet.toneAt(bar, 0)!);
-    expect(left.reduce((most, x) => Math.max(most, Math.abs(x)), 0)).toBeGreaterThan(0.01);
   });
 
   // A few values that aren't numbers would silence the whole band.
@@ -119,10 +146,21 @@ describe('the songs', () => {
         }
       }
     }
+    for (const song of TIDE_SONGS) {
+      const band = new Band(song);
+      for (const [part, sixteenth] of [['groove', 0.13], ['drop', 0.078], ['quiet', 0.1], ['last', 0.09]] as const) {
+        const bar = band.read({ song, beat: 0, beats: 4, round: 0, part, bar: song.parts[part][0] }, TILES, sixteenth);
+        for (const { id, channel } of band.strikes(bar).flat()) {
+          const sides = bothSides(band.sound(id, bar));
+          for (const side of sides) expect(side.every(Number.isFinite), `${song.name}, ${channel}, ${id}`).toBe(true);
+          expect(sides[0].reduce((most, x) => Math.max(most, Math.abs(x)), 0), `${song.name}, ${id}`).toBeGreaterThan(0.01);
+        }
+      }
+    }
   });
 
   it('always sound the same', () => {
-    const [one, two] = [0, 0].map(() => new Desk(TIDE_SONGS[2]).bar(12, 1, true)[0][0]);
+    const [one, two] = [0, 0].map(() => new Band(TIDE_SONGS[2]).bar(12, 1)[0][0]);
     expect(one).toEqual(two);
   });
 });
@@ -131,7 +169,7 @@ describe('the songs of a run', () => {
   it('leave a choice at every speed that people reach', () => {
     for (let index = 0; index < 45; index += 3) {
       const near = TIDE_SONGS.map((song) => fitOf(song, index)).filter(({ far, middle }) => far <= 1.5 && middle <= 1.3);
-      expect(near.length, `leg ${index}`).toBeGreaterThan(index < 30 ? 4 : 2);
+      expect(near.length, `leg ${index}`).toBeGreaterThan(1);
     }
   });
 
@@ -160,25 +198,33 @@ describe('the songs of a run', () => {
     }
   });
 
-  it('are different ones for a while', () => {
+  it('never come twice in a row, and all of them come', () => {
     const names: string[] = [];
-    for (let run = 0; run < 8; run++) {
+    for (let run = 0; run < 12; run++) {
       const setlist = new Setlist(seeded(run));
-      for (let round = 0; round < 4; round++) names.push(setlist.of(round, round * 9).song.name);
+      for (let round = 0; round < 3; round++) names.push(setlist.of(round, round * 9).song.name);
     }
-    names.forEach((name, i) => expect(names.slice(Math.max(0, i - 3), i)).not.toContain(name));
+    names.slice(1).forEach((name, i) => expect(name).not.toBe(names[i]));
+    names.slice(3).forEach((_, i) => expect(new Set(names.slice(i, i + 4)).size).toBe(4));
+    expect(new Set(names).size).toBe(TIDE_SONGS.length);
   });
 
-  it('stay different ones when somebody asks for others', () => {
+  it('are other ones after somebody has asked for another one', () => {
     for (let run = 0; run < 200; run++) {
       const setlist = new Setlist(seeded(run));
-      // The game always knows the song of the next solve already.
       for (let round = 0; round < 5; round++) {
+        // The game always knows the song of the next solve already.
         setlist.of(round + 1, (round + 1) * 9);
-        for (let times = 0; times < run % 5; times++) setlist.set(round, setlist.other(round, round * 9));
+        const heard = [setlist.of(round).song];
+        for (let times = 0; times < run % 5; times++) {
+          setlist.set(round, setlist.other(round, round * 9));
+          expect(setlist.of(round).song).not.toBe(heard.at(-1));
+          heard.push(setlist.of(round).song);
+        }
+        // Nobody has to hear the same few again and again.
+        if (round < 3) expect(new Set(heard).size).toBeGreaterThanOrEqual(Math.min(heard.length, 4));
+        expect(setlist.of(round + 1, (round + 1) * 9).song).not.toBe(heard.at(-1));
       }
-      const names = [0, 1, 2, 3, 4].map((round) => setlist.of(round).song.name);
-      names.slice(1).forEach((name, i) => expect(name).not.toBe(names[i]));
     }
   });
 

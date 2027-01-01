@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { RaceMusic } from '../src/music/race';
 import { RACE_SONGS } from '../src/music/songs';
-import type { Order, Studio } from '../src/music/studio';
+import type { BarOrder, Studio } from '../src/music/studio';
 
 /** The bars that could be heard, and the ones that were missing for good. */
 let heard: number[] = [];
@@ -11,7 +11,7 @@ const speakers = { currentTime: 0 };
 vi.mock('../src/music/stage', () => ({
   Stage: class {
     ctx = speakers;
-    late: { order: Order; until: number }[] = [];
+    late: { order: BarOrder; until: number }[] = [];
     constructor(_: unknown, private studio: Studio) {}
     get missing() {
       return this.late.map(({ order }) => order);
@@ -19,15 +19,15 @@ vi.mock('../src/music/stage', () => ({
     setDrive() {}
     cut() {}
     dull() {}
-    play(order: Order, _: number, until: number) {
-      if (this.studio.near(order, 0.025)) heard.push(order.bar!);
+    play(order: BarOrder, _: number, until: number) {
+      if (this.studio.near(order, 0.025)) heard.push(order.bar);
       else this.late.push({ order, until });
     }
     catchUp() {
       this.late = this.late.filter(({ order, until }) => {
-        if (this.studio.near(order, 0.025)) return void heard.push(order.bar!);
+        if (this.studio.near(order, 0.025)) return void heard.push(order.bar);
         if (until > speakers.currentTime) return true;
-        missed.push(order.bar!);
+        missed.push(order.bar);
         return false;
       });
     }
@@ -36,15 +36,15 @@ vi.mock('../src/music/stage', () => ({
 
 /** Needs a while for every bar. */
 class SlowStudio {
-  private wanted: Order[] = [];
-  private readonly clips: { order: Order }[] = [];
-  private busy: { order: Order; until: number } | null = null;
+  private wanted: BarOrder[] = [];
+  private readonly clips: { order: BarOrder }[] = [];
+  private busy: { order: BarOrder; until: number } | null = null;
   constructor(private readonly seconds: number) {}
-  want(orders: Order[]) {
+  want(orders: BarOrder[]) {
     this.wanted = orders;
   }
-  near({ bar, pace }: Order, most: number) {
-    return this.clips.find(({ order }) => order.bar === bar && Math.abs(order.pace! / pace! - 1) <= most);
+  near({ bar, pace }: BarOrder, most: number) {
+    return this.clips.find(({ order }) => order.bar === bar && Math.abs(order.pace / pace - 1) <= most)?.order;
   }
   work(now: number) {
     if (this.busy && now >= this.busy.until) {
@@ -82,7 +82,7 @@ describe('the music of a round', () => {
     for (const song of RACE_SONGS) {
       for (const won of [0, 1.5, 3, 4.7, 7]) {
         play(song, { overtime: 6, won });
-        expect(missed, `${song.name}, ${won} s won`).toEqual([]);
+        expect(missed, `${song.name}, ${won}s won`).toEqual([]);
         expect(heard.filter((bar) => bar === song.end - 1).length).toBeGreaterThan(3);
       }
     }

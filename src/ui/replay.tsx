@@ -15,8 +15,6 @@ import { Choice, Icon } from './parts';
 import { count, percent, shortStop } from './text';
 import { TurnList } from './turns';
 
-/** Without pauses, nothing in the replay takes longer than this, and in a fast solve not longer than half a stop. */
-const SHORT = 300;
 const SHOWN = 6;
 /** Slow enough to follow a way that somebody sees for the first time. */
 const TURN_EVERY = 750;
@@ -47,9 +45,14 @@ export function Replay({ recording, breakdown, pauses, analysis, startAt, steps 
   }, [recording]);
   const [index, setIndex] = useState(startAt ?? 0);
   const [playing, setPlaying] = useState(false);
-  const [isBrisk, setBrisk] = useState(false);
   const [showsAll, setShowsAll] = useState(false);
   const [list, setList] = useState<'losses' | 'steps' | 'turns'>('losses');
+  const side = useRef<HTMLDivElement>(null);
+  const openList = (next: typeof list) => {
+    setList(next);
+    // On a phone, it begins at the lower edge of the screen, so nothing would seem to happen.
+    if (matchMedia('(max-width: 719px)').matches) side.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  };
   const [detour, setDetour] = useState<Detour | null>(null);
   const [way, setWay] = useState<Way | null>(null);
   /** Turns of the better way that the picture has shown. */
@@ -75,9 +78,9 @@ export function Replay({ recording, breakdown, pauses, analysis, startAt, steps 
     if (!playing) return;
     if (index >= turns.length) return setPlaying(false);
     const wait = turns[index].time - (index ? turns[index - 1].time : 0);
-    const timer = setTimeout(() => setIndex(index + 1), index ? (isBrisk ? Math.min(wait, SHORT, noticeable(turns.at(-1)!.time) / 2) : wait) : 400);
+    const timer = setTimeout(() => setIndex(index + 1), index ? wait : 400);
     return () => clearTimeout(timer);
-  }, [index, playing, isBrisk, way]);
+  }, [index, playing, way]);
 
   useEffect(() => {
     if (!way) return;
@@ -120,13 +123,13 @@ export function Replay({ recording, breakdown, pauses, analysis, startAt, steps 
 
   return (
     <section class="replay" ref={section}>
-      <div class="cube" ref={place} role="img" aria-label={way ? 'A shorter way in 3D' : '3D replay of the solve'} />
+      <div class="cube" ref={place} role="img" aria-label={way ? 'A shorter solution in 3D' : '3D replay of the solve'} />
       {way ? (
         <div class="way" role="status">
           <p>
             <b>{way.name}</b> in {count(way.turns.length, 'turn')}
           </p>
-          <TurnList turns={way.turns} hold={hold} done={done} label={`${way.name}, a shorter way`} />
+          <TurnList turns={way.turns} hold={hold} done={done} label={`${way.name}, a shorter solution`} />
           <div class="way-actions">
             <button type="button" onClick={() => show(way)}>
               Play again
@@ -141,7 +144,7 @@ export function Replay({ recording, breakdown, pauses, analysis, startAt, steps 
           <div class="way" role="status">
             <p>{explainDetour(detour, hold)}</p>
             <button type="button" onClick={() => show({ name: nameOf(detour.line), index: detour.index, turns: detour.better })}>
-              <Icon name="play" /> Show {detour.line.algCase ? 'the algorithm' : 'the shortest way'}
+              <Icon name="play" /> Show {detour.line.algCase ? 'the algorithm' : 'the shortest solution'}
             </button>
           </div>
         )
@@ -194,17 +197,11 @@ export function Replay({ recording, breakdown, pauses, analysis, startAt, steps 
         <output>
           <b>{formatTime(time)}</b> {STEP_NAMES[step.id]}
           {pause
-            ? ` · you stood still here for ${(pause.time / 1000).toFixed(1)} s`
+            ? ` · you paused here for ${(pause.time / 1000).toFixed(1)}s`
             : index > 0 && ` · ${formatTurn(asSeenBy(hold, turns[index - 1].turn))}, turn ${countTurns(turns.slice(0, index).map(({ turn }) => turn))} of ${turnCount}`}
         </output>
-        {pauses.length > 0 && (
-          <label class="check">
-            <input type="checkbox" checked={isBrisk} onChange={() => setBrisk(!isBrisk)} />
-            Play without the {count(pauses.length, 'stop')}
-          </label>
-        )}
       </div>
-      <div class="replay-side">
+      <div class="replay-side" ref={side}>
         <Choice
           label="Analysis"
           value={list}
@@ -213,7 +210,7 @@ export function Replay({ recording, breakdown, pauses, analysis, startAt, steps 
             ['steps', 'Steps'],
             ['turns', 'Every turn'],
           ]}
-          onChange={setList}
+          onChange={openList}
         />
         {list === 'turns' ? (
           <EveryTurn analysis={analysis} hold={hold} index={way ? null : index} onJump={jump} onShow={show} />
@@ -224,11 +221,11 @@ export function Replay({ recording, breakdown, pauses, analysis, startAt, steps 
             <p>
               {pauses.length === 0 ? (
                 <>
-                  <b>No stop longer than {shortStop(noticeable(total))}.</b> You kept turning from start to end.
+                  <b>No pause longer than {shortStop(noticeable(total))}.</b> You kept turning from start to end.
                 </>
               ) : (
                 <>
-                  You stood still for <b>{formatTime(stood)}</b>, {percent(stood, total)} of the time.
+                  You paused for <b>{formatTime(stood)}</b>, {percent(stood, total)} of the time.
                 </>
               )}
             </p>
@@ -241,7 +238,7 @@ export function Replay({ recording, breakdown, pauses, analysis, startAt, steps 
                     aria-pressed={item.detour ? item.detour === detour : !detour && !way && item.index === index}
                     onClick={() => jump(item.index, item.detour ?? null)}
                   >
-                    <b>{(item.time / 1000).toFixed(1)} s</b>
+                    <b>{(item.time / 1000).toFixed(1)}s</b>
                     <span>{item.detour ? describeDetour(item.detour) : describePause(item.pause)}</span>
                     <small>at {formatTime(item.start)}</small>
                   </button>
@@ -263,7 +260,7 @@ export function Replay({ recording, breakdown, pauses, analysis, startAt, steps 
           </li>
         ))}
         <li>
-          <i class="swatch stop" /> Standing still
+          <i class="swatch stop" /> Pauses
         </li>
       </ul>
     </section>

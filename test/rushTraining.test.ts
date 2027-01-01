@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FACES, type Face } from '../src/cube/geometry';
-import { applyTurn, SOLVED, type Turn } from '../src/cube/model';
-import type { RushSet } from '../src/data/records';
+import { FACES, OPPOSITE, type Face } from '../src/cube/geometry';
+import { applyTurn, applyTurns, parseTurns, SOLVED, type Turn } from '../src/cube/model';
+import { isReached } from '../src/cube/stages';
+import { CROSS_VIEWS, isApart, isCrossSolved, isSlotSolved } from '../src/cube/pieces';
+import { readSettings, type RushSet } from '../src/data/records';
 import { BONUS, LENGTH, OVERTIME, ROW } from '../src/game/rush';
 import type { Scenery } from '../src/ui/scenery';
 import { openTraining } from './trainingApp';
@@ -100,6 +102,28 @@ describe('Case Rush on the page', () => {
     expect(await (await Database.open('rush-basic')).all('games')).toEqual(app.store.games.value);
     // Cases that were never solved keep coming up.
     expect(rush.rushCases.value.chosen).toHaveLength(16);
+  });
+
+  it('has a record of its own for rounds with only the cases somebody knows', async () => {
+    const { app, rush, run, solve, start } = await open('known', { set: 'full' });
+    const round = (score: number, known: boolean) => {
+      const cases = Object.fromEntries(['pll-t', 'pll-ua', 'pll-ub', 'pll-h', 'pll-z'].map((id): [string, [number, number]] => [id, [1, 3000]]));
+      return app.store.addGame({ id: `${score}`, date: new Date().toISOString(), score, streak: 1, mistakes: 0, time: 60_000, turns: {}, rush: { set: 'full', ...(known && { known: true as const }), cases, missed: [], tries: [] } });
+    };
+    await round(7, false);
+    await round(20, true);
+    const play = async (rushKnown: boolean) => {
+      rush.leaveRush();
+      app.store.changeSettings({ rushKnown });
+      rush.startRush();
+      const { best } = run();
+      await start();
+      await solve();
+      await wait(LENGTH + BONUS);
+      return { best, known: run().result!.rush!.known };
+    };
+    expect(await play(true)).toEqual({ best: 20, known: true });
+    expect(await play(false)).toEqual({ best: 7, known: undefined });
   });
 
   it('never loses a case, whatever somebody does after the last turn', async () => {
@@ -243,6 +267,19 @@ describe('Case Rush on the page', () => {
     expect(rush.rushRun.value).toBeNull();
   });
 
+  it('has no extra seconds for somebody who looks at the algorithm', async () => {
+    const { rush, run, round, turn, solution, start, drill } = await open('overtime');
+    await start();
+    await wait(LENGTH - 500);
+    const [first] = solution();
+    turn(first.face, first.amount === 3 ? 3 : 1);
+    await wait(1000);
+    expect([round().phase, round().isOvertime(performance.now()), drill.started]).toEqual(['play', true, true]);
+    rush.reveal();
+    expect(round().phase).toBe('over');
+    expect(run().result).toBeNull();
+  });
+
   it('closes the window in front first, and none covers the next round', async () => {
     const { run, start, solve, sign, windows } = await open('windows');
     await start();
@@ -353,6 +390,217 @@ describe('Case Rush on the page', () => {
     void start;
   });
 
+  describe('with F2L', () => {
+    /** One pair is missing, and nothing else. */
+    const TRIGGERS = ["R U R'", "R U2 R'", "R U' R'", "F' U F", "F' U2 F", "F' U' F"];
+
+    /** Puts the pair in step by step, as somebody does it who knows no algorithms. */
+    async function openPairs(name: string) {
+      const page = await open(name, { set: 'f2l' });
+      const { drill } = page;
+      const inHand = (text: string) =>
+        parseTurns(text).map(({ face, amount }): Turn => ({ face: FACES.find((one) => drill.seen({ face: one, amount: 1 }).face === face)!, amount }));
+      const isDone = (cube: string) => isReached(cube, 'f2l', OPPOSITE[drill.hold.up]);
+      const ownWay = (): Turn[][] => {
+        let ways: Turn[][][] = [[]];
+        for (let steps = 1; steps <= 3; steps++) {
+          ways = ways.flatMap((way) => ['', 'U ', 'U2 ', "U' "].flatMap((top) => TRIGGERS.map((trigger) => [...way, inHand(top + trigger)])));
+          const found = ways.find((way) => isDone(applyTurns(drill.facelets, way.flat())));
+          if (found) return found;
+        }
+        return [];
+      };
+      await page.start();
+      return { ...page, inHand, isDone, ownWay };
+    }
+
+    it('shows every case with one missing pair, and goes on as soon as it is in', async () => {
+      const { round, drill, solve } = await openPairs('pairs');
+      const seen = new Set<string>();
+      for (let i = 0; i < 400 && seen.size < 41; i++) {
+        const { number, score, current } = round();
+        const view = CROSS_VIEWS[OPPOSITE[drill.hold.up]];
+        expect(isCrossSolved(drill.facelets, view)).toBe(true);
+        expect(view.slots.filter((slot) => !isSlotSolved(drill.facelets, slot))).toHaveLength(1);
+        await solve(30);
+        // Right after a case, a turn of the top still belongs to it.
+        await wait(300);
+        expect(round(), current!.id).toMatchObject({ number: number + 1, score: score + 1, mistakes: 0 });
+        seen.add(current!.id);
+      }
+      expect(seen.size).toBe(41);
+    });
+
+    it('takes any way to solve the pair, however long somebody thinks between the steps', async () => {
+      const { round, ownWay, play, solve } = await openPairs('own-way');
+      let long = 0;
+      for (let i = 0; i < 40 && round().left(performance.now()) > 14_000; i++) {
+        const way = ownWay();
+        if (way.length < 3) {
+          await solve();
+          continue;
+        }
+        const { number, score, current } = round();
+        for (const step of way) {
+          expect(round().number, current!.id).toBe(number);
+          // Also in the middle of a step.
+          await play(step.slice(0, -1));
+          await wait(2200);
+          await play(step.slice(-1));
+          await wait(step === way.at(-1) ? SWAP : 2200);
+        }
+        expect(round(), current!.id).toMatchObject({ number: number + 1, score: score + 1, mistakes: 0 });
+        long++;
+      }
+      expect(long).toBeGreaterThan(0);
+    });
+
+    it('says when something else came apart, but leaves it to the player what to do', async () => {
+      const { round, inHand, isDone, play, solve, solution, sign, drill, run } = await openPairs('apart');
+      const wrong = "R U R' F' U F R U";
+      // For a few cases, these turns are right.
+      const isRight = () => inHand(`${wrong} R'`).some((_, i, turns) => isDone(applyTurns(drill.facelets, turns.slice(0, i + 1))));
+      while (isRight()) {
+        await solve();
+        await wait(SWAP);
+      }
+      const { number, score } = round();
+      const start = drill.facelets;
+      const NOTE = 'Something else came apart. Turn back, or start again with D4.';
+      // A slip in the middle of a step. Whoever looks at it for a while can still take it back.
+      await play(inHand(wrong));
+      await play(inHand('L'));
+      await wait(1000);
+      expect(run().note).toBe('');
+      await wait(5000);
+      expect(run().note).toBe(NOTE);
+      expect(round()).toMatchObject({ number, mistakes: 0 });
+      await play(inHand("L' R'"));
+      expect(run().note).toBe('');
+      await wait(2500);
+      expect(run().note).toBe('');
+      await play(inHand("R L F' D R B"));
+      await wait(2200);
+      expect(run().note).toBe(NOTE);
+      await sign('D', 4);
+      expect(round()).toMatchObject({ number, mistakes: 1, streak: 0 });
+      expect(drill.facelets).toBe(start);
+      expect(solution().length).toBeGreaterThan(0);
+      await solve();
+      expect(round()).toMatchObject({ number: number + 1, score: score + 1, mistakes: 1 });
+    });
+
+    it('says nothing during a break in the right algorithm, even if it takes out another pair', async () => {
+      const { round, drill, run, play, solution } = await openPairs('break');
+      let breaks = 0;
+      for (let i = 0; i < 60 && breaks < 3; i++) {
+        const { number, current } = round();
+        for (const turn of solution()) {
+          await play([turn]);
+          if (round().number !== number || !isApart(drill.facelets, OPPOSITE[drill.hold.up])) continue;
+          await wait(2200);
+          expect(run().note, current!.id).toBe('');
+          breaks++;
+        }
+        await wait(500);
+        expect(round(), current!.id).toMatchObject({ number: number + 1, mistakes: 0 });
+      }
+      expect(breaks).toBeGreaterThan(0);
+    });
+
+    it('goes back to the start if somebody asks for help from far away', async () => {
+      const { rush, round, inHand, play, solve, solution, sign, drill, run } = await openPairs('help');
+      for (const ask of [() => sign('L', 4, 600), async () => rush.reveal()]) {
+        const { number, mistakes } = round();
+        const start = drill.facelets;
+        // How many turns are too many depends on the case.
+        for (const turn of inHand('L F D B R D F L B D F R')) if (!drill.isLost) await play([turn]);
+        await wait(2500);
+        expect(drill.isLost).toBe(true);
+        await ask();
+        expect(drill).toMatchObject({ facelets: start, revealed: true });
+        expect(run().note).toBe('Here is the case from its start again.');
+        // Whoever needs help has lost the point already.
+        expect(round()).toMatchObject({ number, mistakes });
+        expect(solution().length).toBeGreaterThan(0);
+        await solve();
+        expect(round()).toMatchObject({ number: number + 1, score: 0 });
+        expect(round().tries.at(-1)!.outcome).toBe('helped');
+      }
+    });
+
+    it('shows the way back if somebody asks for help after only a few turns', async () => {
+      const { round, inHand, play, sign, drill, run } = await openPairs('near');
+      const { number } = round();
+      await play(inHand('L F'));
+      const moved = drill.facelets;
+      await sign('L', 4, 600);
+      expect(run().note).toBe('');
+      expect(drill).toMatchObject({ facelets: moved, revealed: true });
+      const way = drill.guide!.fix;
+      expect(way.length).toBeGreaterThan(0);
+      await play(drill.inHand(way));
+      await play(drill.inHand(drill.guide!.remaining));
+      expect(round().number).toBe(number + 1);
+    });
+
+    it('turns the last layer grey, but only as long as there is a pair to find', async () => {
+      const { app, rush, start, drill, solve } = await openPairs('light');
+      const lit = vi.spyOn((await import('../src/ui/cube')).liveView().view, 'highlight');
+      await solve();
+      const pieces = lit.mock.lastCall![0]!;
+      expect(pieces).toHaveLength(12);
+      expect(pieces.flat()).not.toContain(drill.hold.up);
+      rush.endRush();
+      expect(lit.mock.lastCall![0]).toBeNull();
+      app.store.changeSettings({ rush: 'two' });
+      rush.startRush();
+      await start();
+      expect(lit.mock.lastCall![0]).toBeNull();
+    });
+  });
+
+  it('lets the player choose other cases on the start screen, also with the cube', async () => {
+    const { app, rush, run, round, start, solve, sign } = await open('choice', { set: 'full-pll' });
+    const { games, settings, changeSettings } = app.store;
+    const { rushCases } = rush;
+    const best = { id: 'a', date: '2026-01-02T10:00:00.000Z', score: 9, streak: 3, mistakes: 0, time: 60_000, turns: {}, rush: { set: 'f2l' as const, cases: { 'f2l-1': [9, 9000] as [number, number] }, missed: [] } };
+    await app.store.addGame(best);
+    expect(games.value).toHaveLength(1);
+    const seen: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      await sign('F', 2, 600);
+      seen.push(settings.value.rush);
+      expect(run()).toMatchObject({ set: settings.value.rush, best: settings.value.rush === 'f2l' ? 9 : null });
+    }
+    // The pairs are the same with both kinds of algorithms, so the choice between those comes back.
+    expect(seen).toEqual(['full', 'f2l', 'full-oll', 'full-pll']);
+    changeSettings({ rush: 'f2l' });
+    await start();
+    expect(round().current!.set).toBe('f2l');
+    // A round that is under way keeps its cases.
+    changeSettings({ rush: 'two' });
+    expect(run().set).toBe('f2l');
+    for (let i = 0; i < 6; i++) {
+      expect(round().current!.set).toBe('f2l');
+      await solve();
+    }
+    expect(rushCases.value.all[0].set).toBe('oll2');
+  });
+
+  it('remembers the kind of algorithms while pairs come up, also the next time', async () => {
+    const { app, sign } = await open('kind', { set: 'full' });
+    await sign('F', 2, 600);
+    expect(app.store.settings.value.rush).toBe('f2l');
+    const later = await open('kind-later', { set: 'f2l' });
+    later.app.store.settings.value = readSettings(JSON.parse(JSON.stringify(app.store.settings.value)));
+    await later.sign('F', 2, 600);
+    expect(later.app.store.settings.value.rush).toBe('full-oll');
+    // Settings of an older version don't have it yet.
+    expect(readSettings({ rush: 'full-pll' }).rushKind).toBe('full');
+    expect(readSettings({ rush: 'f2l', rushKind: 'none' }).rushKind).toBe('two');
+  });
+
   it('asks only for known cases if the user wants that', async () => {
     const { app, rush, round, start, solve } = await open('known');
     const { casesOf } = await import('../src/game/cases');
@@ -389,7 +637,7 @@ describe('Case Rush on the page', () => {
     await solve();
     await app.cube.cube.value!.disconnect();
     expect(round().phase).toBe('ready');
-    expect(app.cube.notice.value).toContain('in the middle of your round');
+    expect(app.cube.notice.value).toContain('during your round');
     await app.cube.connect();
     await wait(400);
     await start();

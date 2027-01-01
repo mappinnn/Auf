@@ -6,7 +6,7 @@ import { settings } from '../data/store';
 import { dayOf, describeDue } from '../train/review';
 import { clock } from './clock';
 import { openReviews, queue, runs, startReview } from './drill';
-import { ReviewForecast } from './forecast';
+import { ReviewForecast, upcoming } from './forecast';
 import { GoLink, HowItWorks, PageHead } from './pageParts';
 import { Picker } from './parts';
 import { follow, goTo } from './route';
@@ -14,7 +14,8 @@ import { count, listOf } from './text';
 
 /** How much there is to review today, and what comes after it. */
 export function ReviewPage() {
-  const known = deck.value.flatMap((item) => reviewCards.value.get(item.id) ?? []);
+  // One bar next to 13 empty days says nothing that isn't above it already.
+  const hasMore = upcoming().slice(1).some((cases) => cases > 0);
   const slow = deck.value.filter(({ id }) => broughtBack.value.has(id)).map(({ label }) => label);
   const sets = deckSets.value.filter((cases) => cases.length > 0).length;
   const { newPerDay } = settings.value;
@@ -27,8 +28,8 @@ export function ReviewPage() {
           {listOf(slow)} {slow.length === 1 ? 'comes back sooner, because it was' : 'come back sooner, because they were'} slow in a solve.
         </p>
       )}
-      {known.length > 0 && <Coming />}
-      <GoLink to="review/deck" title="Your deck">
+      {hasMore && <Coming />}
+      <GoLink to="review/deck" title="Cases in your reviews">
         {deck.value.length ? `${count(deck.value.length, 'case')} from ${count(sets, 'set')}, ${newPerDay ? `${count(newPerDay, 'new one')} per day` : 'no new ones'}` : 'Choose what you want to learn'}
       </GoLink>
       <HowItWorks>
@@ -46,7 +47,7 @@ function Today() {
     return (
       <section class="panel lead">
         <div>
-          <h2>Your deck is empty</h2>
+          <h2>No cases in your reviews yet</h2>
           <p>Choose what you want to learn: whole sets or single cases.</p>
         </div>
         <div class="actions">
@@ -86,8 +87,7 @@ function Today() {
   }
   const parts: [string, number][] = [
     ['new', fresh.length],
-    ['learning', learning.length],
-    ['due', due.length],
+    ['to repeat', learning.length + due.length],
   ];
   return (
     <section class="panel lead to-review">
@@ -97,7 +97,7 @@ function Today() {
       <div>
         <h2>
           <span class="hidden-text">{total} </span>
-          {total === 1 ? 'case' : 'cases'} to review
+          {total === 1 ? 'case' : 'cases'} for today
         </h2>
         <ul class="counts">
           {parts.map(([name, number]) => (

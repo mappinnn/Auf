@@ -127,6 +127,17 @@ describe('queue', () => {
     expect([...cards.values()].filter((card) => card.state === 'review').length).toBeGreaterThanOrEqual(4);
   });
 
+  it('catches up with everything that is due before it brings anything new', () => {
+    const old = answer(['good', 'good']).card;
+    const cards = new Map(['a', 'b', 'c'].map((id) => [id, { ...old, caseId: id, due: startOfDay(dayOf(NOON) - 3) }]));
+    const queue = buildQueue(ids, cards, 5, NOON);
+    expect(queue.fresh.length).toBeGreaterThan(0);
+    for (let i = 0; i < 40; i++) expect(['b', 'c']).toContain(pickNext(queue, 'a', NOON));
+    expect(pickNext({ ...queue, due: [] }, 'a', NOON)).toBe(queue.fresh[0]);
+    // Better something new than the same case twice in a row.
+    expect(pickNext({ ...queue, due: queue.due.slice(0, 1) }, queue.due[0].caseId, NOON)).toBe(queue.fresh[0]);
+  });
+
   it('prefers a learning card whose time has come, and never repeats a card if there are others', () => {
     const cards = new Map([['a', schedule(null, 'a', 'again', NOON, middle)]]);
     const queue = buildQueue(ids, cards, 5, NOON);

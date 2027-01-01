@@ -12,8 +12,6 @@ export interface Asked {
 export interface Holding {
   top: boolean;
   front: boolean;
-  /** The top is right, but nothing tells yet which side is in front. */
-  isLevel: boolean;
   /** How the cube is held instead, as far as anybody can tell. */
   seen: Hold | null;
 }
@@ -51,7 +49,8 @@ const highest = (up: Record<Face, number>, faces: readonly Face[]) => faces.redu
  * Compares how the cube is held with what the page asks for.
  *
  * Gravity always tells which side is on top. Which one is in front depends on where the user sits. The sensor learns that
- * from turns. Before the first one, only the tilt of the cube tells.
+ * from turns. Before the first one, only the tilt of the cube tells. As long as nothing says that another side is in
+ * front, the right one is.
  *
  * @param moment what the cube has measured just now
  * @param before the last answer, which holds until it is clearly wrong. Otherwise it would flicker.
@@ -78,21 +77,22 @@ export function checkHold(asked: Asked, moment: Quaternion[], sensor: HoldSensor
   const tilted = { up: highestSide, front: highest(up, sidesOf(highestSide)) };
   const isTilted = looksFront(tilted, TILTED.enter, APART.enter);
 
-  let front = asked.front === null;
-  if (asked.front !== null) {
-    const hold = { up: asked.up, front: asked.front };
-    const isClear = up[hold.front] >= limit(before?.front, CLEAR) && Math.abs(up[rightOf(hold)]) <= limit(before?.front, EVEN);
-    front = told
-      ? certainty((one) => sameHold(one, hold)) >= limit(before?.front, SURE) || (top && isClear)
-      : top && looksFront(hold, limit(before?.front, TILTED), limit(before?.front, APART));
-  }
-
   const best = told?.reduce((a, b) => (b.certainty > a.certainty ? b : a));
   let seen: Hold | null = null;
   if (best) seen = best.certainty >= SURE.enter ? best.hold : null;
   else if (isSteep(EVEN.stay) && up[asked.up] >= DOUBTFUL) seen = null;
   else if (isTilted) seen = tilted;
+  // A cube that is level now is still held as its tilt has shown before.
+  else if (before?.seen?.up === highestSide) seen = before.seen;
   // Which side is in front is anybody's guess, but the wrong one is on top.
   else if (!top) seen = { up: highestSide, front: sidesOf(highestSide).find((face) => face === asked.front) ?? sidesOf(highestSide)[0] };
-  return { top, front: top && front, isLevel: top && !front && !told && !isTilted, seen };
+
+  let front = asked.front === null;
+  if (asked.front !== null) {
+    const hold = { up: asked.up, front: asked.front };
+    const isClear = up[hold.front] >= limit(before?.front, CLEAR) && Math.abs(up[rightOf(hold)]) <= limit(before?.front, EVEN);
+    const isOther = told ? certainty((one) => !sameHold(one, hold)) >= (before && !before.front ? SURE.stay : SURE.enter) : !!seen && !sameHold(seen, hold);
+    front = !isOther || (told ? isClear : looksFront(hold, limit(before?.front, TILTED), limit(before?.front, APART)));
+  }
+  return { top, front: top && front, seen };
 }

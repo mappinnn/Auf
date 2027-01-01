@@ -1,7 +1,7 @@
 import { easiest } from '../cross/table';
 import type { Face, Hold } from '../cube/geometry';
 import { appendTurn, applyTurn, SOLVED, type Facelets, type Turn } from '../cube/model';
-import { CROSS_VIEWS, type Piece } from '../cube/pieces';
+import { CROSS_VIEWS, finishedPieces, type Piece } from '../cube/pieces';
 import { ScrambleTracker } from '../scramble/tracker';
 import { asSeenBy } from '../train/setup';
 import { ALL_THE_WAY, IN_CASE, Repeats, type Meaning } from '../train/signs';
@@ -149,12 +149,13 @@ export class TacticTrainer {
     this.onFirst(solved);
   }
 
-  /** The pieces that the puzzle is about. Null if it is about all of them. */
+  /** The pieces that the puzzle is about, and those that have to stay in place. Null if that is all of them. */
   get lit(): Piece[] | null {
     const { puzzle } = this;
     if (!puzzle || puzzle.theme === 'solve') return null;
-    if (puzzle.theme === 'cross') return CROSS_VIEWS[puzzle.cross].crossEdges;
-    const slot = slotOf(puzzle)!;
-    return [slot.corner, slot.edge];
+    const view = CROSS_VIEWS[puzzle.cross];
+    if (puzzle.theme === 'cross') return view.crossEdges;
+    const { corner, edge } = slotOf(puzzle)!;
+    return [...finishedPieces(puzzle.start, view), corner, edge];
   }
 }

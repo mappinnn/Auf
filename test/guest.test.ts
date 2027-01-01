@@ -149,6 +149,26 @@ describe('a guest', () => {
     close();
   });
 
+  it('gets the whole time to look at the cube', async () => {
+    const app = await openTraining('guest-inspection');
+    const { receiver, session } = await import('../src/ui/timer');
+    await app.cube.connect();
+    const close = app.cube.receiveTurns(receiver);
+    await vi.waitFor(() => expect(session.phase).toBe('scrambling'), 8000);
+    app.turn([...session.tracker!.remaining]);
+    await sleep(400);
+    expect(session.inspectionLeft).toBeLessThan(14_700);
+    app.store.enterGuest();
+    await sleep();
+    expect(session).toMatchObject({ phase: 'ready' });
+    expect(session.inspectionLeft).toBeGreaterThan(14_900);
+    await sleep(400);
+    await app.store.leaveGuest();
+    await sleep();
+    expect(session.inspectionLeft).toBeGreaterThan(14_900);
+    close();
+  });
+
   it('leaves no stuck training behind, whatever they trained on the same page', async () => {
     const app = await openTraining('guest-same-page');
     app.store.changeSettings({ setup: 'screen' });
@@ -196,5 +216,17 @@ describe('the demo cube', () => {
     await store.addSolve(solve(40_000));
     const again = await openTraining('demo-then-real');
     expect(again.store.solves.value).toMatchObject([{ time: 40_000 }]);
+  });
+
+  it('is not the same as letting go of the real cube', async () => {
+    const { cube } = await openTraining('demo-disconnect');
+    cube.startDemo();
+    cube.disconnect();
+    expect(cube.isReleased.value).toBe(false);
+    await cube.connect();
+    cube.disconnect();
+    expect(cube.isReleased.value).toBe(true);
+    await cube.connect();
+    expect(cube.isReleased.value).toBe(false);
   });
 });

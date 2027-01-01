@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { MIRROR, MIRROR_GLSL } from './mirror';
+import { upload } from './paint';
 
 /** Flat things that are drawn by a formula, so they stay sharp at any size. Each has a place, a colour and four numbers. */
 export class Quads {
@@ -24,7 +25,8 @@ export class Quads {
     this.mesh = new THREE.Mesh(
       geometry,
       new THREE.ShaderMaterial({
-        transparent: true, depthWrite: false, depthTest, side: THREE.DoubleSide, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending, uniforms: this.uniforms, ...more,
+        // They are flat, so there is no back that has to be drawn before the front.
+        transparent: true, depthWrite: false, depthTest, side: THREE.DoubleSide, forceSinglePass: true, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending, uniforms: this.uniforms, ...more,
         vertexShader: `${MIRROR_GLSL} attribute mat4 place; attribute vec4 color4; attribute vec4 values; varying vec2 at; varying vec4 tint; varying vec4 data;
           void main() { at = position.xy; tint = color4; data = values; gl_Position = mirror(modelMatrix * place * vec4(position, 1.)); }`,
         fragmentShader: `varying vec2 at; varying vec4 tint; varying vec4 data;
@@ -51,7 +53,7 @@ export class Quads {
   end(): void {
     this.mesh.geometry.instanceCount = this.count;
     this.mesh.visible = this.count > 0;
-    for (const buffer of this.buffers) buffer.needsUpdate = true;
+    if (this.count) for (const buffer of this.buffers) upload(buffer, this.count);
   }
 
   dispose(): void {

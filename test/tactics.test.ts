@@ -4,7 +4,7 @@ import { setById } from '../src/algs/library';
 import { FACES, HOLDS, type Face } from '../src/cube/geometry';
 import { applyTurn, applyTurns, invert, SOLVED, type Facelets } from '../src/cube/model';
 import { parseAlg, resolve } from '../src/cube/notation';
-import { CROSS_VIEWS, isPieceHome } from '../src/cube/pieces';
+import { CROSS_VIEWS, isPieceHome, isSlotSolved } from '../src/cube/pieces';
 import { isRealCube } from '../src/cube/validate';
 import { holdFor, isJoined } from '../src/guide/pairs';
 import { turnTopFirst } from '../src/train/guide';
@@ -83,6 +83,27 @@ describe('the goals', () => {
 });
 
 describe('a puzzle in the hands', () => {
+  it('shows in colour what it is about and what has to stay', () => {
+    for (const theme of THEME_IDS) {
+      for (let i = 0; i < 6; i++) {
+        const puzzle = makePuzzle({ theme, turns: lengths(theme)[i % lengths(theme).length], cross: FACES[i] });
+        const trainer = new TacticTrainer(() => {});
+        const { crossEdges, slots, top } = CROSS_VIEWS[puzzle.cross];
+        trainer.begin(puzzle, { up: top, front: HOLDS.find(({ up }) => up === top)!.front }, true);
+        const { lit } = trainer;
+        if (theme === 'solve') expect(lit).toBeNull();
+        else if (theme === 'cross') expect(lit).toEqual(crossEdges);
+        else {
+          const wanted = slots.filter((slot) => isSlotSolved(puzzle.start, slot) || slot.faces.every((face) => puzzle.slot!.includes(face)));
+          expect(new Set(lit)).toEqual(new Set([...crossEdges, ...wanted.flatMap(({ corner, edge }) => [corner, edge])]));
+          const before = [...lit!];
+          trainer.turn(puzzle.solutions[0][0], 0);
+          expect(trainer.lit).toEqual(before);
+        }
+      }
+    }
+  });
+
   const [up, front, right] = (['U', 'F', 'R'] as const).map((face) => ({ face, amount: 1 as const }));
   const begin = () => {
     const trainer = new TacticTrainer(() => {});

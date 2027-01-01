@@ -54,7 +54,7 @@ class Room {
   /** Its answer to a clap, by its tones. */
   private readonly tones = new Map<number, [Float64Array, Float64Array]>();
 
-  constructor(private readonly answer: Stereo) {}
+  constructor(readonly answer: Stereo) {}
 
   get length(): number {
     return this.answer[0].length;

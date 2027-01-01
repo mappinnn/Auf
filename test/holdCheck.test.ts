@@ -43,7 +43,8 @@ describe('how the cube is held before the first turn', () => {
     const twin: Hold = { up: ASKED.front, front: ASKED.up };
     for (const tilt of [0, 10, 20, 28]) expect(isReady(check(twin, { tilt }))).toBe(false);
     for (const hold of HOLDS.filter((other) => !sameHold(other, ASKED) && !sameHold(other, twin))) {
-      for (const tilt of [0, 10, 20, 30, 40]) {
+      // Which side is in front of a level cube is anybody's guess.
+      for (const tilt of hold.up === ASKED.up ? [20, 30, 40] : [0, 10, 20, 30, 40]) {
         for (const lean of [-10, 0, 10]) expect(isReady(check(hold, { tilt, lean })), `${hold.up}${hold.front} ${tilt} ${lean}`).toBe(false);
       }
     }
@@ -62,16 +63,22 @@ describe('how the cube is held before the first turn', () => {
     }
   });
 
-  it('asks for a tilt if the cube is level', () => {
-    expect(check(ASKED, { tilt: 2 })).toEqual({ top: true, front: false, isLevel: true, seen: null });
-    // Another side is in front for sure.
-    expect(check({ up: 'U', front: 'R' })).toMatchObject({ top: true, front: false, isLevel: false });
-    expect(check({ up: 'D', front: 'F' }, { tilt: 2 })).toMatchObject({ top: false, front: false, isLevel: false });
+  it('believes that the front is right while the cube is level', () => {
+    for (const seat of [0, 77, 180]) for (const tilt of [-10, 0, 5, 10]) expect(check(ASKED, { tilt, seat })).toEqual({ top: true, front: true, seen: null });
+    expect(check({ up: 'D', front: 'F' }, { tilt: 2 })).toMatchObject({ top: false, front: false });
+  });
+
+  it('remembers another front until the tilt shows the right one', () => {
+    const wrong: Hold = { up: 'U', front: 'R' };
+    const tilted = check(wrong);
+    expect(tilted).toEqual({ top: true, front: false, seen: wrong });
+    const level = check(wrong, { tilt: 0 }, undefined, tilted);
+    expect(level).toEqual(tilted);
+    expect(isReady(check(ASKED, {}, undefined, level))).toBe(true);
   });
 
   it("doesn't flicker at the limit", () => {
     const before = check(ASKED);
-    expect(isReady(check(ASKED, { tilt: 7 }))).toBe(false);
     expect(isReady(check(ASKED, { tilt: 7 }, undefined, before))).toBe(true);
     expect(isReady(check({ up: 'U', front: 'R' }, {}, undefined, before))).toBe(false);
   });
@@ -106,7 +113,7 @@ describe('how the cube is held once turns have told', () => {
   it('needs no tilt any more', () => {
     for (const seat of [0, 110, 250]) {
       expect(isReady(check(ASKED, { seat, tilt: 0 }, taught(seat)))).toBe(true);
-      for (const front of ['R', 'L', 'B'] as const) expect(check({ up: 'U', front }, { seat, tilt: 5 }, taught(seat))).toMatchObject({ top: true, front: false, isLevel: false });
+      for (const front of ['R', 'L', 'B'] as const) expect(check({ up: 'U', front }, { seat, tilt: 5 }, taught(seat))).toMatchObject({ top: true, front: false });
     }
   });
 

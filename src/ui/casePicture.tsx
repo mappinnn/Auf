@@ -4,7 +4,7 @@ import { applyTurns, SOLVED, type Facelets } from '../cube/model';
 import { inverseOf, parseAlg } from '../cube/notation';
 import { settings } from '../data/store';
 import { trainingHold } from '../train/hold';
-import { COLOR_NAMES, FACE_COLORS } from '../view/colors';
+import { COLOR_NAMES, faceColors } from '../view/colors';
 import { showCase } from './windows';
 
 /** J Perm names groups for a white cross. */
@@ -16,7 +16,7 @@ const BLANK = 'var(--blank)';
 export function CasePicture({ item, size = 88 }: { item: AlgCase; size?: number }) {
   const { toCube } = holdMap(trainingHold(settings.value.cross));
   const stickers = pictureOf(item);
-  const fill = (i: number) => (stickers[i] === '.' ? BLANK : FACE_COLORS[toCube[stickers[i] as Face]]);
+  const fill = (i: number) => (stickers[i] === '.' ? BLANK : faceColors.value[toCube[stickers[i] as Face]]);
   return (
     <svg class="case-picture" viewBox="0 0 100 100" width={size} height={size} aria-hidden="true">
       {item.stage === 'f2l' ? <CornerView fill={fill} /> : <TopView item={item} fill={fill} showArrows={size > 50} />}
@@ -31,7 +31,7 @@ export function CasePicture({ item, size = 88 }: { item: AlgCase; size?: number 
  */
 export function CubePicture({ facelets, hold, isLit = () => true, size = 96, class: className = '' }: { facelets: Facelets; hold: Hold; isLit?: (index: number) => boolean; size?: number; class?: string }) {
   const { stickers } = holdMap(hold);
-  const fill = (i: number) => (isLit(stickers[i]) ? FACE_COLORS[facelets[stickers[i]] as Face] : BLANK);
+  const fill = (i: number) => (isLit(stickers[i]) ? faceColors.value[facelets[stickers[i]] as Face] : BLANK);
   return (
     <svg class={`case-picture ${className}`} viewBox="0 0 100 100" width={size} height={size} aria-hidden="true">
       <CornerView fill={fill} />
@@ -161,10 +161,10 @@ function Arrows({ item, centre }: { item: AlgCase; centre: (cell: number) => num
 }
 
 /** A case with its picture. A tap shows everything about it. */
-export function CaseLink({ item, size = 40 }: { item: AlgCase; size?: number }) {
+export function CaseLink({ item }: { item: AlgCase }) {
   return (
     <button type="button" class="case-link" onClick={() => showCase(item.id)}>
-      <CasePicture item={item} size={size} />
+      <CasePicture item={item} size={40} />
       {item.label}
     </button>
   );

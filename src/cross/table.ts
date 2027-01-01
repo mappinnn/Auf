@@ -185,9 +185,13 @@ interface Route {
 export const crossRoute = (from: Facelets, target: Facelets, cross: Face, random = Math.random): Turn[] =>
   routeTo(positionOf(target, cross), positionOf(from, cross), tableOf(cross), random).turns;
 
+let latest: { goal: Position; table: Uint8Array } | null = null;
+
 function routeTo(goal: Position, start: Position, table: Uint8Array, random: () => number): Route {
   if (start === goal) return { turns: [], isWayBack: false };
-  const toGoal = distancesTo(goal);
+  // While somebody sets up a cross, every wrong turn asks for the same goal again.
+  if (latest?.goal !== goal) latest = { goal, table: distancesTo(goal) };
+  const toGoal = latest.table;
   let route: number[] = [];
   let isBack = true;
   for (let tries = 0; tries < 60; tries++) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { caseById } from '../src/algs/library';
+import { caseById, setById } from '../src/algs/library';
 import { crossLength } from '../src/cross/table';
 import { HOLDS, type Hold } from '../src/cube/geometry';
 import { applyTurn, applyTurns, formatTurn, type Facelets } from '../src/cube/model';
@@ -141,6 +141,30 @@ describe('the analysis of a solve', () => {
     expect(oll.better).toHaveLength(8);
     expect(oll.isClean).toBe(false);
     expect(long.detours[0].line).toBe(oll);
+  });
+
+  it('never calls a way shorter that does only half of the work', () => {
+    // A Sune that runs right into a T permutation, as fast hands turn it. The top never has one colour before the end.
+    const analysis = lookAt([CROSS, ...PAIRS, "R U R' U R U' R' U' R' F R2 U' R' U' R U R' F'"]);
+    check(analysis);
+    expect(analysis.breakdown.steps.at(-1)!.skipped).toBe(true);
+    expect(analysis.lines.at(-1)).toMatchObject({ step: 'oll', better: null });
+    expect(analysis.detours).toEqual([]);
+  });
+
+  it('never says that an algorithm of the app for a pair cost time', () => {
+    let seen = 0;
+    for (const { algs, label } of setById('f2l').cases) {
+      // At ten turns per second and without stops, three turns are already worth a word.
+      const { recording, ends } = solveWith([SHORT_CROSS, ...PAIRS.slice(0, 3), `y ${algs[0]}`, F_SUNE, T_PERM], HOLDS[0], 0);
+      const analysis = look(recording);
+      check(analysis);
+      // If another pair falls into place early, the rest of its turns belongs to this one.
+      if (find(analysis, 'Pair 4').from !== ends[3]) continue;
+      seen++;
+      expect(analysis.detours.filter(({ line }) => line.part === 'Pair 4'), label).toEqual([]);
+    }
+    expect(seen).toBeGreaterThan(30);
   });
 
   it('puts turns together, except where the hands stood still', () => {

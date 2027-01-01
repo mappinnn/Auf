@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { caseById, crossOf, setById } from '../src/algs/library';
-import { HOLDS } from '../src/cube/geometry';
+import { FACES, HOLDS } from '../src/cube/geometry';
 import { invert } from '../src/cube/model';
 import { randomScramble } from '../src/scramble/solver';
 import { breakDown, type Learned } from '../src/timer/breakdown';
@@ -91,6 +91,22 @@ describe('breakdown', () => {
     expect(labels(ja, never)).toBe('Full PLL Ja');
     // An own algorithm for one half counts as well.
     expect(labels(ja, { ...never, algsOf: (item) => (item.id === 'pll2-headlights' ? [ja] : item.algs) })).toBe('PLL Headlights');
+  });
+
+  it('knows every algorithm with every cross, however the top is lined up around it', () => {
+    const never: Learned = { algsOf: ({ algs }) => algs, hasTrained: () => false };
+    for (const hold of FACES.map((up) => HOLDS.find((other) => other.up === up)!)) {
+      // Next to a turn of the bottom, a turn of the top comes first or second, and that makes no difference.
+      for (const name of ['ga', 'gb', 'gc', 'gd', 'v']) {
+        const { algs, label } = caseById(`pll-${name}`)!;
+        for (const before of ['', 'U ', 'U2 ', "U' "]) {
+          for (const after of ['', ' U', ' U2', " U'"]) {
+            const { recording } = solveWith([CROSS, ...PAIRS, F_SUNE, before + algs[0] + after], hold);
+            expect(breakDown(recording, never)!.cases.at(-1)!.algCase.label, `${before}${label}${after}, ${hold.up} on top`).toBe(label);
+          }
+        }
+      }
+    }
   });
 
   it('handles steps that were done by luck', () => {

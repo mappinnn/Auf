@@ -1,18 +1,16 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
-/** Width of the line. */
-const LINE = 0.08;
-/** How far each box stands out, and how much of it can be seen: a clear line, and light that fades around it. */
-const SHELLS = [[LINE, 1], ...Array.from({ length: 11 }, (_, i) => [LINE + 0.026 * (i + 1), 0.105 - 0.008 * i])];
+/** How far each box stands out, and how much of it can be seen: light that fades around the cube. */
+const SHELLS = Array.from({ length: 11 }, (_, i) => [0.106 + 0.026 * i, 0.18 - 0.0136 * i]);
 /** Width of a cube. */
 const CUBE = 2.97;
 const FADE_IN = 0.22;
 const FADE_OUT = 0.12;
 
 /**
- * A line of light around a cube, to say that it is held right. It consists of larger boxes of which only the far sides are
- * drawn, so the cube hides everything but the edge.
+ * A glow around a cube, to say that it is held right. It consists of larger boxes of which only the far sides are drawn,
+ * so the cube hides everything but the edge.
  */
 export class Outline {
   readonly group = new THREE.Group();

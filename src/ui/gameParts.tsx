@@ -1,11 +1,29 @@
+import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { lookOf, LOOKS, stageOf } from '../view/looks';
 import { Tunnel } from '../view/tunnel';
-import { liveView, receiveTurns, type TurnReceiver } from './cube';
+import { cube, liveView, receiveTurns, type TurnReceiver } from './cube';
+import { NoCube } from './drillScreen';
 import { useKeys } from './parts';
 import { playIn } from './scenery';
 
 /** What all games have in common: the tunnel, the clock and the face that fills up. */
+
+/** What a game shows before it starts. Without a cube, there is nothing to explain yet. */
+export function GameTitle({ name, children }: { name: string; children: ComponentChildren }) {
+  return (
+    <div class="game-title">
+      {cube.value ? (
+        <>
+          <h1>{name}</h1>
+          {children}
+        </>
+      ) : (
+        <NoCube />
+      )}
+    </div>
+  );
+}
 
 /**
  * The cube flies through its tunnel as long as the game is on the screen.
@@ -67,7 +85,7 @@ export function Clock({ left, length, bonuses, bonus }: { left(now: number): num
         <b ref={text} />
         {bonuses > 0 && (
           <span class="bonus" key={bonuses}>
-            +{bonus / 1000} s
+            +{bonus / 1000}s
           </span>
         )}
       </p>
@@ -137,7 +155,7 @@ export function Reach({ score, worth, many }: { score: number; worth: number; ma
   const next = LOOKS[stage + 1];
   return (
     <p>
-      You got to {lookOf(stage).name}.{next && ` ${next.name} begins at ${Math.ceil(next.from / worth)} ${many}.`}
+      You reached {lookOf(stage).name}.{next && ` Next: ${next.name}, at ${Math.ceil(next.from / worth)} ${many}.`}
     </p>
   );
 }

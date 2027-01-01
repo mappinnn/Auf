@@ -18,7 +18,7 @@ async function goodbye(): Promise<void> {
   if (isDemo.value) await cube.value?.disconnect();
   if (!isEmpty.value) return void (isLeaving.value = true);
   await leaveGuest();
-  tell('Welcome back. From now on, everything counts for you again.');
+  tell('Guest mode is off. Your own results are back.');
 }
 
 /** Nobody can come as a guest while there is one, or while the demo cube is in use. */
@@ -36,12 +36,12 @@ export function GuestBar() {
     <div class="guest-bar" role="status">
       <Icon name="guest" />
       <p>
-        <b>{name.trim() || 'A guest'} is solving.</b> <span>Nothing here counts for you.</span>
+        <b>Guest mode</b> <span>These results stay separate from yours.</span>
       </p>
       <input
         type="text"
-        aria-label="Name of your guest"
-        placeholder="Name of your guest"
+        aria-label="Guest's name"
+        placeholder="Guest's name"
         maxLength={24}
         spellcheck={false}
         value={name}
@@ -49,8 +49,10 @@ export function GuestBar() {
         onBlur={() => renameGuest(name.trim())}
         onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()}
       />
-      <button type="button" onClick={() => void goodbye()}>
-        Back to me
+      <button type="button" aria-label="End guest mode" onClick={() => void goodbye()}>
+        <span>
+          End<span class="on-wide"> guest mode</span>
+        </span>
       </button>
     </div>
   );
@@ -80,7 +82,7 @@ function Goodbye() {
   return (
     <Dialog
       class="goodbye"
-      title={guest.value!.name.trim() ? `Thanks, ${guestName()}` : 'Thanks for solving'}
+      title={guest.value!.name.trim() ? `Thanks, ${guestName()}` : 'End guest mode?'}
       onClose={close}
       footer={
         <>
@@ -90,17 +92,17 @@ function Goodbye() {
             onClick={() =>
               void leave(
                 chosen.length ? { solves: chosen } : undefined,
-                chosen.length ? `Welcome back. ${count(chosen.length, 'solve')} moved to your statistics.` : 'Welcome back. From now on, everything counts for you again.',
+                chosen.length ? `Guest mode is off. ${count(chosen.length, 'solve')} moved to your results.` : 'Guest mode is off. Your own results are back.',
               )
             }
           >
-            {chosen.length ? `Back to me, with ${count(chosen.length, 'solve')}` : 'Back to me'}
+            {chosen.length ? `End and keep ${count(chosen.length, 'solve')}` : 'End guest mode'}
           </button>
           <button type="button" onClick={close}>
-            Go on as guest
+            Stay in guest mode
           </button>
-          <button type="button" class="link push" onClick={() => void leave(guestData(), 'Welcome back. All of these results are yours now.')}>
-            It was all me, keep everything
+          <button type="button" class="link push" onClick={() => void leave(guestData(), 'Guest mode is off. All results are yours now.')}>
+            Keep everything
           </button>
         </>
       }
@@ -109,7 +111,7 @@ function Goodbye() {
       {solves.value.length > 0 && (
         <section>
           <h3>Was one of these yours?</h3>
-          <p class="muted">Tick the solves that you did yourself. They move over to your statistics.</p>
+          <p class="muted">Select your own solves to move them to your results.</p>
           <ul class="guest-solves">
             {[...solves.value].reverse().map((solve) => (
               <li key={solve.id}>
@@ -140,8 +142,8 @@ function Comparison({ theirs, own }: { theirs: Solve[]; own: Solve[] }) {
           {away === 0
             ? 'Your best solves are equally fast.'
             : isFaster
-              ? `${guestName()} beat your best solve by ${formatTime(away)} seconds.`
-              : `${guestName()} was ${formatTime(away)} seconds away from your best solve.`}
+              ? `${guestName()} beat your best solve by ${formatTime(away)}.`
+              : `${guestName()} was ${formatTime(away)} behind your best solve.`}
         </p>
       )}
       <table class="numbers">
@@ -178,12 +180,12 @@ function Comparison({ theirs, own }: { theirs: Solve[]; own: Solve[] }) {
 function Others({ left }: { left: number }) {
   const { attempts, crosses, guided, tactics, games } = guestData();
   const parts = [
-    ...(attempts.length ? [count(attempts.length, 'trained case')] : []),
+    ...(attempts.length ? [count(attempts.length, 'attempt')] : []),
     ...(crosses.length ? [`${crosses.length} ${crosses.length === 1 ? 'cross' : 'crosses'}`] : []),
     ...(guided.length ? [count(guided.length, 'guided solve')] : []),
     ...(tactics.length ? [count(tactics.length, 'puzzle')] : []),
     ...(games.length ? [count(games.length, 'round')] : []),
   ];
-  const all = [...(left ? [`${left === solves.value.length ? (left === 1 ? 'this' : 'these') : 'the other'} ${left === 1 ? 'solve' : 'solves'}`] : []), ...parts, 'the settings from this time'];
-  return <p class="muted">Gone when you are back: {listOf(all)}.</p>;
+  const all = [...(left ? [`${left === solves.value.length ? (left === 1 ? 'this' : 'these') : 'the other'} ${left === 1 ? 'solve' : 'solves'}`] : []), ...parts, "your guest's settings"];
+  return <p class="muted">This will be deleted: {listOf(all)}.</p>;
 }

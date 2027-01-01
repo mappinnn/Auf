@@ -1,9 +1,9 @@
-import type { ComponentChildren } from 'preact';
 import type { Hold } from '../cube/geometry';
+import { describeMove, explainLetters } from '../cube/letters';
 import { formatTurn, type Turn } from '../cube/model';
 import type { ScrambleTracker } from '../scramble/tracker';
 import type { GuideStep } from '../train/guide';
-import { asSeenBy, FACE_NAMES } from '../train/setup';
+import { asSeenBy } from '../train/setup';
 
 type TileState = 'done' | 'next' | 'undo' | 'undo next' | '';
 
@@ -63,20 +63,11 @@ export function TurnList({ turns, hold, label, done = 0 }: { turns: Turn[]; hold
 /** "Turn the right side clockwise". */
 export function describeTurn(turn: Turn, hold: Hold): string {
   const { face, amount } = asSeenBy(hold, turn);
-  const way = amount === 2 ? 'halfway round' : amount === 1 ? 'clockwise' : 'counterclockwise';
-  return `Turn the ${FACE_NAMES[face]} ${way}`;
+  return `Turn ${describeMove({ name: face, amount })}`;
 }
 
-/** What to do after a wrong turn, in words. */
-export function UndoHint({ fix, hold, then }: { fix: Turn[]; hold: Hold; then: ComponentChildren }) {
-  const [first] = fix;
-  return (
-    <>
-      <strong>Wrong turn.</strong> {describeTurn(first, hold)} ({formatTurn(asSeenBy(hold, first))})
-      {fix.length > 1 ? `, then ${fix.length - 1} more to undo.` : `, ${then}`}
-    </>
-  );
-}
+/** What the next letters of an algorithm mean, for somebody who hasn't seen many. */
+export const Letters = ({ steps }: { steps: GuideStep[] }) => <>{explainLetters(steps.filter(({ state }) => state === 'next').map(({ text }) => text))}</>;
 
 /** An algorithm that shows how far the cube has got in it. */
 export function AlgSteps({ steps, fix, hold, label = 'Algorithm' }: { steps: GuideStep[]; fix: Turn[]; hold: Hold; label?: string }) {

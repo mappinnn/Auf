@@ -83,8 +83,11 @@ function measure(grid: Float32Array, lines: number, line: number, length: number
   }
 }
 
+/** They stay the same, so the next game doesn't have to wait for them. */
+let drawn: Uint8Array<ArrayBuffer> | null = null;
+
 /** Saves the distance to the edge instead of the letters themselves, so they are sharp at any size and can have edges. */
-function drawLetters(): THREE.DataTexture {
+function measureLetters(): Uint8Array<ArrayBuffer> {
   const pixels = writeNames();
   const outside = new Float32Array(WIDTH * HEIGHT);
   const inside = new Float32Array(WIDTH * HEIGHT);
@@ -106,6 +109,13 @@ function drawLetters(): THREE.DataTexture {
       data[(HEIGHT - 1 - y) * WIDTH + x] = Math.round(127.5 * (1 + THREE.MathUtils.clamp(distance / SPREAD, -1, 1)));
     }
   }
+  return data;
+}
+
+function drawLetters(): THREE.DataTexture {
+  const data = drawn ?? measureLetters();
+  // Before the font is there, they look different.
+  if (document.fonts.check("700 20px 'Archivo Variable'")) drawn = data;
   const texture = new THREE.DataTexture(data, WIDTH, HEIGHT, THREE.RedFormat);
   texture.minFilter = THREE.LinearMipmapLinearFilter;
   texture.magFilter = THREE.LinearFilter;

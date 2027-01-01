@@ -36,16 +36,19 @@ export function daysAgo(date: string): string {
   return days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`;
 }
 
-/** "40 s", "12 min", "2 h" or "1 h 5 min". */
+/** "40s", "12 min", "2 h" or "1 h 5 min". */
 export function practiceTime(ms: number): string {
-  if (Math.round(ms / 1000) < 60) return `${Math.round(ms / 1000)} s`;
+  if (Math.round(ms / 1000) < 60) return `${Math.round(ms / 1000)}s`;
   const minutes = Math.round(ms / 60_000);
   const [hours, rest] = [Math.floor(minutes / 60), minutes % 60];
   return hours ? `${hours} h${rest ? ` ${rest} min` : ''}` : `${rest} min`;
 }
 
-/** "18.4 s". */
-export const inSeconds = (ms: number): string => `${(ms / 1000).toFixed(1)} s`;
+/** "12,350". */
+export const inThousands = (number: number): string => Math.round(number).toLocaleString('en');
+
+/** "18.4s". */
+export const inSeconds = (ms: number): string => `${(ms / 1000).toFixed(1)}s`;
 
 /** "0:42" or "3:05", for something that goes on for as long as possible. */
 export function lasting(ms: number): string {
@@ -53,22 +56,22 @@ export function lasting(ms: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
-/** "12 s", "12.5 s" or "1:05", as exact as the distance between two such labels needs it. */
+/** "12s", "12.5s" or "1:05", as exact as the distance between two such labels needs it. */
 export function axisTime(ms: number, step: number): string {
   const digits = step % 1000 === 0 ? 0 : step % 100 === 0 ? 1 : 2;
   const seconds = Number((ms / 1000).toFixed(digits));
-  if (seconds < 60) return `${seconds.toFixed(digits)} s`;
+  if (seconds < 60) return `${seconds.toFixed(digits)}s`;
   const minutes = Math.floor(seconds / 60);
   return `${minutes}:${(seconds - minutes * 60).toFixed(digits).padStart(digits ? digits + 3 : 2, '0')}`;
 }
 
-/** "a second" or "0.3 s", for how long a stop is at least. */
+/** "a second" or "0.3s", for how long a stop is at least. */
 export const shortStop = (ms: number): string => (ms === 1000 ? 'a second' : axisTime(ms, 100));
 
 export const capital = (text: string): string => text[0].toUpperCase() + text.slice(1);
 
-/** "0.4 s faster", or null if nobody would notice. */
+/** "0.4s faster", or null if nobody would notice. */
 export function describeChange(change: number): string | null {
   if (Math.abs(change) < 50) return null;
-  return `${(Math.abs(change) / 1000).toFixed(1)} s ${change < 0 ? 'faster' : 'slower'}`;
+  return `${(Math.abs(change) / 1000).toFixed(1)}s ${change < 0 ? 'faster' : 'slower'}`;
 }

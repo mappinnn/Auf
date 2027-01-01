@@ -19,7 +19,6 @@ import { scrambler } from './timer';
 
 /** Puzzles, one after the other. */
 export interface TacticRun {
-  id: string;
   /** Null while the next one is on its way. */
   puzzle: Puzzle | null;
   /** The try whose puzzle is on its way, if it isn't a new one. */
@@ -61,7 +60,6 @@ export const leftToday = computed(() => Math.max(0, DAILY - triesToday.value.len
 export const streak = computed(() => streakOf(tactics.value, practiceDay.value));
 
 const newRun = (): TacticRun => ({
-  id: crypto.randomUUID(),
   puzzle: null,
   wanted: null,
   isReplay: false,

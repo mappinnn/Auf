@@ -166,30 +166,27 @@ export function buildQueue(caseIds: string[], cards: ReadonlyMap<string, Card>, 
 const LEARN_AHEAD = 20 * MINUTE;
 
 /**
- * Picks the next case: learning cards whose time has come, then due and new ones mixed. Avoids asking
- * the same case twice in a row. Null if everything is done for now.
+ * Picks the next case: learning cards whose time has come, then due ones, and new ones only when nothing is due any
+ * more. After a break, there is enough to catch up with. Avoids asking the same case twice in a row. Null if everything is done for now.
  */
 export function pickNext(queue: Queue, last: string | null, now: number, random = Math.random): string | null {
   const ready = queue.learning.find((card) => card.due <= now && card.caseId !== last);
   if (ready) return ready.caseId;
 
   const due = queue.due.filter((card) => card.caseId !== last);
-  const fresh = queue.fresh.filter((id) => id !== last);
-  if (due.length || fresh.length) {
-    const takeFresh = random() * (due.length + fresh.length) < fresh.length;
-    if (takeFresh) return fresh[0];
-    return due[Math.floor(random() * due.length)].caseId;
-  }
+  if (due.length) return due[Math.floor(random() * due.length)].caseId;
+  const fresh = queue.fresh.find((id) => id !== last);
+  if (fresh) return fresh;
 
   const ahead = queue.learning.filter((card) => card.due <= now + LEARN_AHEAD);
   return (ahead.find((card) => card.caseId !== last) ?? ahead[0])?.caseId ?? null;
 }
 
-/** "in 10 minutes", "tomorrow", "in 12 days". */
+/** "today", "in 10 minutes", "tomorrow", "in 12 days". */
 export function describeDue(card: Card, now: number): string {
   if (card.state === 'learning') {
     const minutes = Math.round((card.due - now) / MINUTE);
-    return minutes <= 0 ? 'now' : minutes === 1 ? 'in 1 minute' : `in ${minutes} minutes`;
+    return minutes <= 0 ? 'today' : minutes === 1 ? 'in 1 minute' : `in ${minutes} minutes`;
   }
   const days = dayOf(card.due) - dayOf(now);
   if (days <= 0) return 'today';

@@ -19,7 +19,7 @@ export const NAMES = {
   /** Whatever is trained at the moment, and its report afterwards. */
   'train/now': 'Training',
   review: 'Review',
-  'review/deck': 'Your deck',
+  'review/deck': 'Cases in your reviews',
   'review/now': 'Review',
   games: 'Games',
   'games/turn-tide': 'Turn Tide',

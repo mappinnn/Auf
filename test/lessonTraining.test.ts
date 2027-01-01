@@ -78,6 +78,26 @@ describe('learning an algorithm in parts', () => {
     expect(app.store.attempts.value).toEqual([]);
   }, 60_000);
 
+  it('shows a pair with a grey last layer until the lesson is left', async () => {
+    const { app, page, run, now, leave } = await open('grey', ['f2l-1', 'pll-t']);
+    const look = vi.spyOn(app.cube.liveView().view, 'highlight');
+    await run();
+    await wait(PAUSE);
+    expect(now().last).toBe('right');
+    expect(look.mock.calls.length).toBeGreaterThan(0);
+    for (const [pieces] of look.mock.calls) {
+      expect(pieces).toHaveLength(12);
+      expect(pieces!.flat()).not.toContain('D');
+    }
+    leave();
+    expect(look.mock.lastCall![0]).toBeNull();
+    page.endLessons();
+    page.learnCases(['pll-t']);
+    app.cube.receiveTurns(page.lessonReceiver);
+    await run();
+    expect(look.mock.lastCall![0]).toBeNull();
+  });
+
   it('helps after a wrong turn, but only somebody who needs it', async () => {
     const { app, now, run, turns, turn, drill } = await open('wrong', ['pll-t']);
     await run();

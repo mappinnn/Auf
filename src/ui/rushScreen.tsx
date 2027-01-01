@@ -1,12 +1,14 @@
+import type { Stage } from '../cube/stages';
 import { games, settings } from '../data/store';
 import { slowCases, type SlowCase } from '../game/cases';
 import { rushRounds } from '../game/pace';
-import { BONUS, LENGTH } from '../game/rush';
+import { BONUS, LENGTH, ROW } from '../game/rush';
+import { CasesChoice, hasKinds, KindChoice } from './caseChoices';
 import { CasePicture } from './casePicture';
-import { cube, notice } from './cube';
-import { GOALS, NoCube, SignButton } from './drillScreen';
-import { Clock, describeScore, FaceMeter, Flashes, LookName, MusicButtons, Reach, Score, useTunnel } from './gameParts';
-import { HoldHint } from './holdHint';
+import { cube, lost, notice } from './cube';
+import { GOALS, SignButton } from './drillScreen';
+import { Clock, describeScore, FaceMeter, Flashes, GameTitle, LookName, MusicButtons, Reach, Score, useTunnel } from './gameParts';
+import { HoldNote, useHold } from './holdHint';
 import { leaveButton, LiveCube } from './parts';
 import { anotherSong, raceSong, toggleSong } from './raceMusic';
 import { drill, endRush, go, leaveRush, POINTS, restart, reveal, rushCases, rushReceiver, skip, toggleDetails, watchRush } from './rush';
@@ -17,10 +19,11 @@ import { showCase } from './windows';
 /** The cases have to be easy to see, and nothing else is as important. */
 const SIZE = 1.24;
 
-/** Last layer cases come flying through the tunnel, one after the other. */
+/** Cases come flying through the tunnel, one after the other. */
 export function RushScreen() {
   const { round, countdown } = watchRush();
   useTunnel(rushReceiver, leaveRush, go, SIZE);
+  useHold(round.phase === 'ready' ? drill.hold : null);
   const isOver = round.phase === 'over';
   return (
     <main class="game rush" onClick={leaveButton} data-phase={countdown === null ? round.phase : 'play'}>
@@ -28,7 +31,6 @@ export function RushScreen() {
       {!isOver && <div class="shade" />}
       <Flashes full={round.score} miss={round.mistakes + round.missed.length} />
       {round.phase === 'play' && <Numbers />}
-      {cube.value && round.phase === 'ready' && <HoldHint {...drill.hold} />}
       {countdown !== null && (
         <p class="countdown" role="status" key={countdown}>
           {countdown}
@@ -44,21 +46,16 @@ export function RushScreen() {
 }
 
 function Welcome() {
-  if (!cube.value) {
-    return (
-      <div class="game-title">
-        <NoCube />
-      </div>
-    );
-  }
+  const { set } = watchRush();
   return (
-    <div class="game-title">
-      <h1>Case Rush</h1>
+    <GameTitle name="Case Rush">
       <p>
-        As many last layer cases as you can in {LENGTH / 1000} seconds. Pretend that your cube looks like the one on the screen, and
-        hold it like this for every case.
+        As many {set === 'f2l' ? 'pairs' : 'cases'} as you can in {LENGTH / 1000} seconds. Pretend that your cube looks like the one on the screen.
       </p>
-    </div>
+      <p class="how-to-hold" role="status">
+        <HoldNote {...drill.hold}>Start whenever you like.</HoldNote>
+      </p>
+    </GameTitle>
   );
 }
 
@@ -68,28 +65,41 @@ function Numbers() {
     <>
       <Score score={round.score} best={best} one="case" many="cases" />
       <LookName points={round.score * POINTS} />
-      <FaceMeter streak={round.streak} invitation="Fill the face" />
+      <FaceMeter streak={round.streak} invitation={`${ROW} in a row: +${BONUS / 1000}s`} />
       <Clock left={(now) => round.left(now)} length={LENGTH} bonuses={round.rows} bonus={BONUS} />
     </>
   );
 }
+
+/** On a phone, a second line would cover the slot. */
+const goalOf = (stage: Stage) => (stage === 'f2l' ? 'Put in the missing pair' : GOALS[stage]);
 
 /** What to do, and how to ask for something without letting go of the cube. */
 function Below() {
   const { round, countdown, note } = watchRush();
   const { phase, revealed, guide, started, knowsSides, isLost, asking } = drill;
   const isCase = round.phase === 'play' && phase === 'case' && !!round.current;
+  const isOffTheWay = isCase && revealed && isLost && !asking;
   return (
     <footer>
       <div class="rush-task" role="status">
-        {isCase && revealed ? (
-          <AlgSteps steps={guide!.steps} fix={isLost || asking ? [] : guide!.fix} hold={guide!.currentHold} />
+        {isCase && revealed && !isOffTheWay ? (
+          <AlgSteps steps={guide!.steps} fix={asking ? [] : guide!.fix} hold={guide!.currentHold} />
         ) : (
-          isCase && <h2>{round.isOvertime(performance.now()) ? 'Time is up. Finish this one!' : GOALS[round.current!.stage]}</h2>
+          isCase && <h2>{round.isOvertime(performance.now()) ? 'Time is up. Finish this one!' : goalOf(round.current!.stage)}</h2>
         )}
         {/* It keeps its place, so that nothing jumps. */}
-        {round.phase === 'play' ? <p>{note}</p> : <p>{notice.value}</p>}
+        {round.phase === 'play' ? <p>{note || (isOffTheWay && 'That went far from the algorithm. Start again with D4.')}</p> : <p>{notice.value || lost.value}</p>}
       </div>
+      {round.phase === 'ready' && countdown === null && cube.value && (
+        <div class="rush-cases">
+          <div>
+            <CasesChoice />
+            <kbd title="Turn the front halfway round for the next one">F2</kbd>
+          </div>
+          {hasKinds.value && <KindChoice />}
+        </div>
+      )}
       <div class="actions">
         {isCase ? (
           <>
@@ -161,7 +171,7 @@ function Result() {
       {slow.length > 0 && (
         <div class="worst">
           <SlowCases list={slow} />
-          <p>The next round has more of {slow.length === 1 ? 'it' : 'them'}.</p>
+          <p>This counts your latest rounds. The next one has more of {slow.length === 1 ? 'it' : 'them'}.</p>
         </div>
       )}
       {/* While the hands are still turning, commands don't count yet. */}
@@ -188,7 +198,7 @@ function Result() {
 export function SlowCases({ list }: { list: SlowCase[] }) {
   return (
     <>
-      <h2>{list.length === 1 ? 'The case that costs' : 'The cases that cost'} you the most</h2>
+      <h2>{list.length === 1 ? 'Your slowest case' : 'Your slowest cases'}</h2>
       <ol class="worst-cases">
         {list.map(({ item, time, missed }) => (
           <li key={item.id}>

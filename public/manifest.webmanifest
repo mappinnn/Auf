@@ -1,7 +1,7 @@
 {
   "name": "Auf",
   "short_name": "Auf",
-  "description": "Timer and algorithm trainer for a Bluetooth cube",
+  "description": "Speedcubing timer and trainer for smart cubes",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#1b1f22",

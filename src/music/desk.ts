@@ -1,6 +1,6 @@
 import { SIXTEENTHS } from './notation';
-import { Sheet, type Hit } from './sheet';
-import { isRace, type Channel, type Song, type Trick } from './song';
+import type { Hit, Sheet } from './sheet';
+import { isRace, type Channel, type Trick } from './song';
 import { bothSides, clamp, count, fade, Filter, filter, RATE, withSeed, type Mono, type Stereo } from './sounds/basics';
 import { roomOf, type RoomName } from './sounds/rooms';
 
@@ -13,36 +13,21 @@ const both = (length: number): Stereo => [new Float32Array(length), new Float32A
 
 /** Mixes a song, one bar at a time. A bar comes with everything that still sounds after it. */
 export class Desk {
-  readonly sheet: Sheet;
-
-  constructor(
-    readonly song: Song,
-    isHalf = false,
-  ) {
-    this.sheet = new Sheet(song, isHalf);
-  }
+  constructor(private readonly sheet: Sheet) {}
 
   /**
    * @param pace how much faster than written it is
    * @param isSplit whether the tune comes for itself, after everything else
+   * @param all what sounds in every bar, if that isn't what is written
    */
-  bar(bar: number, pace: number, isSplit: boolean): Stereo[] {
-    const { song } = this;
-    const hits = this.sheet.hits[bar] ?? [];
+  bar(bar: number, pace: number, isSplit: boolean, all: Hit[][] = this.sheet.hits): Stereo[] {
+    const { song } = this.sheet;
+    const hits = all[bar] ?? [];
     const names = Object.keys(song.channels).filter((name) => hits.some(({ channel }) => channel === name));
     const [tune, band] = [names.filter((name) => song.channels[name].isTune), names.filter((name) => !song.channels[name].isTune)];
     const growth = isRace(song) ? -(song.growth ?? 0) * Math.max(0, 1 - bar / song.end) : 0;
     const gain = decibels(song.gain + growth);
-    return (isSplit ? [band, tune] : [names]).map((group) => this.mix(hits.filter(({ channel }) => group.includes(channel)), bar, pace, gain));
-  }
-
-  /** What a turn sounds like in a song for Turn Tide. */
-  turn(key: number): Stereo {
-    const { song } = this;
-    if (isRace(song)) throw new Error(`Nobody turns to ${song.name}`);
-    const { channel, make } = song.turn;
-    const hit: Hit = { channel, bar: 0, step: 0, late: 0, volume: 1, pan: 0, take: () => make(key), seed: key };
-    return this.mix([hit], 0, 1, decibels(song.gain), true);
+    return (isSplit ? [band, tune] : [names]).map((group) => this.mix(hits.filter(({ channel }) => group.includes(channel)), all, bar, pace, gain));
   }
 
   /** Seconds from the start of a bar to another place. */
@@ -50,8 +35,8 @@ export class Desk {
     return this.sheet.secondsAt(from, bar, step) / pace;
   }
 
-  private mix(hits: Hit[], bar: number, pace: number, gain: number, isAlone = false): Stereo {
-    const { channels } = this.song;
+  private mix(hits: Hit[], all: Hit[][], bar: number, pace: number, gain: number): Stereo {
+    const { channels } = this.sheet.song;
     const sixteenth = this.at(bar, bar, 1, pace);
     const sounds = hits.map((hit) => {
       const start = this.at(bar, bar, hit.step, pace);
@@ -76,8 +61,8 @@ export class Desk {
           data[1][from + i] += right[i] * r;
         }
       }
-      if (channel.cut && !isAlone) this.cut(data, channel.cut, bar);
-      this.level(data, channel, gain * decibels(channel.gain), bar, pace, isAlone);
+      if (channel.cut) this.cut(data, channel.cut, bar);
+      this.level(data, channel, all, gain * decibels(channel.gain), bar, pace);
       if (channel.echo) this.echo(data, channel.echo, sixteenth);
       for (const [room, amount] of Object.entries(channel.rooms ?? {}) as [RoomName, number][]) {
         const sent = rooms.get(room) ?? both(dry);
@@ -88,12 +73,12 @@ export class Desk {
       for (const i of [0, 1]) for (let j = 0; j < dry; j++) to[i][j] += data[i][j];
     }
 
-    const all = both(dry + Math.max(0, ...[...rooms.keys()].map((name) => roomOf(name).length)));
-    out.forEach((side, i) => all[i].set(side));
-    for (const [name, sent] of rooms) roomOf(name).play(sent, all);
-    if (!isAlone) for (const trick of this.sheet.tricks) this.trick(all, trick, bar, pace);
-    above.forEach((side, i) => side.forEach((x, j) => (all[i][j] += x)));
-    return trim(all);
+    const mixed = both(dry + Math.max(0, ...[...rooms.keys()].map((name) => roomOf(name).length)));
+    out.forEach((side, i) => mixed[i].set(side));
+    for (const [name, sent] of rooms) roomOf(name).play(sent, mixed);
+    for (const trick of this.sheet.tricks) this.trick(mixed, trick, bar, pace);
+    above.forEach((side, i) => side.forEach((x, j) => (mixed[i][j] += x)));
+    return trim(mixed);
   }
 
   /** Moves the filter of a channel while the bar goes on. */
@@ -118,13 +103,13 @@ export class Desk {
   }
 
   /** How loud a channel is, also while it makes room for another one. */
-  private level(data: Stereo, { duck }: Channel, gain: number, bar: number, pace: number, isAlone: boolean): void {
+  private level(data: Stereo, { duck }: Channel, all: Hit[][], gain: number, bar: number, pace: number): void {
     const long = data[0].length;
     const levels = new Float32Array(long).fill(gain);
-    if (duck && !isAlone) {
+    if (duck) {
       const fall = count(duck.seconds);
-      for (let b = bar; b < this.sheet.hits.length && this.at(bar, b, 0, pace) * RATE < long; b++) {
-        for (const hit of this.sheet.hits[b] ?? []) {
+      for (let b = bar; b < all.length && this.at(bar, b, 0, pace) * RATE < long; b++) {
+        for (const hit of all[b] ?? []) {
           if (hit.channel !== duck.under) continue;
           const from = count(this.at(bar, b, hit.step, pace) + hit.late - 0.004);
           const depth = duck.depth * Math.min(1, hit.volume * 1.15);

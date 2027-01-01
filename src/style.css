@@ -15,9 +15,10 @@
   --go: #0a763b;
   /* The line around a cube that is held right */
   --held: #17b160;
-  --warn: #a34700;
-  --warn-soft: #fdf0e4;
-  --low: #d92f25;
+  --low: #cf2b21;
+  /* What went wrong */
+  --warn: var(--low);
+  --warn-soft: #fdeceb;
   --data: #6a4ce2;
   --on-data: #ffffff;
   --trend: #5534c4;
@@ -39,7 +40,9 @@
   --radius: 10px;
   --top: 64px;
   --bar: 0px;
-  color-scheme: light dark;
+  /* A message above the page. */
+  --note: 0px;
+  color-scheme: light;
   font-family: 'Archivo Variable', system-ui, sans-serif;
   font-size: 16px;
   line-height: 1.45;
@@ -52,43 +55,61 @@
   scrollbar-color: color-mix(in srgb, var(--muted) 45%, transparent) transparent;
 }
 
+/* Blue instead of green for what is right, because next to red, green looks the same to many people. */
+:root[data-color-blind] {
+  --go: #0b5fc0;
+  --held: #2b86f0;
+}
+
+/* Until view/mode.ts has found out how the page should look, there is hardly anything to see. */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-mode]) {
     --ground: #131618;
-    --surface: #1d2124;
-    --raised: #282d31;
     --ink: #eef1f2;
-    --muted: #a3adb3;
-    --line: #333a3f;
-    --grid: #2a3034;
-    --go: #4bd388;
-    --held: #4bd388;
-    --warn: #ffab5e;
-    --warn-soft: #3d2f22;
-    --low: #ff5c50;
-    --data: #8f7bea;
-    --on-data: #15191c;
-    --trend: #b7aaf6;
-    --curve: #9d8bf0;
-    --single: #7b6acb;
-    --glow: 0.38;
-    --cross: #5b46b8;
-    --corners: #7560d6;
-    --f2l: #7660da;
-    --middle: #8e7ae6;
-    --oll: #a698f2;
-    --pll: #d3ccfb;
-    --on-first: #ffffff;
-    --on-last: #15191c;
-    --cube: #0c0e10;
-    --blank: #5d676e;
-    --pressed: #4a545b;
-    --shadow: 0 8px 28px rgb(0 0 0 / 0.5);
-    --mat: #191d1f;
-    --mat-light: #282e32;
-    --stand: rgb(0 0 0 / 0.62);
-    --edge: inset 0 1px 0 rgb(255 255 255 / 0.045);
+    color-scheme: dark;
   }
+}
+
+:root[data-mode='dark'] {
+  --ground: #131618;
+  --surface: #1d2124;
+  --raised: #282d31;
+  --ink: #eef1f2;
+  --muted: #a3adb3;
+  --line: #333a3f;
+  --grid: #2a3034;
+  --go: #4bd388;
+  --held: #4bd388;
+  --low: #ff5c50;
+  --warn-soft: #3a2020;
+  --data: #8f7bea;
+  --on-data: #15191c;
+  --trend: #b7aaf6;
+  --curve: #9d8bf0;
+  --single: #7b6acb;
+  --glow: 0.38;
+  --cross: #5b46b8;
+  --corners: #7560d6;
+  --f2l: #7660da;
+  --middle: #8e7ae6;
+  --oll: #a698f2;
+  --pll: #d3ccfb;
+  --on-first: #ffffff;
+  --on-last: #15191c;
+  --cube: #0c0e10;
+  --blank: #5d676e;
+  --pressed: #4a545b;
+  --shadow: 0 8px 28px rgb(0 0 0 / 0.5);
+  --mat: #191d1f;
+  --mat-light: #282e32;
+  --stand: rgb(0 0 0 / 0.62);
+  --edge: inset 0 1px 0 rgb(255 255 255 / 0.045);
+  color-scheme: dark;
+}
+
+:root[data-mode='dark'][data-color-blind] {
+  --go: #74b4ff;
+  --held: #74b4ff;
 }
 
 * {
@@ -180,7 +201,8 @@ b {
 
 button,
 input,
-select {
+select,
+textarea {
   font: inherit;
   color: inherit;
 }
@@ -294,6 +316,18 @@ select {
   border-radius: var(--radius);
   background: transparent;
   max-width: 100%;
+}
+
+textarea {
+  display: block;
+  width: 100%;
+  min-height: 9rem;
+  max-height: 40dvh;
+  padding: 10px 12px;
+  border: 1px solid var(--muted);
+  border-radius: var(--radius);
+  background: transparent;
+  resize: vertical;
 }
 
 select option {
@@ -468,12 +502,29 @@ label.check {
   font-weight: 550;
 }
 
+div:is(.banner, .notice) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 12px;
+}
+
+/* Below it, the buttons of the timer still have to be in the window. */
+.app:has(> :is(.banner, .notice)) {
+  --note: 44px;
+}
+
+.app:has(> div.notice) {
+  --note: 61px;
+}
+
 /* Timer and drill: hands on the cube, so everything is big and stays where it is */
 
 .workspace {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 340px;
-  height: calc(100dvh - var(--top) - var(--bar));
+  height: calc(100dvh - var(--top) - var(--bar) - var(--note));
   gap: 16px;
   padding: 0 16px 16px;
 }
@@ -544,6 +595,64 @@ label.check {
   padding: 14px 20px;
 }
 
+/* The three times that matter, in a column next to the clock or in a row below it */
+.results {
+  display: grid;
+  gap: 8px;
+}
+
+.results > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.results dt {
+  color: var(--muted);
+}
+
+.results dd {
+  font-size: 1.125rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The best one stands out a little. */
+.results > [data-best='true'] {
+  margin: -5px -10px;
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--data) 10%, transparent);
+}
+
+.results > [data-best='true'] :is(dt, dd) {
+  color: color-mix(in srgb, var(--data) 82%, var(--ink));
+}
+
+@media (max-width: 860px) {
+  .results {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .results > div,
+  .results > [data-best='true'] {
+    display: grid;
+    /* The numbers stay in one line when a name needs two. */
+    align-content: end;
+    justify-content: center;
+    justify-items: center;
+    margin: 0;
+    padding: 5px 2px;
+    line-height: 1.3;
+  }
+
+  .results dt {
+    font-size: 0.8125rem;
+    text-align: center;
+    text-wrap: balance;
+  }
+}
+
 .workspace .list {
   flex: 1;
   min-height: 0;
@@ -555,7 +664,8 @@ label.check {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  /* If it doesn't fit, the first row stays in sight. */
+  justify-content: safe center;
   gap: 12px;
   width: 100%;
   min-height: 164px;
@@ -564,6 +674,18 @@ label.check {
 .drill .strip {
   justify-content: flex-start;
   min-height: 190px;
+}
+
+@media (min-width: 861px) and (min-height: 521px) {
+  /* One more line below the cube must not make it smaller. */
+  .tactic .hint {
+    min-height: 3em;
+  }
+
+  /* The steps of a last layer are above the case. */
+  .drill[data-layer='true'] .strip {
+    gap: 9px;
+  }
 }
 
 .drill .guided {
@@ -614,8 +736,7 @@ label.check {
   opacity: 0.32;
 }
 
-.turns li.next:not(.undo-group),
-.undo-group li.next {
+.turns li.next:not(.undo-group) {
   border-color: transparent;
   background: var(--ink);
   color: var(--ground);
@@ -636,8 +757,9 @@ label.check {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: -7px 2px;
-  padding: 6px 6px 6px 12px;
+  /* As high as the tiles next to it, with 3 px on both sides. */
+  margin: -4px 2px;
+  padding: 3px 6px 3px 12px;
   border: 1px dashed var(--warn);
   border-radius: 12px;
   background: var(--warn-soft);
@@ -651,11 +773,14 @@ label.check {
 
 .undo-group ol {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 
-.undo-group li.next {
+:is(.turns, .alg-steps) .undo-group li.next {
+  border-color: transparent;
   background: var(--warn);
+  color: var(--ground);
 }
 
 .turns.off > li:not(.undo-group, .done) {
@@ -669,11 +794,17 @@ label.check {
   padding: 20px 0 8px;
 }
 
+.welcome p {
+  max-width: 34rem;
+  text-wrap: balance;
+}
+
 .welcome .actions {
   margin-top: 6px;
 }
 
 .guided {
+  display: flex;
   flex-direction: row;
   gap: 20px;
   text-align: left;
@@ -682,6 +813,7 @@ label.check {
 .guided > div {
   display: grid;
   gap: 8px;
+  min-width: 0;
 }
 
 .alg-steps {
@@ -879,6 +1011,17 @@ label.check {
   text-wrap: balance;
 }
 
+/* There is little to read before and during a solve, but the cube doesn't get bigger because of that. */
+.workspace:not(.drill):is([data-phase='ready'], [data-phase='solving']) .hint {
+  min-height: 3em;
+}
+
+@media (max-width: 480px) {
+  .workspace:not(.drill):is([data-phase='ready'], [data-phase='solving']) .hint {
+    min-height: 4.5em;
+  }
+}
+
 .hint .new-best {
   display: inline-block;
   margin: -3px 4px 5px;
@@ -928,10 +1071,11 @@ aside {
 /* Breakdown of a solve */
 
 .breakdown {
+  --column-line: 4px;
   display: grid;
-  gap: 10px;
   width: min(100%, 600px);
   margin-bottom: 18px;
+  container-type: inline-size;
 }
 
 .step-bar {
@@ -982,32 +1126,95 @@ aside {
   background: var(--step);
 }
 
+:is(.step-bar span, .step-lines path, .breakdown li, .breakdown-table tr) {
+  transition: opacity 0.12s;
+}
+
+[data-step].aside {
+  opacity: 0.3;
+}
+
+/* Every line ends in the middle of the one that its column has on the left. */
+.step-lines {
+  display: block;
+  width: 100%;
+  height: 20px;
+  overflow: visible;
+  transform: translateX(calc(var(--column-line) / 2));
+}
+
+.step-lines path {
+  fill: none;
+  stroke: var(--step);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+/* The columns share their rows, so that the times stay in one line when a name needs two. */
 .breakdown ol {
   display: grid;
-  grid-template-columns: repeat(var(--steps, 4), 1fr);
+  grid-template: auto auto auto / repeat(var(--steps), minmax(0, 1fr));
   text-align: left;
 }
 
 .breakdown li {
   display: grid;
+  grid-row: span 3;
+  grid-template-rows: subgrid;
   padding-left: 12px;
-  border-left: 4px solid var(--step);
+  border-left: var(--column-line) solid var(--step);
 }
 
+/* No text gets wider than its column, whatever the size of the letters. */
 .breakdown b {
-  font-size: 1.375rem;
+  font-size: min(1.375rem, 22.4cqw / var(--steps));
   font-weight: 640;
   line-height: 1.25;
+  white-space: nowrap;
 }
 
 .step-name {
+  align-self: end;
   color: var(--muted);
-  font-size: 0.875rem;
+  font-size: min(0.875rem, 20cqw / var(--steps));
+  line-height: 1.3;
 }
 
 .difference {
   color: var(--muted);
   font-size: 0.8125rem;
+}
+
+.breakdown .difference {
+  font-size: min(0.8125rem, 20cqw / var(--steps));
+  white-space: nowrap;
+}
+
+@container (max-width: 30em) {
+  .step-lines {
+    height: 13px;
+  }
+
+  .breakdown li {
+    padding-left: 8px;
+  }
+
+  .breakdown b {
+    font-size: min(1.125rem, 22.4cqw / var(--steps));
+  }
+
+  .breakdown :is(.step-name, .difference) {
+    font-size: min(0.75rem, 20cqw / var(--steps));
+  }
+
+  /* The arrow and the colour say it in a narrow column. A screen reader still reads the word. */
+  .breakdown .difference .faster {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }
 
 .difference.good {
@@ -1036,25 +1243,6 @@ aside {
 .session .numbers :is(th, td),
 .insights .numbers :is(th, td) {
   padding-block: 3px;
-}
-
-.session-options {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px 14px;
-  margin-top: 12px;
-}
-
-.session-options .choice button {
-  min-height: 30px;
-  padding: 0 11px;
-  font-size: 0.875rem;
-}
-
-.session-options .check {
-  font-size: 0.9375rem;
 }
 
 .insights {
@@ -1189,10 +1377,14 @@ aside {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+  justify-content: center;
+  width: 100%;
 }
 
 .layer-steps li {
   display: grid;
+  /* The times are in one line, even if a name takes two. */
+  align-content: space-between;
   min-width: 92px;
   padding: 5px 10px 6px;
   border-top: 3px solid var(--line);
@@ -1224,7 +1416,7 @@ aside {
   align-items: baseline;
   width: 100%;
   min-height: 42px;
-  padding: 8px 6px;
+  padding: 8px 0;
   border: 0;
   border-bottom: 1px solid var(--line);
   border-radius: 0;
@@ -1252,6 +1444,17 @@ button.row:hover {
   font-weight: 450;
 }
 
+/* Where the list scrolls by itself, the way to all solves stays in sight. */
+@media (min-width: 861px) {
+  .workspace .list > .show-all {
+    position: sticky;
+    bottom: 0;
+    background: var(--surface);
+    /* Nothing shows in the room below it. */
+    box-shadow: 0 14px var(--surface);
+  }
+}
+
 .row.attempt {
   grid-template-columns: 40px 1fr auto;
   gap: 12px;
@@ -1262,6 +1465,18 @@ button.row:hover {
   display: grid;
   color: var(--ink);
   font-size: 0.9375rem;
+}
+
+.row.attempt > .attempt-time,
+.attempt-time {
+  display: grid;
+  justify-items: end;
+  font-size: 1.0625rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.attempt-time > :not(b) {
+  font-size: 0.8125rem;
 }
 
 .row.attempt b {
@@ -1279,8 +1494,78 @@ button.row:hover {
   height: 12px;
 }
 
+.row.attempt.cross-try {
+  grid-template-columns: 1fr auto;
+}
+
 .list h2 {
   margin-bottom: 6px;
+}
+
+/* Last layers, each with its cases */
+
+.layer-list summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 16px;
+  gap: 12px;
+  align-items: center;
+  min-height: 52px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+  list-style: none;
+  cursor: pointer;
+}
+
+.layer-list summary::-webkit-details-marker {
+  display: none;
+}
+
+.layer-list summary > span:first-child {
+  display: grid;
+}
+
+.layer-list summary b {
+  font-weight: 600;
+}
+
+.layer-list summary small {
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.layer-list summary .icon {
+  color: var(--muted);
+  transition: rotate 0.2s;
+}
+
+.layer-list [open] > summary .icon {
+  rotate: 180deg;
+}
+
+.layer-list .layer-cases {
+  margin-bottom: 10px;
+  padding: 0 28px 0 14px;
+  border-radius: 0 0 12px 12px;
+  background: var(--raised);
+}
+
+.layer-cases > li:last-child > * {
+  border-bottom: 0;
+}
+
+.layer-pauses {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 42px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.layer-pauses b {
+  font-weight: 600;
 }
 
 .meter {
@@ -1454,6 +1739,7 @@ dialog .numbers tbody th {
 
 .case-link {
   min-height: 44px;
+  vertical-align: middle;
   padding: 0;
   border: 0;
   background: none;
@@ -1478,8 +1764,11 @@ dialog .numbers tbody th {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 6px 0;
   border-top: 1px solid var(--grid);
+}
+
+.bests li {
+  padding: 6px 0;
 }
 
 .bests li > span {
@@ -2236,12 +2525,60 @@ button.played[aria-current] {
   gap: 12px;
 }
 
-.address-form label {
+.legal {
+  user-select: text;
+}
+
+.policy > h2 {
+  margin-top: 20px;
+  font-size: 1.0625rem;
+}
+
+.policy > p,
+.policy li {
+  margin-top: 8px;
+}
+
+.policy ul {
+  padding-left: 1.2em;
+  list-style: disc;
+}
+
+.address-form label,
+.contact-form label {
   font-weight: 600;
 }
 
 .address-form code {
   user-select: all;
+}
+
+.contact-form {
+  display: grid;
+  gap: 8px;
+}
+
+.contact-form label:not(:first-child),
+.contact-form .muted + :not(.actions) {
+  margin-top: 8px;
+}
+
+.contact-form label small {
+  color: var(--muted);
+  font-size: inherit;
+  font-weight: 450;
+}
+
+.contact-form .actions {
+  margin-top: 12px;
+}
+
+.contact-form .problem {
+  color: var(--low);
+}
+
+.contact-form .muted {
+  text-wrap: pretty;
 }
 
 .problem {
@@ -2262,7 +2599,7 @@ button.played[aria-current] {
   border-top: 1px solid var(--line);
 }
 
-.second-place h4 {
+.second-place h3 {
   font-size: 0.9375rem;
   font-weight: 650;
 }
@@ -2417,11 +2754,6 @@ dialog .toast {
   margin-bottom: 10px;
 }
 
-.row.attempt.cross-try {
-  grid-template-columns: 1fr auto 36px;
-  padding-right: 0;
-}
-
 .cross-ended {
   display: grid;
   gap: 14px;
@@ -2430,29 +2762,6 @@ dialog .toast {
 .cross-ended .list {
   max-height: 260px;
   overflow-y: auto;
-}
-
-.cross-compare {
-  display: grid;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-
-.cross-compare div {
-  display: grid;
-  grid-template-columns: 5rem minmax(0, 1fr) 6rem;
-  gap: 12px;
-  align-items: center;
-}
-
-.cross-compare i {
-  height: 24px;
-  border-radius: 4px;
-  background: var(--cross);
-}
-
-.cross-compare i.possible {
-  background: var(--data);
 }
 
 /* With closed eyes, there is nothing to see on the screen either. */
@@ -2486,6 +2795,10 @@ dialog .toast {
 
 .help-mark[data-help='0'] {
   background: var(--data);
+}
+
+.help-mark[data-help='2'] {
+  background: linear-gradient(to top, var(--data) 20%, transparent 20%);
 }
 
 .help-mark[data-help='1'] {
@@ -2548,18 +2861,6 @@ dialog .toast {
   font-size: 0.875rem;
 }
 
-.the-way {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 20px 28px;
-}
-
-.the-way li {
-  display: grid;
-  align-content: start;
-  gap: 12px;
-}
-
 .guide .guided {
   max-width: 720px;
   align-items: center;
@@ -2612,6 +2913,13 @@ dialog .toast {
 
 .help-row small {
   color: var(--muted);
+}
+
+/* The list next to it shows the same marks, with words. */
+@media (min-width: 861px) {
+  :root:not(.phone) .help-row {
+    display: none;
+  }
 }
 
 .help-legend li {
@@ -2734,6 +3042,32 @@ dialog .toast {
   background: repeating-linear-gradient(-45deg, var(--muted) 0 2px, var(--line) 2px 5px);
 }
 
+/* All buttons of a case fit in two lines, so the words above them never get to the slot. */
+@media (max-width: 400px) {
+  .rush > footer .actions {
+    gap: 6px;
+  }
+
+  .rush > footer .actions button {
+    padding-inline: 10px;
+  }
+}
+
+@media (max-width: 340px) {
+  .rush > footer .actions button {
+    padding-inline: 8px;
+    font-size: 0.75rem;
+  }
+}
+
+/* What went wrong is more important, and both would cover the slot. */
+@media (max-width: 700px) and (max-height: 730px) {
+  /* What went wrong is more important, and both would cover the slot. */
+  .rush-task:has(> p:not(:empty)) h2 {
+    display: none;
+  }
+}
+
 .row.attempt.tactic-try {
   grid-template-columns: 1fr auto auto;
 }
@@ -2759,169 +3093,21 @@ dialog .toast {
   color: var(--muted);
 }
 
-/* How to hold the cube, until something starts */
-
-.hold-hint {
+/* The place of the curve, as long as there is none */
+.no-curve {
   display: grid;
-  gap: 8px;
-  justify-items: center;
-  font-size: 0.875rem;
-}
-
-/* Next to the live cube */
-:is(.board, .game) > .hold-hint {
-  position: absolute;
-  top: 50%;
-  left: max(0px, 50% - 380px);
-  transform: translateY(-50%);
-  animation: hint-in 0.2s ease-out;
-  pointer-events: none;
-}
-
-.hold-hint svg:not(.icon) {
-  width: 108px;
-  height: 108px;
-  overflow: visible;
-}
-
-.hold-hint .body {
-  fill: var(--cube);
-  stroke: var(--cube);
-  stroke-width: 7;
-  stroke-linejoin: round;
-}
-
-.hold-hint .sticker {
-  stroke-width: 3;
-  stroke-linejoin: round;
-}
-
-/* It closes around the cube as soon as everything is right. */
-.hold-hint .ring {
-  fill: none;
-  stroke: var(--held);
-  stroke-width: 4.5;
-  stroke-linejoin: round;
-  opacity: 0;
-  transform: scale(1.4);
-  transform-origin: center;
-  transition: transform 0.15s, opacity 0.15s;
-}
-
-.hold-hint[data-ready='true'] .ring {
-  opacity: 1;
-  transform: scale(1.12);
-  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--held) 70%, transparent));
-  transition: transform 0.25s ease-out, opacity 0.2s;
-}
-
-.hold-hint ul {
-  display: grid;
-  gap: 3px;
-  text-align: left;
-}
-
-.hold-hint li {
-  display: flex;
-  gap: 7px;
-  color: var(--muted);
-  line-height: 1.35;
-  white-space: nowrap;
-}
-
-.hold-hint li small {
-  display: block;
-  color: var(--ink);
-}
-
-.hold-hint li i {
-  display: grid;
-  flex: none;
   place-items: center;
-  width: 16px;
-  height: 16px;
-  margin-top: 1px;
-  border: 1.5px solid var(--muted);
-  border-radius: 50%;
+  min-height: 116px;
+  padding: 16px;
+  border: 1.5px dashed var(--line);
+  border-radius: 14px;
+  color: var(--muted);
+  text-align: center;
+  text-wrap: balance;
 }
 
-.hold-hint li[data-right='true'] {
-  color: var(--ink);
-  font-weight: 550;
-}
-
-.hold-hint li[data-right='true'] i {
-  border-color: var(--go);
-  background: var(--go);
-  color: var(--ground);
-}
-
-.hold-hint li svg {
-  width: 11px;
-  height: 11px;
-  stroke-width: 2.6;
-}
-
-/* No room next to the cube: the picture goes above its left edge, and the words below it. */
-@container board (max-width: 560px) {
-  .board > .hold-hint {
-    top: 0;
-    bottom: 0;
-    align-content: space-between;
-    justify-items: start;
-    transform: none;
-  }
-
-  .hold-hint svg:not(.icon) {
-    width: 60px;
-    height: 60px;
-  }
-}
-
-@media (max-width: 700px) {
-  .game > .hold-hint {
-    left: 14px;
-    align-content: space-between;
-    justify-items: start;
-    height: 240px;
-  }
-
-  .game .hold-hint svg:not(.icon) {
-    width: 60px;
-    height: 60px;
-  }
-}
-
-@media (max-height: 690px) {
-  .hold-hint {
-    gap: 4px;
-    font-size: 0.8125rem;
-  }
-
-  .hold-hint svg:not(.icon) {
-    width: 72px;
-    height: 72px;
-  }
-}
-
-/* The first word of the note */
-.held {
-  color: var(--go);
-  font-weight: 650;
-}
-
-/* In the middle of a training, it only comes back if the cube is held in another way for a moment. */
-.hold-hint[data-quiet='true'] {
-  opacity: 0;
-  transition: opacity 0.2s;
-}
-
-.hold-hint[data-quiet='true'][data-ready='false'] {
-  opacity: 1;
-  animation: hint-in 0.2s 0.7s ease-out backwards;
-}
-
-.game-title .hold-hint {
+/* How to hold the cube, as a picture with words */
+.hold-card {
   display: inline-flex;
   gap: 16px;
   align-items: center;
@@ -2933,10 +3119,41 @@ dialog .toast {
   text-align: left;
 }
 
-@keyframes hint-in {
-  from {
-    opacity: 0;
-  }
+.hold-card svg {
+  flex: none;
+  width: 64px;
+  height: 64px;
+  overflow: visible;
+}
+
+.hold-card .body {
+  fill: var(--cube);
+  stroke: var(--cube);
+  stroke-width: 7;
+  stroke-linejoin: round;
+}
+
+.hold-card .sticker {
+  stroke-width: 3;
+  stroke-linejoin: round;
+}
+
+/* It closes around the cube as soon as it is held right. */
+.hold-card .ring {
+  fill: none;
+  stroke: var(--held);
+  stroke-width: 4.5;
+  stroke-linejoin: round;
+  opacity: 0;
+  transform: scale(1.4);
+  transform-origin: center;
+  transition: transform 0.15s, opacity 0.15s;
+}
+
+.hold-card[data-ready='true'] .ring {
+  opacity: 1;
+  transform: scale(1.12);
+  transition: transform 0.25s ease-out, opacity 0.2s;
 }
 
 /* The scramble game: always dark, because the tunnel is */
@@ -2954,8 +3171,11 @@ dialog .toast {
   --low: #ff5c50;
   --data: #8f7bea;
   --trend: #b7aaf6;
+  --pressed: #4a545b;
+  /* What lies behind words in the picture */
+  --shade: 8 10 12;
   position: relative;
-  height: calc(100dvh - var(--top) - var(--bar) - 16px);
+  height: calc(100dvh - var(--top) - var(--bar) - var(--note) - 16px);
   min-height: 420px;
   margin: 0 16px 16px;
   overflow: hidden;
@@ -3050,7 +3270,7 @@ dialog .toast {
 
 /* Bright tiles fly by behind the numbers. */
 .game :is(.score, .time) {
-  text-shadow: 0 0 10px rgb(8 9 10 / 0.75);
+  text-shadow: 0 0 10px rgb(var(--shade) / 0.75);
 }
 
 .time-line {
@@ -3343,8 +3563,33 @@ dialog .toast {
   justify-content: center;
 }
 
-.game > footer .actions button {
+.game > footer :is(.actions, .rush-cases) button {
   position: static;
+}
+
+.rush-cases {
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+}
+
+/* The key hangs outside, so that both rows have the same middle. */
+.rush-cases > div:first-child {
+  position: relative;
+}
+
+.rush-cases kbd {
+  position: absolute;
+  top: 50%;
+  left: 100%;
+  margin-left: 10px;
+  translate: 0 -50%;
+  color: var(--ink);
+}
+
+.rush-cases .choice {
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  color: var(--ink);
 }
 
 .countdown {
@@ -3472,6 +3717,7 @@ dialog .toast {
 
 .game-result dd {
   font-size: 1.75rem;
+  white-space: nowrap;
   font-weight: 750;
   font-variant-numeric: tabular-nums;
   line-height: 1.15;
@@ -3530,7 +3776,27 @@ dialog .toast {
   opacity: 0.25;
 }
 
-/* Turn Tide: the picture takes the whole screen, and words stay next to the cube in it. */
+/* Turn Tide: the picture takes the whole screen, and words stay next to the cube in it. The sea is bright, so what lies behind words is dark water. */
+
+.game.hop {
+  --shade: 4 40 58;
+  --muted: #e6eff5;
+  --go: #8dffc0;
+  --trend: #c4b8ff;
+}
+
+.hop .face-meter > :is(div, span) {
+  background: rgb(var(--shade) / 0.8);
+}
+
+.hop .face-meter i:not(.on) {
+  background: rgb(255 255 255 / 0.16);
+}
+
+/* The stickers are red enough. In front of a red sea, red words are hard to read. */
+.hop .lives[data-low='true'] {
+  color: #ffc4bd;
+}
 
 .hop-stage {
   position: absolute;
@@ -3543,18 +3809,18 @@ dialog .toast {
 
 .game.hop .shade {
   background:
-    radial-gradient(ellipse 36% 26% at 0 4%, rgb(8 10 12 / 0.82), transparent),
-    radial-gradient(ellipse 36% 26% at 100% 4%, rgb(8 10 12 / 0.82), transparent),
-    linear-gradient(transparent 82%, rgb(8 10 12 / 0.72)),
-    linear-gradient(rgb(8 10 12 / 0.5), transparent 22%);
+    radial-gradient(ellipse 36% 26% at 0 4%, rgb(var(--shade) / 0.82), transparent),
+    radial-gradient(ellipse 36% 26% at 100% 4%, rgb(var(--shade) / 0.82), transparent),
+    linear-gradient(transparent 82%, rgb(var(--shade) / 0.72)),
+    linear-gradient(rgb(var(--shade) / 0.5), transparent 22%);
 }
 
 .game.hop[data-phase='ready'] .shade {
-  background: linear-gradient(rgb(8 10 12 / 0.9), rgb(8 10 12 / 0.6) 34%, transparent 62%, transparent 82%, rgb(8 10 12 / 0.72));
+  background: linear-gradient(rgb(var(--shade) / 0.9), rgb(var(--shade) / 0.6) 34%, transparent 62%, transparent 82%, rgb(var(--shade) / 0.72));
 }
 
 .game.hop[data-phase='pause'] .shade {
-  background: rgb(8 10 12 / 0.66);
+  background: rgb(var(--shade) / 0.66);
 }
 
 .hop .flash.full {
@@ -3582,32 +3848,68 @@ dialog .toast {
   right: 34px;
   font-size: 1.125rem;
   font-weight: 650;
-  text-shadow: 0 0 10px rgb(8 9 10 / 0.75);
+  text-shadow: 0 0 10px rgb(var(--shade) / 0.75);
+  pointer-events: none;
+}
+
+.hop-beside {
+  position: absolute;
+  top: 0;
+  left: 0;
+  will-change: transform;
   pointer-events: none;
 }
 
 .hop-word {
   position: absolute;
-  top: var(--y);
-  left: var(--x);
-  font-size: 1.75rem;
-  font-weight: 800;
-  font-stretch: 112%;
-  letter-spacing: -0.02em;
+  top: 0;
+  left: 0;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  /* Clear of the cube, also at the top of a hop */
+  margin-top: -46px;
+  font-size: 1.125rem;
+  font-weight: 750;
+  font-stretch: 106%;
+  letter-spacing: -0.01em;
+  line-height: 1.05;
   white-space: nowrap;
-  text-shadow: 0 2px 14px rgb(8 9 10 / 0.9);
+  text-shadow:
+    0 0 2px rgb(var(--shade)),
+    0 0 6px rgb(var(--shade) / 0.9),
+    0 1px 16px rgb(var(--shade));
   opacity: 0;
   pointer-events: none;
   translate: -50% -100%;
   animation: hop-word 0.7s ease-out;
 }
 
-.hop-word[data-grade='perfect'] {
+.hop-word b {
+  font-size: 2.25rem;
+  font-weight: 830;
+  font-stretch: 116%;
+  letter-spacing: -0.03em;
+}
+
+.hop-word:is([data-grade='perfect'], [data-grade='cube']) {
   color: var(--go);
 }
 
+/* The word of the turn that solved it comes first. */
+.hop-word[data-grade='cube'] {
+  animation-delay: 0.5s;
+  animation-duration: 1.1s;
+}
+
+/* It goes on behind the break, so it doesn't come up again after it. */
+.hop[data-phase='pause'] .hop-word {
+  visibility: hidden;
+}
+
 .hop-word:is([data-grade='early'], [data-grade='late'], [data-grade='missed'], [data-grade='wrong']) {
-  color: #ff8d84;
+  color: #ffc4bd;
+  font-size: 1.5rem;
   animation-duration: 1.3s;
 }
 
@@ -3641,7 +3943,7 @@ dialog .toast {
   display: grid;
   gap: 6px;
   max-width: 21rem;
-  text-shadow: 0 2px 14px rgb(8 9 10 / 0.95);
+  text-shadow: 0 2px 14px rgb(var(--shade) / 0.95);
   pointer-events: none;
   animation: hop-news 0.5s ease-out;
 }
@@ -3675,7 +3977,7 @@ dialog .toast {
   margin-top: -6px;
   padding: 2px 10px;
   border-radius: 8px;
-  background: rgb(8 9 10 / 0.72);
+  background: rgb(var(--shade) / 0.72);
   color: var(--ink);
   font-size: 0.875rem;
 }
@@ -3730,15 +4032,15 @@ dialog .toast {
 }
 
 .tile-key[data-kind='blind'] {
-  background: #0a0d15;
+  background: #082a30;
   box-shadow: inset 0 0 0 2px #fff;
 }
 
 .tile-key[data-kind='spare'] {
   width: 24px;
   height: 24px;
-  background: #b7aaf6;
-  box-shadow: 0 0 14px rgb(183 170 246 / 0.75);
+  background: var(--trend);
+  box-shadow: 0 0 14px rgb(196 184 255 / 0.75);
   rotate: 10deg;
 }
 
@@ -3747,13 +4049,22 @@ dialog .toast {
   gap: 3px;
   padding: 4px;
   border-radius: 10px;
-  background: #dfe8ff;
+  background: #14828f;
 }
 
 .ribbon .tile-key {
   width: 26px;
   height: 26px;
   font-size: 0.8125rem;
+}
+
+/* Points have up to six digits, and the stickers in the middle stay clear of them. */
+.game.hop :is(.score, .time) b {
+  font-size: clamp(3.4rem, 6.4vw, 5.25rem);
+}
+
+.hop .game-result h1 b {
+  font-size: 5.25rem;
 }
 
 /* When the latest turns came */
@@ -3767,7 +4078,7 @@ dialog .toast {
   color: var(--muted);
   font-size: 0.875rem;
   font-weight: 600;
-  text-shadow: 0 0 10px rgb(8 9 10 / 0.9);
+  text-shadow: 0 0 10px rgb(var(--shade) / 0.9);
   pointer-events: none;
 }
 
@@ -3776,7 +4087,7 @@ dialog .toast {
   width: 230px;
   height: 26px;
   border-radius: 8px;
-  background: rgb(10 13 16 / 0.72);
+  background: rgb(var(--shade) / 0.72);
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
 }
 
@@ -3863,6 +4174,38 @@ dialog .toast {
   margin-left: 6px;
   color: var(--muted);
   font-size: 0.8125rem;
+}
+
+.hop-course figcaption {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.hop-course svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+
+.hop-course line {
+  stroke: var(--line);
+}
+
+.hop-course text {
+  fill: var(--muted);
+  font-size: 11px;
+  text-anchor: end;
+}
+
+.hop-course .fill {
+  fill: color-mix(in srgb, var(--data) 26%, transparent);
+}
+
+.hop-course .line {
+  fill: none;
+  stroke: var(--trend);
+  stroke-width: 2;
+  stroke-linejoin: round;
 }
 
 .hop-timing > div {
@@ -3969,7 +4312,7 @@ dialog .toast {
 
 .tries button {
   display: grid;
-  grid-template-columns: 1.5rem 40px minmax(0, 9.5rem) minmax(0, 1fr) 6.5rem;
+  grid-template-columns: 1.5rem 40px minmax(0, 11rem) minmax(0, 1fr) 6.5rem;
   align-items: center;
   gap: 12px;
   width: 100%;
@@ -4069,6 +4412,10 @@ dialog .toast {
 }
 
 @media (max-width: 860px), (max-height: 720px) {
+  .game.hop :is(.score, .time) b {
+    font-size: min(3.4rem, 6.2vw);
+  }
+
   .hop-solves {
     top: 84px;
     right: 18px;
@@ -4081,7 +4428,24 @@ dialog .toast {
   }
 
   .hop-word {
-    font-size: 1.375rem;
+    margin-top: -34px;
+    font-size: 1rem;
+  }
+
+  /* The cube is close to the edge here, so what is long takes two lines. */
+  .hop-word:is([data-grade='wrong'], [data-grade='stray']) {
+    width: min-content;
+    min-width: 7.5em;
+    text-align: center;
+    white-space: normal;
+  }
+
+  .hop-word b {
+    font-size: 1.75rem;
+  }
+
+  .hop-word:is([data-grade='early'], [data-grade='late'], [data-grade='missed'], [data-grade='wrong']) {
+    font-size: 1.25rem;
   }
 
   .hop-news {
@@ -4104,6 +4468,13 @@ dialog .toast {
   }
 }
 
+/* A phone on its side: what a tide means stays clear of the words above the cube. */
+@media (max-height: 480px) and (orientation: landscape) {
+  .hop-news {
+    max-width: clamp(8.5rem, 18vw, 10.5rem);
+  }
+}
+
 /* Room for the next four on the right */
 @media (max-width: 560px) {
   .next-turns {
@@ -4115,11 +4486,14 @@ dialog .toast {
     display: none;
   }
 
-  .hop :is(.score, .time) b {
-    font-size: 2.5rem;
+  .game.hop :is(.score, .time) b {
+    font-size: 6.8vw;
   }
 
-  .hop .look-name,
+  .hop .game-result h1 b {
+    font-size: 14.8vw;
+  }
+
   .hop-solves {
     top: 66px;
   }
@@ -4160,6 +4534,54 @@ dialog .toast {
     order: -1;
     flex-basis: 100%;
     text-wrap: balance;
+  }
+}
+
+/* The explanations lie on the cube here, so it steps back. */
+@media (max-width: 560px) {
+  .game.hop[data-phase='ready'] .shade {
+    background: linear-gradient(rgb(var(--shade) / 0.9), rgb(var(--shade) / 0.8) 58%, transparent 78%, rgb(var(--shade) / 0.72));
+  }
+
+  .hop .game-title > p {
+    font-size: 1rem;
+  }
+}
+
+/* Every special tile is explained again when it comes up for the first time. */
+@media (max-width: 560px) and (max-height: 760px) {
+  .hop .game-title {
+    top: 16px;
+  }
+
+  .hop .specials {
+    grid-template-columns: repeat(4, 1fr);
+    gap: 4px;
+  }
+
+  .hop .specials small {
+    display: none;
+  }
+
+  .hop .specials b {
+    font-size: 0.8125rem;
+  }
+
+  .hop .hold-card {
+    margin-top: 4px;
+  }
+
+  .hop-news {
+    top: 124px;
+    max-width: 11rem;
+  }
+}
+
+@media (max-width: 400px) {
+  .hop-solves {
+    max-width: 4.5rem;
+    text-align: right;
+    line-height: 1.2;
   }
 }
 
@@ -4226,17 +4648,15 @@ dialog .toast {
   --pll: #2b3439;
 }
 
-@media (prefers-color-scheme: dark) {
-  .app[data-guest] {
-    --data: #98a4ab;
-    --trend: #c3ccd1;
-    --cross: #4b565d;
-    --corners: #606c73;
-    --f2l: #6f7b82;
-    --middle: #86929a;
-    --oll: #a5b0b6;
-    --pll: #d3dade;
-  }
+[data-mode='dark'] .app[data-guest] {
+  --data: #98a4ab;
+  --trend: #c3ccd1;
+  --cross: #4b565d;
+  --corners: #606c73;
+  --f2l: #6f7b82;
+  --middle: #86929a;
+  --oll: #a5b0b6;
+  --pll: #d3dade;
 }
 
 .guest-bar {
@@ -4259,7 +4679,7 @@ dialog .toast {
   white-space: nowrap;
 }
 
-.guest-bar span {
+.guest-bar p span {
   opacity: 0.75;
 }
 
@@ -4377,10 +4797,6 @@ dialog .toast {
   display: grid;
   justify-items: start;
   gap: 8px;
-}
-
-.goal-text h1 {
-  font-size: clamp(1.75rem, 4vw, 2.75rem);
 }
 
 .goal-left {
@@ -4609,7 +5025,7 @@ dialog .toast {
   font-weight: inherit;
 }
 
-/* "0.9 s" needs more room than "8 s". Without it, the number is only in the list below. */
+/* "0.9s" needs more room than "8s". Without it, the number is only in the list below. */
 .lost-bar.tenths span {
   container-type: inline-size;
 }
@@ -4811,7 +5227,7 @@ dialog .toast {
   .workspace {
     display: block;
     height: auto;
-    padding: 0 10px 10px;
+    padding: 0 16px 16px;
   }
 
   .workspace main {
@@ -4835,31 +5251,23 @@ dialog .toast {
     gap: 14px;
   }
 
-  .the-way {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .the-way li {
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: center;
-  }
-
   .board {
     flex: none;
   }
 
   .guest-bar {
-    margin-inline: 10px;
+    margin-inline: 16px;
   }
 
-  .guest-bar span {
+  .guest-bar p span {
     display: none;
   }
 
   .layer-steps li {
     flex: 1;
     min-width: 72px;
-    padding-inline: 6px;
+    padding-inline: 2px;
+    font-size: 0.8125rem;
   }
 }
 
@@ -4880,8 +5288,13 @@ dialog .toast {
     display: none;
   }
 
+  /* In Turn Tide it is no clock, and the next letters come from behind it. */
+  .game.hop .time {
+    display: none;
+  }
+
   .look-name {
-    top: 92px;
+    top: 132px;
   }
 
   .lesson-parts {
@@ -4949,6 +5362,10 @@ dialog .toast {
     display: none;
   }
 
+  .game-music button {
+    font-size: 0.8125rem;
+  }
+
   .game-music small {
     margin: 0;
     color: inherit;
@@ -4969,14 +5386,21 @@ dialog .toast {
     gap: 10px;
   }
 
-  .breakdown ol {
-    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
-    gap: 10px;
-  }
-
   .choice button {
     padding: 0 10px;
     font-size: 0.875rem;
+  }
+
+  /* All four answers in one line */
+  .grading .choice {
+    display: grid;
+    grid-template-columns: repeat(4, auto);
+    width: 100%;
+  }
+
+  .grading .choice button {
+    gap: clamp(3px, 1.5vw, 6px);
+    padding: 0 clamp(0px, 4vw - 13px, 4px);
   }
 
   .numbers :is(th, td) {
@@ -5009,6 +5433,22 @@ dialog .toast {
   }
 
   .look-name {
+    opacity: 1;
+  }
+
+  /* It comes and goes without a movement. */
+  .hop-word {
+    animation: hop-word-still 0.9s !important;
+  }
+
+  .hop-word[data-grade='cube'] {
+    animation-delay: 0.9s !important;
+  }
+}
+
+@keyframes hop-word-still {
+  from,
+  to {
     opacity: 1;
   }
 }

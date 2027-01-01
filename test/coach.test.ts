@@ -98,13 +98,13 @@ describe('the coach', () => {
     }
   });
 
-  it('calls a solve smooth only if it was not much slower than usual', () => {
+  it('says that nothing stands out only if a solve was not much slower than usual', () => {
     const usual = Array.from({ length: 12 }, () => facts({ pairs: true, looks: true, think: 0.45, turn: 0.08 }));
     const time = usual.reduce((sum, one) => sum + one.time, 0) / usual.length;
-    expect(remarkOn({ ...usual[0], time }, usual)).toContain('smooth');
+    expect(remarkOn({ ...usual[0], time }, usual)).toContain('Nothing stands out');
     const slow = facts({ pairs: true, looks: true, think: 1.5, turn: 0.2 });
-    expect(remarkOn(slow, usual)).toMatch(/^Slower than usual, most of it in the (cross|first two layers|last layer): \d+\.\d s instead of \d+\.\d s\.$/);
-    expect(remarkOn(slow, usual.slice(0, 2))).toContain('smooth');
+    expect(remarkOn(slow, usual)).toMatch(/^Slower than usual, most of it in the (cross|first two layers|last layer): \d+\.\ds instead of \d+\.\ds\.$/);
+    expect(remarkOn(slow, usual.slice(0, 2))).toContain('Nothing stands out');
   });
 
   it('has something to say about a fast solve with short stops or a slow case', () => {
@@ -120,6 +120,58 @@ describe('the coach', () => {
       }
     });
     expect(planFor(solves, quick)[0].saves).toBeGreaterThanOrEqual(300);
+  });
+
+  /** The same solve with other turns in the cross and in each pair. */
+  const reworked = (cross: number, pairs: number[]): SolveFacts => {
+    const solve = facts({ pairs: true, looks: true, think: 0.45, turn: 0.1 });
+    const steps = solve.breakdown.steps.map((step) =>
+      step.id === 'cross'
+        ? { ...step, start: 0, end: 4000, turns: cross }
+        : step.id === 'f2l'
+          ? { ...step, parts: pairs.map((turns, i) => ({ ...step, label: `Pair ${i + 1}`, start: 0, end: turns * 300, turns })) }
+          : step,
+    );
+    return { ...solve, breakdown: { ...solve.breakdown, steps }, bestCross: 5, pauses: [] };
+  };
+
+  it('leaves an X-cross alone, and two pairs that go in together', () => {
+    expect(topics(adviceFor(reworked(9, [8, 8, 8, 8]), beginner))).toContain('cross');
+    expect(topics(adviceFor(reworked(9, [0, 8, 8, 8]), beginner))).not.toContain('cross');
+    expect(topics(adviceFor(reworked(12, [0, 0, 8, 8]), beginner))).not.toContain('cross');
+    // A pair that came by itself later says nothing about the cross.
+    expect(topics(adviceFor(reworked(9, [8, 0, 8, 8]), beginner))).toContain('cross');
+    expect(topics(adviceFor(reworked(5, [8, 20, 8, 8]), beginner))).toContain('detour');
+    expect(topics(adviceFor(reworked(5, [8, 20, 0, 8]), beginner))).not.toContain('detour');
+    expect(adviceFor(reworked(5, [8, 20, 0, 18]), beginner).find(({ topic }) => topic === 'detour')!.text).toContain('Pair 4 took 18 turns');
+  });
+
+  it('finds the same slow cases, no matter how fast they are in training', () => {
+    const solves = Array.from({ length: 12 }, () => facts({ pairs: true, looks: true, think: 2.5, turn: 0.5 }));
+    const wanted = (time: number | null) => {
+      const item = planFor(solves, { timeOf: () => time, known: { oll2: 10, pll2: 6 }, all: { oll2: 10, pll2: 6 } }).find(({ advice }) => advice.topic === 'case')!;
+      return [item.advice.exercise, item.saves];
+    };
+    expect(wanted(null)).toEqual(wanted(900));
+    expect(wanted(12_000)).toEqual(wanted(900));
+  });
+
+  it('has something to train for everything it says', () => {
+    const lists = [
+      ...Array.from({ length: 12 }, () => facts({ pairs: true, looks: true, think: 2, turn: 0.45, detour: 9 })),
+      ...Array.from({ length: 6 }, () => facts({ think: 2, turn: 0.4 })),
+    ].map((solve) => adviceFor(solve, beginner));
+    for (const { exercise, training } of lists.flat()) expect((training ?? exercise).kind).not.toBe('replay');
+    const kinds = lists.flat().map(({ topic, training }) => `${topic} ${training?.kind}`);
+    expect(kinds).toEqual(expect.arrayContaining(['flow guided', 'cross undefined']));
+  });
+
+  it('shows somebody who needs minutes every step, before any algorithm with a name', () => {
+    const solve = facts({ think: 6, turn: 1.2 });
+    expect(solve.time).toBeGreaterThan(120_000);
+    const list = adviceFor(solve, beginner);
+    expect(list).toMatchObject([{ title: 'Solve it step by step', exercise: { kind: 'guided', isNew: true } }]);
+    expect(planFor([solve, solve], beginner)).toHaveLength(1);
   });
 
   it('changes the subject now and then, but not for something small', () => {
@@ -154,10 +206,10 @@ describe('the coach', () => {
     const one = { ...solve.breakdown, steps: solve.breakdown.steps.map((step) => ({ ...step, skipped: true })) };
     const stop = (time: number) => ({ start: 0, time, index: 1, step: 'cross' as const, part: null, isBefore: false });
     const like = (time: number, stops: number[]): SolveFacts => ({ ...solve, time, breakdown: one, pauses: stops.map(stop) });
-    // Stops count from 0.4 s on in a solve of 11.6 s, and from 0.5 s on in one of 13.8 s.
+    // Stops count from 0.4s on in a solve of 11.6s, and from 0.5s on in one of 13.8s.
     const before = Array.from({ length: 4 }, () => like(11_600, [400, 450]));
     expect(praiseFor(like(13_800, []), before, 60)).toBeNull();
-    expect(praiseFor(like(13_800, []), before.map(({ time }) => like(time, [400, 900])), 60)).toBe('You stood still less than in the last 60 solves: 0% of the time.');
+    expect(praiseFor(like(13_800, []), before.map(({ time }) => like(time, [400, 900])), 60)).toBe('You paused less than in the last 60 solves: 0% of the time.');
   });
 
   it('says how far it has looked back', () => {
@@ -264,7 +316,7 @@ describe('the goal', () => {
   it('looks ahead only when there is something to see', () => {
     const learning = Array.from({ length: 60 }, (_, i) => 120_000 * (i + 1) ** -0.12);
     const more = solvesToGo(learning, minute)!;
-    // 120 s times n to the power of -0.12 is a minute after 323 solves.
+    // 120s times n to the power of -0.12 is a minute after 323 solves.
     expect(more).toBeGreaterThan(200);
     expect(more).toBeLessThan(320);
     // With ups and downs, a good solve gets there earlier.

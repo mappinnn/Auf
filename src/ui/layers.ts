@@ -1,3 +1,4 @@
+import { meanValue } from '../timer/progress';
 import { RECENT } from '../train/insights';
 import { kindOf, type Layer, type LayerKind } from '../train/layer';
 import { layers } from './drill';
@@ -14,4 +15,14 @@ export function cleanTimes(list: Layer[]): { best: number | null; lately: number
     lately: recent.length ? recent.reduce((a, b) => a + b, 0) / recent.length : null,
     count: times.length,
   };
+}
+
+/** The times of everything from memory that was solved before a last layer, with the same algorithms. */
+export const timesBefore = ({ attempts, date }: Layer): number[] =>
+  layersOfKind(kindOf(attempts)).filter((other) => other.isClean && other.date < date).map(({ time }) => time);
+
+/** How long a last layer usually took until then. One or two before say nothing about that. */
+export function usualBefore(layer: Layer): number | null {
+  const times = timesBefore(layer);
+  return times.length >= 3 ? meanValue(times.slice(-RECENT)) : null;
 }

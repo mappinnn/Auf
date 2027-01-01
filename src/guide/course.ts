@@ -2,7 +2,7 @@ import { crossOf, type AlgCase } from '../algs/library';
 import { bestCross } from '../cross/table';
 import type { Face, Hold } from '../cube/geometry';
 import { appendTurn, applyTurn, invert, SOLVED, type Facelets, type Turn } from '../cube/model';
-import { CORNERS, CROSS_VIEWS, EDGES, isSlotSolved, type Piece, type Slot } from '../cube/pieces';
+import { CORNERS, CROSS_VIEWS, EDGES, finishedPieces, isSlotSolved, type Piece, type Slot } from '../cube/pieces';
 import type { GuidedStep } from '../data/records';
 import { ScrambleTracker } from '../scramble/tracker';
 import type { TimedTurn } from '../timer/duration';
@@ -332,9 +332,9 @@ export class GuidedCourse {
     return item ? { kind: 'case', item, guide: new AlgGuide(facelets, this.options.algOf(item), hold, item.stage) } : null;
   }
 
-  /** The pieces that matter now. Null if all of them do. */
+  /** The pieces that matter now, and those that are finished. Null if that is all of them. */
   get lit(): Piece[] | null {
-    const { plan, facelets, cross, level } = this;
+    const { plan, facelets, good, cross, level } = this;
     if (!plan || level === 0 || this.phase !== 'solve') return null;
     const view = CROSS_VIEWS[cross];
     switch (plan.kind) {
@@ -344,12 +344,14 @@ export class GuidedCourse {
         return view.crossEdges;
       case 'pair': {
         const { slot, kind } = plan.pair;
-        return kind === 'insert' ? [slot.corner, slot.edge] : [pieceAt(facelets, slot.corner), pieceAt(facelets, slot.edge)];
+        const pair = kind === 'insert' ? [slot.corner, slot.edge] : [pieceAt(facelets, slot.corner), pieceAt(facelets, slot.edge)];
+        // Some of them leave their places for a moment while the pair goes in.
+        return [...finishedPieces(good, view), ...pair];
       }
       case 'case': {
-        const top = [...EDGES, ...CORNERS].filter(({ faces }) => faces.includes(view.top));
-        if (plan.item.stage === 'oll-edges') return top.filter(({ faces }) => faces.length === 2);
-        return plan.item.stage === 'pll-corners' ? top.filter(({ faces }) => faces.length === 3) : top;
+        const { stage } = plan.item;
+        if (stage === 'oll-edges') return [...EDGES, ...CORNERS.filter(({ faces }) => !faces.includes(view.top))];
+        return stage === 'pll-corners' ? [...CORNERS, ...EDGES.filter(({ faces }) => !faces.includes(view.top))] : null;
       }
     }
   }

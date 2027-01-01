@@ -1,0 +1,33 @@
+:root {
+  color-scheme: light dark;
+  font: 17px/1.6 system-ui, sans-serif;
+  color: light-dark(#15191c, #eef1f2);
+  background: light-dark(#eef0f1, #131618);
+}
+
+body {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 2.5rem 1.25rem 4rem;
+}
+
+h1 {
+  line-height: 1.2;
+}
+
+h2 {
+  margin: 2rem 0 0.4rem;
+  font-size: 1.15rem;
+}
+
+li {
+  margin: 0.4rem 0;
+}
+
+a {
+  color: inherit;
+}
+
+footer {
+  margin-top: 2.5rem;
+}

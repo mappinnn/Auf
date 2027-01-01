@@ -105,8 +105,8 @@ function together(cases: PlanItem[]): PlanItem[] {
     {
       advice: {
         topic: 'case',
-        title: 'Practise your slowest cases',
-        text: `${names} took you longer than they have to. Each of them comes up only now and then, so train them together.`,
+        title: 'Train your slowest cases',
+        text: `${names} took you longer than they should. Each of them comes up only now and then, so train them together.`,
         saves: chosen[0].advice.saves,
         exercise: { kind: 'cases', ids },
       },

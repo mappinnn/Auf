@@ -1,4 +1,4 @@
-import { count, fade, hertz, knock, norm, random, RATE, release, shape, silence, TAU, type Mono } from './basics';
+import { count, fade, hertz, knock, norm, random, RATE, release, shape, silence, TAU, wide, type Mono, type Stereo } from './basics';
 
 /** Its height above the key, how loud it is, and how many seconds it rings. */
 type Tone = [ratio: number, gain: number, ring: number];
@@ -56,4 +56,41 @@ export function timpani(key: number, long: number): Mono {
   knock(data, 1500, 0.8, 0.12, 0.012);
   release(data, long, 0.5);
   return fade(norm(shape(data, 1.3), 0.8));
+}
+
+/** Two thin metal rods, one for each ear. They aren't quite in tune with each other. */
+export function chime(key: number, long: number, { wrong = 0.28 } = {}): Stereo {
+  const tones = [[1, 1, 3.2], [2.01, 0.42, 5], [4.17, 0.4, 9], [6.9, 0.28, 18], [11.3, 0.12, 34]];
+  return norm(wide(long + 0.5, (data, side) => {
+    for (const [ratio, gain, fall] of tones) {
+      const step = (TAU * hertz(key + (side ? wrong / 2 : -wrong / 2)) * ratio) / RATE;
+      for (let i = 0; i < data.length; i++) {
+        const t = i / RATE;
+        data[i] += Math.sin(step * i) * gain * Math.exp(-t * fall) * Math.min(1, t / 0.0012) * (t < long ? 1 : Math.exp(-(t - long) * 9));
+      }
+    }
+    fade(data, 0.03);
+  }), 0.85);
+}
+
+/** Small bells that shine for a moment. */
+export function shine(key: number, long = 0.25): Mono {
+  const data = silence(long + 0.12);
+  const f = hertz(key);
+  for (let i = 0; i < data.length; i++) {
+    const t = i / RATE;
+    data[i] = (Math.sin(TAU * f * t + 1.6 * Math.exp(-t * 18) * Math.sin(TAU * f * 3 * t)) + 0.35 * Math.sin(TAU * f * 2.01 * t) * Math.exp(-t * 9)) * Math.exp(-t * 7) * Math.min(1, t / 0.0015);
+  }
+  return norm(fade(data, 0.03), 0.8);
+}
+
+/** The bell at a railway crossing. */
+export function crossing(key: number): Mono {
+  const data = silence(0.5);
+  const f = hertz(key);
+  for (let i = 0; i < data.length; i++) {
+    const t = i / RATE;
+    data[i] = (Math.sin(TAU * f * t + 1.1 * Math.exp(-t * 9) * Math.sin(TAU * f * 1.41 * t)) + 0.4 * Math.sin(TAU * f * 2.63 * t) * Math.exp(-t * 14)) * Math.exp(-t * 7.5) * Math.min(1, t / 0.002);
+  }
+  return norm(fade(data, 0.05), 0.8);
 }

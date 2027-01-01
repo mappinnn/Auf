@@ -6,12 +6,13 @@ import { AddressDialog } from './addressDialog';
 import { AlgorithmsPage } from './algorithmsPage';
 import { AllAlgorithmsPage, SessionReportPage, SessionsPage } from './algorithmsTab';
 import { isBusy, trainingNow } from './asides';
+import { BackupNote } from './backupNote';
 import { CaseDialog } from './caseDialog';
 import { CrossPage } from './crossScreen';
 import { notice } from './cube';
 import { CubeMenu } from './cubeMenu';
 import { DeckPage } from './deckPage';
-import { openReviews, run, runs } from './drill';
+import { run, runs, waitingReviews } from './drill';
 import { GamePage, GamesPage } from './gamePage';
 import { GoodbyeDialog, GuestBar, guestName } from './guest';
 import { GuidedPage } from './guidedScreen';
@@ -29,6 +30,7 @@ import { SettingsDialog } from './settingsDialog';
 import { SolveDialog } from './solveDialog';
 import { AllSolvesPage, LayerCasesPage } from './solvesTab';
 import { TacticsPage } from './tacticsScreen';
+import { session } from './timer';
 import { TimerPage } from './timerPage';
 import { TrainPage } from './trainPage';
 import { settingsOpen } from './windows';
@@ -60,7 +62,8 @@ const PAGES: Record<Page, () => ComponentChild> = {
   'progress/algorithms/sessions/report': () => <SessionReportPage />,
 };
 
-export function App() {
+/** Starts every page where it should start, and puts its name into the title of the window. */
+export function usePage(): void {
   const path = page.value;
   const drawn = useRef(path);
   useLayoutEffect(() => {
@@ -77,10 +80,18 @@ export function App() {
   }, [path]);
   const title = [...(guest.value ? [guestName()] : []), ...(path === 'timer' ? [] : [fullName(path)]), 'Auf'].join(' · ');
   useEffect(() => void (document.title = title), [title]);
-  /** A training or a game is on the screen, and nothing else matters. */
-  const isRunning = !!run.value || (path === 'train/now' && !!trainingNow()) || (path === 'games/now' && isBusy());
+}
+
+/** Whether a training or a game is on the screen, and nothing else matters. */
+export const isRunning = (): boolean => !!run.value || (page.value === 'train/now' && !!trainingNow()) || (page.value === 'games/now' && isBusy());
+
+/** Whether nobody is solving, training or playing at the moment, so that the app can do something that takes a while. */
+export const isAtRest = (): boolean => session.phase !== 'solving' && !isRunning();
+
+export function App() {
+  usePage();
   return (
-    <div class="app" data-guest={guest.value ? place.value : undefined} data-running={isRunning}>
+    <div class="app" data-guest={guest.value ? place.value : undefined} data-running={isRunning()}>
       <header class="top" data-below={!!parent.value}>
         <span class="brand">
           <Logo size={26} />
@@ -102,13 +113,28 @@ export function App() {
           </button>
         </div>
       </header>
+      <Content />
+      <nav class="tabs" aria-label="Pages">
+        <SectionLinks hasIcons />
+      </nav>
+      <Windows />
+    </div>
+  );
+}
+
+/** The page, below what there is to say on every page. */
+export function Content() {
+  const path = page.value;
+  return (
+    <>
       <GuestBar />
       {storageProblem.value && (
         <p class="banner" role="alert">
           {storageProblem.value}
         </p>
       )}
-      {notice.value && path !== 'timer' && !isRunning && (
+      {!storageProblem.value && !isRunning() && <BackupNote />}
+      {notice.value && path !== 'timer' && !isRunning() && (
         <p class="notice" role="status">
           {notice.value}
         </p>
@@ -117,9 +143,14 @@ export function App() {
       <div class="content" key={path.split('/').length === 2 && section.value === 'progress' ? 'progress' : path}>
         {PAGES[path]()}
       </div>
-      <nav class="tabs" aria-label="Pages">
-        <SectionLinks hasIcons />
-      </nav>
+    </>
+  );
+}
+
+/** Everything that can open above the page. */
+export function Windows() {
+  return (
+    <>
       <SolveDialog />
       <RoundDialog />
       <CaseDialog />
@@ -127,7 +158,7 @@ export function App() {
       <AddressDialog />
       <GoodbyeDialog />
       <Toast />
-    </div>
+    </>
   );
 }
 
@@ -140,7 +171,7 @@ const ICONS: Record<Section, string> = {
 };
 
 /** The five sections, in the header or at the bottom of a phone. */
-function SectionLinks({ hasIcons = false }: { hasIcons?: boolean }) {
+export function SectionLinks({ hasIcons = false }: { hasIcons?: boolean }) {
   const waiting = trainingNow();
   return SECTIONS.map((id) => {
     const target = () => pageOf(id, (id === 'train' && trainingNow() !== null) || (id === 'review' && !!runs.value.review));
@@ -148,7 +179,7 @@ function SectionLinks({ hasIcons = false }: { hasIcons?: boolean }) {
       <a
         key={id}
         href={`#${target()}`}
-        aria-label={id === 'review' && openReviews.value > 0 ? `${SECTION_NAMES[id]}, ${openReviews.value} due` : undefined}
+        aria-label={id === 'review' && waitingReviews.value > 0 ? `${SECTION_NAMES[id]}, ${waitingReviews.value} for today` : undefined}
         aria-current={section.value === id ? 'page' : undefined}
         onClick={(event) => {
           if (!isPlain(event)) return;
@@ -164,7 +195,7 @@ function SectionLinks({ hasIcons = false }: { hasIcons?: boolean }) {
           </svg>
         )}
         {SECTION_NAMES[id]}
-        {id === 'review' && openReviews.value > 0 && <span class="badge">{openReviews.value}</span>}
+        {id === 'review' && waitingReviews.value > 0 && <span class="badge">{waitingReviews.value}</span>}
         {id === 'train' && waiting !== null && page.value !== 'train/now' && (
           <span class="waiting" role="img" aria-label="Your training is waiting" title={`Your training is waiting: ${waiting}`} />
         )}

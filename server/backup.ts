@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import type { Plugin } from 'vite';
@@ -7,6 +7,9 @@ import { checkPlace, findPlaces, noteSecondPlace, openSecondPlace, PlaceError, r
 
 const MAX_SIZE = 200_000_000;
 const FILE = /^(\d{4}-\d{2}-\d{2})(-\d)?\.json$/;
+/** The last one of a day. The others were kept aside, because they know something that is gone. */
+const DAY_FILE = /^\d{4}-\d{2}-\d{2}\.json$/;
+const PROFILE = /^[0-9a-f-]{36}$/;
 
 /** One write after the other in each folder, or two of them could mix. A slow disk doesn't hold up the others. */
 const queues = new Map<string, Promise<unknown>>();
@@ -29,7 +32,9 @@ export function storeBackup(folder: string, profile: string, content: string, ke
 
     const files = (await readdir(target)).filter((name) => FILE.test(name));
     const days = [...new Set(files.map((name) => FILE.exec(name)![1]))].sort().slice(0, -keepDays);
-    await Promise.all(files.filter((name) => days.includes(FILE.exec(name)![1])).map((name) => unlink(join(target, name))));
+    // With a wrong clock, the new one can be the oldest.
+    const old = files.filter((name) => days.includes(FILE.exec(name)![1]) && name !== `${day}.json`);
+    await Promise.all(old.map((name) => unlink(join(target, name))));
     return file;
   };
   const result = (queues.get(folder) ?? Promise.resolve()).then(write);
@@ -46,6 +51,21 @@ async function knowsMore(file: string, content: string): Promise<boolean> {
   } catch {
     return false; // There is none yet, or it can't be read.
   }
+}
+
+/** The newest file in the folder of every other browser. The largest first, because that one has the most in it. */
+async function findOthers(folder: string, profile: string): Promise<{ profile: string; file: string; at: Date }[]> {
+  const names = (await readdir(folder).catch(() => [])).filter((name) => PROFILE.test(name) && name !== profile);
+  const found = await Promise.all(
+    names.map(async (name) => {
+      const newest = (await readdir(join(folder, name)).catch(() => [])).filter((file) => DAY_FILE.test(file)).sort().at(-1);
+      if (!newest) return [];
+      const file = join(folder, name, newest);
+      const { size, mtime } = await stat(file);
+      return [{ profile: name, file, size, at: mtime }];
+    }),
+  );
+  return found.flat().sort((a, b) => b.size - a.size);
 }
 
 interface StoredBackup {
@@ -98,7 +118,7 @@ export async function storeSecond(backups: string, profile: string, content: str
   if (!place) return null;
   const write = async (): Promise<SecondCopy> => {
     const folder = await openSecondPlace(place);
-    if (!folder) return { ...place, problem: "The place can't be reached at the moment. The next copy goes there as soon as it is back." };
+    if (!folder) return { ...place, problem: "The place can't be reached at the moment. The next backup goes there as soon as it is back." };
     await storeBackup(folder, profile, content);
     const done = { ...place, at: new Date().toISOString() };
     // The user may have chosen another place in the meantime.
@@ -127,7 +147,7 @@ export function createBackupHandler(folder: string, computer = THIS_COMPUTER) {
     second: shown(await readSecondPlace(folder)),
   });
   return async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
-    const answer = (status: number, body: object) => {
+    const answer = (status: number, body: object | null) => {
       response.statusCode = status;
       response.setHeader('Content-Type', 'application/json');
       response.end(JSON.stringify(body));
@@ -137,6 +157,20 @@ export function createBackupHandler(folder: string, computer = THIS_COMPUTER) {
     const [path] = (request.url ?? '').split('?');
     try {
       if (path === '/places' && request.method === 'GET') return answer(200, await overview());
+      if (path === '/other' && request.method === 'GET') {
+        const others = await findOthers(folder, queryOf(request).get('profile') ?? '');
+        const wanted = queryOf(request).get('read');
+        if (wanted === null) {
+          for (const { profile, at, file } of others) {
+            // A damaged one doesn't hide the next.
+            const found = await readFile(file, 'utf8').then(JSON.parse).catch(() => null);
+            if (found) return answer(200, { profile, at: at.toISOString(), solves: found.solves?.length ?? 0 });
+          }
+          return answer(200, null);
+        }
+        const chosen = others.find((other) => other.profile === wanted);
+        return chosen ? answer(200, JSON.parse(await readFile(chosen.file, 'utf8'))) : answer(404, {});
+      }
       if (request.method !== 'POST') return answer(403, {});
       if (path === '/place') {
         const chosen = (JSON.parse(await readBody(request)) as { folder: string | null }).folder;
@@ -144,7 +178,7 @@ export function createBackupHandler(folder: string, computer = THIS_COMPUTER) {
         return answer(200, await overview());
       }
       const profile = queryOf(request).get('profile') ?? '';
-      if (!/^[0-9a-f-]{36}$/.test(profile)) return answer(400, {});
+      if (!PROFILE.test(profile)) return answer(400, {});
       const content = await readBody(request);
       if (JSON.parse(content).app !== 'cube-timer') return answer(400, {});
       const file = await storeBackup(folder, profile, content);

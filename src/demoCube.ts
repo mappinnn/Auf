@@ -12,7 +12,7 @@ const KEYS: Record<string, [Face, 1 | 3]> = {
   w: ['B', 1], o: ['B', 3],
 };
 
-/** Stands in for a real cube and is turned with the keyboard. */
+/** Stands in for a real cube and is turned with the keyboard, or on a phone with a finger. */
 export class DemoCube implements CubeSource {
   readonly name = 'Demo cube';
   readonly isDemo = true;
@@ -61,7 +61,7 @@ export class DemoCube implements CubeSource {
     if (key) this.turn({ face: holdMap(this.hold).toCube[key[0]], amount: key[1] });
   };
 
-  private turn(turn: Turn): void {
+  turn(turn: Turn): void {
     const time = performance.now();
     this.onEvent({ type: 'turn', turn, cubeTime: time, hostTime: time });
   }

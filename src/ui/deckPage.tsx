@@ -25,7 +25,7 @@ export function DeckPage() {
           </ul>
         </section>
         <section class="panel">
-          <h2>Every day</h2>
+          <h2>Options</h2>
           <label class="number">
             New cases per day
             <input

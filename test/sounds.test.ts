@@ -117,45 +117,21 @@ describe('sounds in the app', () => {
     expect(best.time).toBe(Math.min(...app.store.solves.value.map(({ time }) => time)));
   });
 
-  it('tell whether a case was solved', async () => {
-    const { app, since } = await open('training');
+  it.each(['oll2-sune', 'f2l-1'])('tell only that a case is solved, not that it could have been (%s)', async (id) => {
+    const { app, since } = await open(`training-${id}`);
     app.store.changeSettings({ setup: 'screen' });
     app.goTo('train');
-    app.training.trainCases(['oll2-sune']);
+    app.training.trainCases([id]);
     app.show();
     await app.ready();
-    const solution = app.solution();
-    app.turn(solution);
-    expect(await since(2000)).toEqual(['solved']);
-    app.training.next();
-    await app.ready();
-    /** The whole algorithm, but with a slip at the end. */
-    const slip = () => {
-      const way = app.solution();
-      const last = way.at(-1)!;
-      app.turn([...way.slice(0, -1), { ...last, amount: last.amount === 1 ? 3 : 1 }]);
-    };
-    slip();
+    // More turns than any algorithm for this case, with a pause to look.
+    for (let i = 0; i < 6; i++) app.turn([{ face: 'R', amount: 1 }, { face: 'F', amount: 1 }]);
     expect(app.drill.shouldBeSolved).toBe(true);
-    // The algorithm could still go on.
-    expect(await since(800)).toEqual([]);
-    const other = (['R', 'F'] as Face[]).find((face) => face !== solution.at(-1)!.face)!;
-    app.turn([{ face: other, amount: 1 }]);
-    expect(await since(800)).toEqual([]);
-    expect(await since(400)).toEqual(['missed']);
-    // Once is enough.
-    app.turn([{ face: other, amount: 1 }]);
     expect(await since(3000)).toEqual([]);
-    app.training.setUpAgain();
-    await app.ready();
-    slip();
-    expect(await since(1200)).toEqual(['missed']);
-    // Whoever looks at the algorithm knows.
-    app.training.setUpAgain();
-    await app.ready();
-    slip();
-    app.training.reveal();
-    expect(await since(3000)).toEqual([]);
+    // The case can be solved before the whole cube is. Turns after that would be commands.
+    for (const turn of findRoute(app.drill.facelets, SOLVED)) if (!app.training.isWaiting()) app.turn([turn]);
+    expect(app.training.isWaiting()).toBe(true);
+    expect(await since(3000)).toEqual(['solved']);
   });
 
   it('are the only answer to a cross with closed eyes, even if they are off', async () => {

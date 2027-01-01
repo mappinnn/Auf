@@ -3,7 +3,7 @@ import type { SetId } from '../algs/library';
 import { recounted } from '../timer/recording';
 import type { Solve } from '../timer/stats';
 import type { Card } from '../train/review';
-import { Database, isOutdated, KEYS, type Table } from './db';
+import { Database, isOutdated, KEYS, type Records, type Table } from './db';
 import {
   byDate,
   noData,
@@ -25,6 +25,7 @@ import {
   type Settings,
   type TacticTry,
 } from './records';
+import { words } from '../words';
 
 /** Where the first version of the app kept its solves. They stay there as a safety copy. */
 const OLD_SOLVES_KEY = 'cube-timer.solves';
@@ -82,7 +83,7 @@ export const isEmpty = computed(
 type Change = Parameters<Database['change']>[0];
 
 let databaseName: string | undefined;
-let database: Database | null = null;
+let database: Records | null = null;
 /** Tables that couldn't be read when the page opened. */
 let unreadable: ReadonlySet<Table> = new Set();
 /** Changes that aren't stored yet: the newest version of each record, or null if it was deleted. */
@@ -92,11 +93,22 @@ const RETRY_AFTER = 5000;
 
 /** Identifies this browser's data in the backup folder. */
 let profile = '';
+/** Whether something in the storage couldn't be read when the page opened. */
+export const hasUnreadable = (): boolean => unreadable.size > 0;
 /** Empty while some data is missing, because a backup would then replace a complete one. */
 export const profileId = () => (database || unsaved.size) && unreadable.size === 0 ? profile : '';
 
 /** Tells the app's other tabs about changes. Otherwise they would go on with old data and store that. */
 let channel: BroadcastChannel | null = null;
+
+/** Whether somebody has changed a setting on this device. */
+export function hasSettings(): boolean {
+  try {
+    return localStorage.getItem(SETTINGS_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
 
 function loadSettings(): Settings {
   try {
@@ -129,8 +141,8 @@ export async function openStore(name?: string): Promise<void> {
     database = null;
     profile = '';
     storageProblem.value = isOutdated(error)
-      ? 'Your saved data comes from a newer version of Auf, so this one can\'t open it, and nothing you do now is saved. Nothing is deleted. Update Auf, then load this page again.'
-      : "Your saved data can't be opened, and nothing you do now is saved. Nothing is deleted. Reload the page, and if that doesn't help, restart Chrome.";
+      ? `Your saved data comes from a newer version of Auf, so this one can't open it, and nothing you do now is saved. Nothing is deleted. ${words.update}`
+      : `Your saved data can't be opened, and nothing you do now is saved. Nothing is deleted. ${words.reload}`;
     return;
   }
 
@@ -139,24 +151,27 @@ export async function openStore(name?: string): Promise<void> {
   unreadable = failed;
   if (failed.size) {
     storageProblem.value =
-      "Some of your saved data can't be read, so it's missing here. It isn't deleted. Reload the page, and if that doesn't help, restart Chrome.";
+      `Some of your saved data can't be read, so it's missing here. It isn't deleted. ${words.reload}`;
   }
   void navigator.storage?.persist?.().catch(() => {});
 
-  channel = new BroadcastChannel(`${name ?? 'cube-timer'}.changes`);
-  channel.onmessage = () => void refresh();
+  if (!database.isAlone) {
+    channel = new BroadcastChannel(`${name ?? 'cube-timer'}.changes`);
+    channel.onmessage = () => void refresh();
+  }
   globalThis.addEventListener?.('storage', ({ key }) => {
     if (key !== SETTINGS_KEY) return;
     if (place.value === 'own') settings.value = loadSettings();
     else places[0].settings = loadSettings();
   });
   globalThis.addEventListener?.('beforeunload', (event) => {
-    if (unsaved.size > 0) event.preventDefault();
+    // Loading the page again would keep the guest, but nobody can tell that from closing it.
+    if (unsaved.size > 0 || (guest.value && hasRecords(guestData()))) event.preventDefault();
   });
 }
 
 /** Reads every table by itself, so that a problem with one doesn't hide the others. */
-async function load(db: Database): Promise<{ data: Data; failed: Set<Table> }> {
+async function load(db: Records): Promise<{ data: Data; failed: Set<Table> }> {
   const failed = new Set<Table>();
   const read = async <T>(table: Table): Promise<T[]> => {
     try {
@@ -213,7 +228,7 @@ async function refresh(): Promise<void> {
 }
 
 /** Copies the solves of the first version, once. */
-async function adoptOldSolves(db: Database): Promise<void> {
+async function adoptOldSolves(db: Records): Promise<void> {
   const meta = new Map((await db.all<{ key: string; value: string }>('meta')).map(({ key, value }) => [key, value]));
   profile = meta.get('profile') ?? crypto.randomUUID();
   if (meta.has('adopted') && meta.has('profile')) return;
@@ -288,7 +303,7 @@ async function save(): Promise<void> {
       return;
     }
     storageProblem.value =
-      "Your last changes aren't saved yet. Keep this page open, the app keeps trying. To be safe, save a backup in the settings and check that there is free space on your disk.";
+      `Your last changes aren't saved yet. ${words.notSaved}`;
     retry = setTimeout(() => void save(), RETRY_AFTER);
     return;
   }
@@ -301,7 +316,7 @@ async function save(): Promise<void> {
   }
   channel?.postMessage('changed');
   // Without a connection, this tab couldn't read what the others have changed.
-  if (wasAway) void refresh();
+  if (wasAway && !database.isAlone) void refresh();
 }
 
 export function addSolve(solve: Solve): Promise<void> {
@@ -319,11 +334,11 @@ export function changeSolve(id: string, change: Partial<Solve>): Promise<void> {
 
 /** Returns a function that brings the solve back. */
 export function removeSolve(id: string): () => void {
-  const solve = solves.value.find((item) => item.id === id);
-  solves.value = solves.value.filter((item) => item.id !== id);
+  const solve = solves.value.find((other) => other.id === id);
+  solves.value = solves.value.filter((other) => other.id !== id);
   void persist({ remove: { solves: [id] } });
   return undoable(() => {
-    if (!solve || solves.value.some((item) => item.id === id)) return;
+    if (!solve || solves.value.some((other) => other.id === id)) return;
     solves.value = [...solves.value, solve].sort(byDate);
     void persist({ put: { solves: [solve] } });
   });
@@ -337,55 +352,11 @@ export function addAttempt(attempt: Attempt, card?: Card): Promise<void> {
 
 /** Replaces an attempt, and its card after the user corrects the grade. */
 export function changeAttempt(attempt: Attempt, card?: Card): Promise<void> {
-  // A deleted attempt must not come back.
+  // Somebody else may use Auf by now.
   if (!attempts.value.some((item) => item.id === attempt.id)) return Promise.resolve();
   attempts.value = attempts.value.map((item) => (item.id === attempt.id ? attempt : item));
   if (card) cards.value = new Map(cards.value).set(card.caseId, card);
   return persist({ put: { attempts: [attempt], ...(card ? { cards: [card] } : {}) } });
-}
-
-/** Replaces a review card, or removes it. Returns the change to store. */
-function setCard(caseId: string, card: Card | null): Change {
-  const next = new Map(cards.value);
-  if (card) next.set(caseId, card);
-  else next.delete(caseId);
-  cards.value = next;
-  return card ? { put: { cards: [card] } } : { remove: { cards: [caseId] } };
-}
-
-/**
- * Deletes an attempt. If it was the latest review of its case, the case comes back as if the answer had never
- * been given. Returns a function that undoes all of that.
- */
-export function removeAttempt(id: string): () => void {
-  const attempt = attempts.value.find((item) => item.id === id);
-  if (!attempt) return () => {};
-  // Without one of its cases, a last layer isn't whole any more. The rest stays as single cases.
-  const layer = attempts.value.filter((item) => attempt.layer && item.layer === attempt.layer && item.id !== id);
-  const replace = (changed: Attempt[]) => {
-    const byId = new Map(changed.map((item) => [item.id, item]));
-    return attempts.value.map((item) => byId.get(item.id) ?? item);
-  };
-  const single = layer.map(({ layer: _, finish: __, ...rest }): Attempt => rest);
-  const { caseId, before } = attempt;
-  const card = cards.value.get(caseId);
-  // Later reviews build on this one, so only the latest answer can be taken back.
-  const isLatest = before !== undefined && !!card && card.reviews === (before?.reviews ?? 0) + 1;
-  batch(() => {
-    attempts.value = replace(single).filter((item) => item.id !== id);
-    const change = isLatest ? setCard(caseId, before) : {};
-    void persist({ put: { attempts: single, ...change.put }, remove: { attempts: [id], ...change.remove } });
-  });
-  return undoable(() => {
-    if (attempts.value.some((item) => item.id === id)) return;
-    const back = layer.filter((item) => attempts.value.some((other) => other.id === item.id));
-    batch(() => {
-      attempts.value = [...replace(back), attempt].sort(byDate);
-      // The card stays if the case was reviewed again in the meantime.
-      const change = isLatest && cards.value.get(caseId)?.reviews === before?.reviews ? setCard(caseId, card) : {};
-      void persist({ put: { attempts: [...back, attempt], ...change.put } });
-    });
-  });
 }
 
 export function addCross(item: CrossTry): Promise<void> {
@@ -393,33 +364,9 @@ export function addCross(item: CrossTry): Promise<void> {
   return persist({ put: { crosses: [item] } });
 }
 
-/** Returns a function that brings the try back. */
-export function removeCross(id: string): () => void {
-  const item = crosses.value.find((other) => other.id === id);
-  crosses.value = crosses.value.filter((other) => other.id !== id);
-  void persist({ remove: { crosses: [id] } });
-  return undoable(() => {
-    if (!item || crosses.value.some((other) => other.id === id)) return;
-    crosses.value = [...crosses.value, item].sort(byDate);
-    void persist({ put: { crosses: [item] } });
-  });
-}
-
 export function addGuided(item: GuidedSolve): Promise<void> {
   guided.value = [...guided.value, item];
   return persist({ put: { guided: [item] } });
-}
-
-/** Returns a function that brings the guided solve back. */
-export function removeGuided(id: string): () => void {
-  const item = guided.value.find((other) => other.id === id);
-  guided.value = guided.value.filter((other) => other.id !== id);
-  void persist({ remove: { guided: [id] } });
-  return undoable(() => {
-    if (!item || guided.value.some((other) => other.id === id)) return;
-    guided.value = [...guided.value, item].sort(byDate);
-    void persist({ put: { guided: [item] } });
-  });
 }
 
 export function addTactic(item: TacticTry): Promise<void> {
@@ -476,6 +423,8 @@ export const ownSettings = (): Settings => (place.value === 'own' ? settings.val
 /** The guest's data, while they are here. */
 export const guestData = (): Data => (place.value === 'guest' ? exportData() : (places.find(({ kind }) => kind === 'guest')?.data ?? noData()));
 
+const hasRecords = (data: Data): boolean => Object.values(data).some((list) => list.length > 0);
+
 export interface ImportResult {
   solves: number;
   attempts: number;
@@ -491,8 +440,12 @@ export interface ImportResult {
   isSaved: boolean;
 }
 
-/** Adds data from a backup. Existing solves and decisions stay, and the more advanced review card wins. */
-export async function importData(data: Data): Promise<ImportResult> {
+/**
+ * Adds data from a backup. Existing solves and decisions stay, and the more advanced review card wins.
+ *
+ * @param isNew nobody has set anything here yet, so the decisions of the backup count as they are
+ */
+export async function importData(data: Data, isNew = isEmpty.value): Promise<ImportResult> {
   const missing = <T extends { id: string }>(incoming: T[], existing: T[]) => {
     const known = new Set(existing.map((item) => item.id));
     return incoming.filter((item) => !known.has(item.id) && known.add(item.id));
@@ -514,7 +467,6 @@ export async function importData(data: Data): Promise<ImportResult> {
     ...(before !== undefined && theirCards.has(attempt.caseId) ? { before } : {}),
   }));
   // Which cases come up in reviews is a setting, and those only come back on a new computer.
-  const isNew = isEmpty.value;
   let algs = 0;
   const newChoices = data.choices.flatMap((choice): Choice[] => {
     const here = choices.value.get(choice.caseId);
@@ -651,7 +603,12 @@ function saveGuest(): void {
     const now = isHere ? { settings: behind ? theirs.settings : settings.value, data: exportData() } : { settings: theirs.settings, data: theirs.data };
     sessionStorage.setItem(GUEST_KEY, JSON.stringify({ ...guest.value, ...now }));
   } catch {
-    // Too much for the browser. Then the guest stays as long as the page.
+    // Too much for the browser. Then the guest stays as long as the page, and nobody goes on with an older copy.
+    try {
+      sessionStorage.removeItem(GUEST_KEY);
+    } catch {
+      // There is no storage at all.
+    }
   }
 }
 

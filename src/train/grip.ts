@@ -205,18 +205,20 @@ export class GripFinder {
   }
 
   private find(algIsShown: boolean): Hold {
-    const solved = [this.grip, ...this.others, ...this.likely].find((grip) => this.solves(grip));
-    if (solved) return solved;
-
     const { trust } = this;
     const fits = (grip: Hold, ways: Way[]) => {
       const seen = this.seen(grip);
       return ways.some(({ turns }) => begins(seen, turns));
     };
     const count = quarters(simplify(this.turns));
-    if (fits(this.guess, this.ways)) this.agreed = count;
+    const isExplained = fits(this.guess, this.ways);
+    if (isExplained) this.agreed = count;
     // Without earlier cases, the guess is no better than any grip that fits. Otherwise, only turns count that it can't explain.
     const isSure = trust === 'earlier' || trust === 'sensed';
+    // In the middle of a known algorithm, a pair can seem to be in, but only for somebody who holds the cube in another way.
+    const solved = [this.grip, ...(isSure && isExplained ? [] : [...this.others, ...this.likely])].find((grip) => this.solves(grip));
+    if (solved) return solved;
+
     const hasEvidence = !isSure || count - this.agreed >= (algIsShown && trust === 'earlier' ? EVIDENCE_SHOWN : EVIDENCE[trust]);
     const grips = [...(isSure ? [this.guess] : []), this.grip, ...this.others, ...(hasEvidence ? this.likely : [])];
     // Whoever sees the algorithm most likely follows it.

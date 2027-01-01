@@ -1,11 +1,7 @@
-import { reviewCards, usualTime } from '../data/cases';
-import { isInDeck } from '../data/deck';
 import { changeSolve, removeSolve, solves } from '../data/store';
 import { methodName, type Breakdown } from '../timer/breakdown';
 import { formatSolve, formatTime, type Penalty, type Solve } from '../timer/stats';
-import { describeDue } from '../train/review';
 import { BreakdownTable, duration } from './breakdown';
-import { clock } from './clock';
 import { CoachNote } from './coach';
 import { trainCases } from './drill';
 import { analysisOf, factsOf } from './facts';
@@ -105,10 +101,6 @@ export function SolveDialog() {
 function LastLayerCases({ solve, breakdown, onTrain }: { solve: Solve; breakdown: Breakdown; onTrain: () => void }) {
   if (breakdown.cases.length === 0) return null;
   const ids = [...new Set(breakdown.cases.map(({ algCase }) => algCase.id))];
-  const nextReview = (id: string) => {
-    const card = isInDeck(id) && reviewCards.value.get(id);
-    return card ? describeDue(card, clock.value) : '-';
-  };
   return (
     <section class="last-layer">
       <h3>Last layer cases</h3>
@@ -119,8 +111,6 @@ function LastLayerCases({ solve, breakdown, onTrain }: { solve: Solve; breakdown
               <th scope="col">Case</th>
               <th scope="col">Looking</th>
               <th scope="col">Turning</th>
-              <th scope="col">In training</th>
-              <th scope="col">Review</th>
             </tr>
           </thead>
           <tbody>
@@ -129,8 +119,6 @@ function LastLayerCases({ solve, breakdown, onTrain }: { solve: Solve; breakdown
                 <th scope="row">{look.algCase.label}</th>
                 <td>{formatTime(look.recognition)}</td>
                 <td>{formatTime(duration(look) - look.recognition)}</td>
-                <td>{formatTime(usualTime(look.algCase.id, solve.date))}</td>
-                <td>{nextReview(look.algCase.id)}</td>
               </tr>
             ))}
           </tbody>

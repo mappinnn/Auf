@@ -4,11 +4,11 @@ import { addGame, games, place } from '../data/store';
 import { bestScore, slowTurns, tunnelRounds } from '../game/pace';
 import { Round } from '../game/round';
 import { ALL_THE_WAY, HALF_WAY, type Meaning } from '../train/signs';
-import { register, replaceOthers } from './asides';
-import { confirmHold, cube, expectHold, isReceiving, learnPicture, notice, seenByUser, stopDemo, stopPretending, type TurnReceiver } from './cube';
+import { confirmHold, cube, expectHold, isReceiving, learnPicture, lost, noteLost, seenByUser, stopDemo, stopPretending, type TurnReceiver } from './cube';
+import { openGame, registerGame } from './games';
 import { tell } from './parts';
 import { closeSong, endSong, raceSong, slipSong, startSong, tuneUp } from './raceMusic';
-import { goTo, leaveNow } from './route';
+import { leaveNow } from './route';
 import { scenery, showState } from './scenery';
 import { BREATH, Breather, SignListener, STILL } from './signs';
 import { play } from './sound';
@@ -44,22 +44,9 @@ function update(): void {
   if (round) showState({ phase: round.phase, heat: round.streak / FULL_STREAK, points: round.score, isOff: round.isOff });
 }
 
-const training = register({
-  isGame: true,
-  isOpen: () => !!gameRun.value,
-  name: () => 'Scramble Tunnel',
-  parting: () => '',
-  close: endGame,
-});
+const training = registerGame('Scramble Tunnel', () => !!gameRun.value, endGame);
 
-export function startGame(): void {
-  batch(() => {
-    const parting = replaceOthers(training);
-    if (parting) tell(parting);
-    goTo('games/now');
-    begin();
-  });
-}
+export const startGame = () => openGame(training, begin);
 
 export function endGame(): void {
   batch(() => {
@@ -74,6 +61,7 @@ export function endGame(): void {
 /** Called when another page takes over. */
 export function leaveGame(): void {
   if (gameRun.value?.round.phase === 'play') tell("Your round isn't saved, because you left the game.");
+  lost.value = '';
   endGame();
 }
 
@@ -177,6 +165,7 @@ export const gameReceiver: TurnReceiver = {
         return;
       }
       if (isStart) {
+        lost.value = '';
         signs.stop();
         confirmHold(SCRAMBLE_HOLD);
         startSong({ left: () => round.left(performance.now()), isOpen: () => false });
@@ -214,13 +203,13 @@ export const gameReceiver: TurnReceiver = {
           run.round.forgive();
           return update();
         }
-        if (notice.value) notice.value = "The cube disconnected in the middle of your round, so this one isn't saved. Turn a side to wake it, then connect again.";
+        noteLost('round');
       }
       begin();
     });
   },
   handOver() {
-    if (gameRun.value?.round.phase === 'play') tell("This round isn't saved, because somebody else is playing now.");
+    if (gameRun.value?.round.phase === 'play') tell("This round isn't saved, because guest mode was switched on or off.");
     batch(begin);
   },
 };

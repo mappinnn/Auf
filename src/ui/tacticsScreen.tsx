@@ -39,7 +39,7 @@ import {
 } from './tactics';
 import { count, formatDate, shortDate } from './text';
 import { PuzzlePicture } from './trainPictures';
-import { isAtStart, TurnList, TurnStrip, UndoHint } from './turns';
+import { isAtStart, TurnList, TurnStrip } from './turns';
 
 /** What to do, as short as "White to play and win". */
 export function describePuzzle({ theme, turns, cross, slot }: Pick<Puzzle, 'theme' | 'turns' | 'cross' | 'slot'>): string {
@@ -57,7 +57,7 @@ export function describePuzzle({ theme, turns, cross, slot }: Pick<Puzzle, 'them
 }
 
 const RULES: Record<Theme, string> = {
-  cross: 'Only the four lit edges count.',
+  cross: 'Only the four edges of the cross count.',
   pair: 'In the end, the cross and all finished pairs have to be in place again.',
   insert: 'In the end, the cross and all finished pairs have to be in place again.',
   solve: 'Every piece counts.',
@@ -89,7 +89,7 @@ export function TacticsScreen() {
     <div class="workspace drill tactic" onClick={leaveButton} data-phase={cube.value ? phase : 'offline'}>
       <main>
         {cube.value ? <Task /> : <NoCube />}
-        <HeldCube ask={askedHold()} isQuiet={!!tacticRun.value?.tries.length}>
+        <HeldCube ask={askedHold()}>
           {cube.value && <Behind />}
         </HeldCube>
         <p class="hint" role="status">
@@ -170,27 +170,21 @@ function Task() {
     <section class="strip">
       <h1>{describePuzzle(puzzle)}</h1>
       {way ? <TurnStrip tracker={way} hold={hold} label="Solution" /> : <Budget />}
-      <p class={`strip-note ${way?.fix.length || (miss && !turns.length) ? 'warn' : ''}`} role="status">
+      <p class={`strip-note ${!way && miss && !turns.length ? 'warn' : ''}`} role="status">
         {way ? (
-          way.fix.length ? (
-            <UndoHint fix={way.fix} hold={hold} then="then go on." />
-          ) : (
-            'This is the way. Turn along, or ask for the next puzzle.'
-          )
+          'This is the solution. Turn along, or go to the next puzzle.'
         ) : miss && !turns.length ? (
           miss.isLong ? (
-            `That works, but it took ${miss.turns.length} turns. It goes in ${puzzle.turns}.`
+            `That works, but ${puzzle.turns === 1 ? '1 turn is' : `${puzzle.turns} turns are`} enough. You took ${miss.turns.length}.`
           ) : (
-            `${miss.turns.map((turn) => formatTurn(asSeenBy(hold, turn))).join(' ')} isn't it. The puzzle is back at its start, so try again.`
+            `${miss.turns.map((turn) => formatTurn(asSeenBy(hold, turn))).join(' ')} isn't right. Try again from the start.`
           )
         ) : isOver ? (
-          "That was the last turn, and the goal isn't there. Take it back now, or this try is over."
+          "That was your last turn, and the goal isn't reached. Take it back now, or this try is over."
         ) : turns.length ? (
           'You can take turns back at any time.'
         ) : (
-          <HoldNote {...hold} how={`Hold your cube with ${COLOR_NAMES[hold.up]} on top and ${COLOR_NAMES[hold.front]} in front, whatever else it shows.`}>
-            It doesn't matter what else your cube shows.
-          </HoldNote>
+          <HoldNote {...hold}>It doesn't matter what else your cube shows.</HoldNote>
         )}
       </p>
     </section>
@@ -207,12 +201,12 @@ function Result() {
   return (
     <section class="strip result">
       <h1>
-        <Icon name="check" /> {result?.solved ? 'Solved at the first try' : way ? 'That was the way' : 'Solved'}
+        <Icon name="check" /> {result?.solved ? 'Solved on the first try' : way ? 'Solved with help' : 'Solved'}
       </h1>
       <dl class="ways">
         {!way && (
           <div>
-            <dt>Your way</dt>
+            <dt>Your solution</dt>
             <dd>
               <TurnList turns={own} hold={hold} label="Your turns" />
             </dd>
@@ -228,8 +222,8 @@ function Result() {
         )}
       </dl>
       <p class="strip-note">
-        {ways === 1 ? 'It is the only way.' : `There are ${ways} ways with ${count(puzzle!.turns, 'turn')}.`}{' '}
-        {isReplay ? 'This one was only for practice.' : result && (
+        {ways === 1 ? 'It is the only solution.' : `There are ${ways} solutions with ${count(puzzle!.turns, 'turn')}.`}{' '}
+        {isReplay ? 'This one was only for training.' : result && (
           <>
             Your rating: <b>{after}</b> <span class={change >= 0 ? 'good' : 'bad'}>({change >= 0 ? '+' : ''}{change})</span>
           </>
@@ -242,8 +236,8 @@ function Result() {
 function Below() {
   const { phase, way } = watchTactic();
   const run = tacticRun.value!;
-  if (!cube.value) return <>The puzzles are on the screen, and your cube is the controller.</>;
-  if (run.isDone) return triesToday.value.length === DAILY && !run.isReplay ? <>That was number {DAILY} for today. See you tomorrow, or go on.</> : <>Turn the top halfway round for the next one.</>;
+  if (!cube.value) return <>Connect your cube to solve the puzzles.</>;
+  if (run.isDone) return triesToday.value.length === DAILY && !run.isReplay ? <>{DAILY} puzzles done today. You can do more.</> : <>Turn the top halfway round for the next one.</>;
   if (phase !== 'try' || !run.puzzle || way) return null;
   return <>{RULES[run.puzzle.theme]} A half turn counts as one.</>;
 }
@@ -320,7 +314,7 @@ function Standing() {
 
 function Today() {
   const list = triesToday.value;
-  const words = leftToday.value ? `${count(leftToday.value, 'puzzle')} left today` : list.length > DAILY ? `${list.length} puzzles today` : 'Done for today';
+  const words = leftToday.value ? `${list.length} of ${DAILY} today` : list.length > DAILY ? `${list.length} puzzles today` : 'Done for today';
   return (
     <div class="today">
       <ol aria-label={words}>
@@ -380,7 +374,7 @@ function Tries({ list, canReplay = false }: { list: TacticTry[]; canReplay?: boo
                 {item.solved ? 'Solved' : 'Missed'}
               </small>
             </span>
-            <small class="muted">{canReplay ? formatDate(item.date) : `Puzzle ${item.level}`}</small>
+            <small class="muted">{canReplay ? formatDate(item.date) : `Level ${item.level}`}</small>
             {canReplay && (
               <button type="button" onClick={() => startTactics(item)}>
                 Try again
@@ -421,7 +415,7 @@ export function TacticsPage() {
             list={[
               { name: 'Rating', value: rating.value, note: `best ${ratings.value.reduce((a, b) => Math.max(a, b))}` },
               { name: 'Days in a row', value: streak.value },
-              { name: 'Puzzles', value: list.length, note: `${list.filter(({ solved }) => solved).length} solved at the first try` },
+              { name: 'Puzzles', value: list.length, note: `${list.filter(({ solved }) => solved).length} solved on the first try` },
             ]}
           />
         </section>
@@ -430,7 +424,7 @@ export function TacticsPage() {
       {list.length > 0 && <Kinds />}
       {missed.length > 0 && (
         <section class="panel">
-          <h2>Missed, and worth another look</h2>
+          <h2>Missed puzzles</h2>
           <div class="list">
             <Tries list={missed} canReplay />
           </div>
@@ -438,20 +432,20 @@ export function TacticsPage() {
       )}
       <HowItWorks>
         <p>
-          Like chess puzzles, but with your cube as the controller: you see a position and turn what you think is right. Every puzzle shows the fewest turns that are possible. A
-          day counts for your row once you have done {DAILY}.
+          Like chess puzzles, on your own cube: you see a position and turn what you think is right. Every puzzle shows the fewest possible turns. A
+          day counts for "Days in a row" once you have done {DAILY}.
         </p>
-        <p>The rating starts at {FIRST_RATING}, and how hard a puzzle is, is an estimate from its turns and the number of ways to solve it.</p>
+        <p>Your rating starts at {FIRST_RATING}. The level of a puzzle is an estimate.</p>
       </HowItWorks>
     </main>
   );
 }
 
-/** How often each kind was solved at the first try. */
+/** How often each kind was solved on the first try. */
 function Kinds() {
   return (
     <section class="panel">
-      <h2>Solved at the first try</h2>
+      <h2>Solved on the first try</h2>
       <ul class="kinds">
         {THEME_IDS.map((id) => {
           const list = tactics.value.filter(({ theme }) => theme === id);

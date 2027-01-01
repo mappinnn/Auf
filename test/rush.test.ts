@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { caseById, type AlgCase } from '../src/algs/library';
 import { RUSH_SETS, type Attempt, type GameRound } from '../src/data/records';
 import { casesOf, knownCases, rushPool, slowCases } from '../src/game/cases';
-import { rushRounds, slowTurns, tunnelRounds } from '../src/game/pace';
+import { bestScore, rushRounds, slowTurns, tunnelRounds } from '../src/game/pace';
 import { BONUS, LENGTH, OVERTIME, ROW, Rush } from '../src/game/rush';
 
 const cases = casesOf('two');
@@ -104,12 +104,22 @@ describe('the cases of a round', () => {
     expect(casesOf('two').length).toBe(casesOf('two-oll').length + casesOf('two-pll').length);
     expect(casesOf('full').length).toBe(casesOf('full-oll').length + casesOf('full-pll').length);
     expect(casesOf('full-pll')).toHaveLength(21);
+    expect(casesOf('f2l')).toHaveLength(41);
   });
 
   it('are known once they were solved from memory, in training or in the game', () => {
     const [a, b, c, d] = cases;
     const attempts = byCase(attempt(a.id, 1000, 2000), attempt(b.id, 1000, 2000, 'helped'));
     expect(knownCases(cases, [round({ cases: { [c.id]: [1, 4000] }, missed: [d.id] })], attempts)).toEqual([a, c]);
+  });
+
+  it('that the user knows have a best round of their own', () => {
+    const [all, known, older] = [round({}, 8), round({ known: true }, 20), round({ set: 'f2l', known: true }, 30)];
+    const games = [all, known, older];
+    expect(rushRounds(games, 'two', false)).toEqual([all]);
+    expect(rushRounds(games, 'two', true)).toEqual([known]);
+    expect(rushRounds(games, 'two')).toEqual([all, known]);
+    expect([false, true].map((isKnown) => bestScore(rushRounds(games, 'two', isKnown)))).toEqual([8, 20]);
   });
 
   it('come up more often if they take long or were missed', () => {

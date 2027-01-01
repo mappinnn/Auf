@@ -88,7 +88,7 @@ const newRun = (): CrossRun => ({
 const training = register({
   isOpen: () => !!crossRun.value,
   name: () => 'Cross',
-  parting: () => (crossRun.value!.tries.length ? 'This replaces your cross training. Its results are saved.' : ''),
+  parting: () => (crossRun.value!.tries.length ? `This replaces your cross training.${place.value === 'demo' ? '' : ' Its results are saved.'}` : ''),
   close() {
     halt();
     crossRun.value = null;
@@ -368,7 +368,7 @@ export function showWay(): void {
   if (crossRun.value?.isDone && turns.length) playTurns(start, turns, hold, stopPretending);
 }
 
-/** The latest result, unless it was deleted in the meantime. */
+/** The latest result, unless it was a guest's. */
 export const lastTry = computed(() => {
   const last = crossRun.value?.tries.at(-1);
   return last && crosses.value.some(({ id }) => id === last.id) ? last : null;

@@ -7,6 +7,7 @@ import type { Pause } from '../timer/pauses';
 import { asSeenBy } from '../train/setup';
 import { Icon } from './parts';
 import { count } from './text';
+import { words } from '../words';
 
 /** A better way from some point of the solve, shown instead of the solve itself. */
 export interface Way {
@@ -35,12 +36,12 @@ const nameInText = (step: StepId, part: string | null): string =>
 export const describePause = ({ step, part, isBefore }: Pause): string => `${isBefore ? 'Before' : 'During'} ${nameInText(step, part)}`;
 
 /** "Detour in the cross". */
-export const describeDetour = ({ line: { step, part } }: Detour): string => `Detour in ${nameInText(step, part)}`;
+export const describeDetour = ({ line: { step, part } }: Detour): string => `Extra turns in ${nameInText(step, part)}`;
 
 /** What went wrong, and how much shorter it could have been. */
 export function explainDetour({ wrong, turns, better, line }: Detour, hold: Hold): string {
   if (line.algCase) return `${line.algCase.label} took you ${count(turns, 'turn')}. The algorithm has ${better.length}.`;
-  if (!wrong) return `${nameOf(line)} took you ${count(turns, 'turn')}. From here, ${better.length} are enough.`;
+  if (!wrong) return `${nameOf(line)} took you ${count(turns, 'turn')}. From here, ${count(better.length, 'turn')} would have been enough.`;
   const turn = formatTurn(asSeenBy(hold, wrong.turn));
   const what =
     wrong.lost === 0 ? 'led away from the cross' : wrong.lost === 1 ? 'took a finished edge out again' : `took ${wrong.lost} finished edges out again`;
@@ -57,7 +58,7 @@ function PlayedTurn({ played, hold, isNow, onJump }: { played: Played; hold: Hol
   const name = formatTurn(asSeenBy(hold, turn ?? { face, amount: 1 }));
   return (
     <>
-      {stop > 0 && <li class="stop">{(stop / 1000).toFixed(1)} s</li>}
+      {stop > 0 && <li class="stop">{(stop / 1000).toFixed(1)}s</li>}
       <li>
         <button
           type="button"
@@ -98,7 +99,7 @@ export function EveryTurn({ analysis: { lines, luck }, hold, index, onJump, onSh
     <>
       {count(turns, 'turn')}
       {isClean && (
-        <span class="good" title="In one go, and hardly longer than it had to be">
+        <span class="good" title="No pause and few extra turns">
           <Icon name="check" />
         </span>
       )}
@@ -138,6 +139,7 @@ export function EveryTurn({ analysis: { lines, luck }, hold, index, onJump, onSh
       <p class="muted marks">
         In the cross: <span class="played closer">closer</span> <span class="played idle">no closer</span> <span class="played away">further away?</span>
       </p>
+      {words.cleanLine && <p class="muted marks">{words.cleanLine}</p>}
     </div>
   );
 }

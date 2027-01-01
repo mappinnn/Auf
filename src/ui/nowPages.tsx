@@ -47,7 +47,7 @@ export function ReviewNow() {
   return finished.value?.mode === 'review' ? <ReviewReport ended={finished.value} /> : <Leave section="review" />;
 }
 
-/** What is left of a session. The user can delete attempts in its report. */
+/** A session as it is stored, with the grades that were corrected since. */
 const sessionOf = ({ id, mode }: Run) => ({ id, mode, attempts: attempts.value.filter((attempt) => attempt.session === id) });
 
 function TrainingReport({ ended }: { ended: Run }) {

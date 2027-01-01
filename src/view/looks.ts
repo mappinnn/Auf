@@ -62,7 +62,7 @@ export const LOOKS: Look[] = [
   },
   { name: 'Open space', from: 45, shape: 'cube', walls: 1, lanes: 9, rows: 1, light: 0.5, paint: anyFace },
   {
-    name: 'Five by five',
+    name: '5x5',
     from: 60,
     shape: 'square',
     walls: 4,
@@ -84,7 +84,7 @@ export const LOOKS: Look[] = [
     move: 'spiral',
     paint: ({ wall, lane, row, section }) => SIDES[(wall * 3 + lane + section * 3 + row) % 6],
   },
-  { name: 'Two by two', from: 110, shape: 'square', walls: 4, lanes: 2, rows: 2, light: 0.6, move: 'breath', paint: anyFace },
+  { name: '2x2', from: 110, shape: 'square', walls: 4, lanes: 2, rows: 2, light: 0.6, move: 'breath', paint: anyFace },
   { name: 'Solved', from: 130, shape: 'square', walls: 4, lanes: 3, rows: 3, light: 1, move: 'shine', paint: ({ wall }) => SIDES[wall] },
 ];
 

@@ -1,4 +1,4 @@
-import { clamp, count, fade, Filter, filter, hertz, noise, norm, random, RATE, silence, TAU, Wave, WHOLE, wide, type LineNote, type Mono, type Share, type Stereo } from './basics';
+import { clamp, count, fade, Filter, filter, hertz, noise, norm, random, RATE, silence, TAU, walk, Wave, WHOLE, wide, type LineNote, type Mono, type Share, type Stereo } from './basics';
 
 /** A bass that slides. Tied notes come from the one before, all others begin with a punch. */
 export function slidingBass(notes: LineNote[], seconds: number, { drive = 2.2, decay = 1.1, slide = 0.09, grit = 0 } = {}): Mono {
@@ -355,19 +355,6 @@ export function blast(key: number, long: number): Stereo {
   }), 0.9);
 }
 
-/** Goes up to a second key and back, a few times. */
-export function siren(long: number, { from = 69, to = 81, turns = 2, share = WHOLE as Share } = {}): Mono {
-  const data = silence(long);
-  const wave = new Wave(0);
-  const low = new Filter(3000, 1);
-  for (let i = 0; i < data.length; i++) {
-    const u = share[0] + (share[1] - share[0]) * (i / data.length);
-    const x = low.low(wave.pulse(hertz(from + (to - from) * (0.5 - 0.5 * Math.cos(TAU * turns * u))), 0.4));
-    data[i] = x * Math.min(1, u * 12) * Math.min(1, (1 - u) * 12) * 0.4;
-  }
-  return data;
-}
-
 /** Wind in an empty street. */
 export function wind(long: number, share: Share = WHOLE): Mono {
   const data = silence(long);
@@ -379,4 +366,78 @@ export function wind(long: number, share: Share = WHOLE): Mono {
     data[i] = air.band(noise()) * Math.min(1, t) * Math.min(1, (all - t) * 1.2) * (0.6 + 0.4 * Math.sin(t * 1.4));
   }
   return data;
+}
+
+interface Hero {
+  bright?: number;
+  /** How much of the tone an octave higher, and lower. */
+  over?: number;
+  under?: number;
+  /** How many semitones the saws lie apart. */
+  width?: number;
+}
+/** The lead synth: five saws that slide together, wide and bright. */
+export function hero(notes: LineNote[], seconds: number, { bright = 6200, over = 0.3, under = 0.25, width = 0.13 }: Hero = {}): Stereo {
+  return norm(wide(seconds, (data, side) => {
+    const waves = [-1, -0.45, 0, 0.55, 1].map((place, k) => ({ wave: new Wave(k * 0.21 + side * 0.13), ratio: 2 ** ((place * width * (side ? 1 : -1)) / 12), gain: k === 2 ? 1 : 0.62 }));
+    const [high, deep, low, floor] = [new Wave(0.4), new Wave(0.1), new Filter(bright, 1), new Filter(210)];
+    let level = 0;
+    for (const { i, note, since, key, isOn } of walk(notes, data.length, { from: -0.6, shake: 0.2, slide: 0.03 })) {
+      const f = hertz(key);
+      if (i % 16 === 0) low.set(Math.min(15000, f * 1.6 + 1.25 * bright * (0.42 + 0.58 * Math.exp(-since * 8))));
+      let x = high.saw(f * 2) * over + deep.pulse(f / 2, 0.5) * under;
+      for (const { wave, ratio, gain } of waves) x += wave.saw(f * ratio) * gain;
+      const wanted = isOn ? (0.5 + 0.5 * note.volume) * (0.72 + 0.28 * Math.exp(-since * 6)) : 0;
+      level += (wanted - level) * (wanted > level ? 0.012 : 0.003);
+      data[i] = Math.tanh(floor.high(low.low(x)) * 0.55) * level;
+    }
+    fade(data, 0.012);
+  }), 0.85);
+}
+
+interface Warm {
+  /** The filter goes from one frequency to another one while the chord stays. */
+  from?: number;
+  to?: number;
+  attack?: number;
+  tail?: number;
+}
+/** A wide and soft chord that opens or closes while it stays. */
+export function warm(keys: number[], long: number, { from = 500, to = 1600, attack = 0.2, tail = 0.35 }: Warm = {}): Stereo {
+  return norm(wide(long + tail, (data, side) => {
+    const voices = keys.flatMap((key, k) => [-0.07, 0.08].map((off, i) => ({ f: hertz(key + off * (side ? 1.15 : -1)), wave: new Wave(random()), isRound: i > 0, gain: k ? 0.8 : 1 })));
+    const [one, two, floor] = [new Filter(from, 0.9), new Filter(from * 1.3, 0.6), new Filter(110, 0.7)];
+    for (let i = 0; i < data.length; i++) {
+      const t = i / RATE;
+      if (i % 64 === 0) {
+        const place = Math.min(1, t / long);
+        const open = from * (to / from) ** place * (1 + 0.12 * Math.sin(TAU * 0.7 * t + side * 1.6));
+        one.set(open);
+        two.set(open * 1.3);
+      }
+      let x = 0;
+      for (const { f, wave, isRound, gain } of voices) x += (isRound ? wave.pulse(f, 0.4) * 0.55 : wave.saw(f)) * gain;
+      const loud = Math.min(1, t / attack) * (t < long ? 1 : Math.max(0, 1 - (t - long) / tail));
+      data[i] = (floor.high(two.low(one.low(x))) / Math.sqrt(voices.length)) * loud;
+    }
+    fade(data, 0.02);
+  }), 0.8);
+}
+
+/** A chord on an old tape. It never stays exactly where it is. */
+export function dream(keys: number[], long: number, { bright = 1700, tail = 0.4, attack = 0.12 } = {}): Stereo {
+  return norm(wide(long + tail, (data, side) => {
+    const voices = keys.flatMap((key) => [-0.08, 0.09].map((off) => ({ key: key + off * (side ? 1.2 : -1), wave: new Wave(), rate: 0.4 + random() * 0.5, start: random() })));
+    const [one, two, floor, air] = [new Filter(bright, 0.8), new Filter(bright * 1.4, 0.6), new Filter(150, 0.7), new Filter(6000, 0.6)];
+    const f = voices.map(({ key }) => hertz(key));
+    for (let i = 0; i < data.length; i++) {
+      const t = i / RATE;
+      if (i % 64 === 0) voices.forEach(({ key, rate, start }, k) => (f[k] = hertz(key + 0.11 * Math.sin(TAU * (rate * t + start)))));
+      let x = 0;
+      voices.forEach(({ wave }, k) => (x += wave.saw(f[k])));
+      const loud = Math.min(1, t / attack) * (t < long ? 1 : Math.max(0, 1 - (t - long) / tail));
+      data[i] = (floor.high(two.low(one.low(x))) / Math.sqrt(voices.length) + air.high(noise()) * 0.012) * loud;
+    }
+    fade(data, 0.02);
+  }), 0.8);
 }

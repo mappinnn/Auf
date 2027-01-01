@@ -99,7 +99,7 @@ const isInside = (folder: string, parent: string) => {
 /** Checks a folder that the user has chosen or typed in. Throws a `PlaceError` if it can't be used. */
 export async function checkPlace(text: string, backups: string, computer = THIS_COMPUTER): Promise<SecondPlace> {
   const typed = text.trim().replace(/^~(?=\/|$)/, computer.home);
-  if (!isAbsolute(typed)) throw new PlaceError('Write the whole path, starting with / or ~.');
+  if (!isAbsolute(typed)) throw new PlaceError('Write the whole path of the folder.');
   const folder = resolve(typed);
   const known = (await findPlaces(computer)).find((place) => place.folder === folder);
   try {
@@ -111,18 +111,19 @@ export async function checkPlace(text: string, backups: string, computer = THIS_
   if (!(await isUsable(folder))) throw new PlaceError("The app isn't allowed to write into this folder.");
   await mkdir(backups, { recursive: true });
   const real = await realpath(folder);
-  if (isInside(real, await realpath(backups))) throw new PlaceError('The first copies are there already. Choose another folder.');
+  if (isInside(real, await realpath(backups))) throw new PlaceError('The first backups are there already. Choose another folder.');
   const inCloud = [iCloud(computer), cloudStorage(computer)].some((parent) => isInside(folder, parent));
   const isSameDisk = !inCloud && (await stat(real)).dev === (await stat(backups)).dev;
   return { name: known?.name ?? basename(folder), folder, at: null, isSameDisk };
 }
 
-const HELP = `These are copies of your data in Auf: solves, guided solves,
+const HELP = `These are backups of your data in Auf: solves, guided solves,
 trained cases, reviews, crosses, puzzles, rounds of the games and your
 own algorithms.
 There is one file per day.
 
-To get everything back, open Auf, go to Settings, click "Restore backup" and choose the newest file.
+To get everything back, open Auf, go to Settings, Data, click "Restore backup" and choose the newest file.
+Is there more than one folder? Then take the one with the largest files.
 Restoring adds what is missing and doesn't delete anything.
 `;
 

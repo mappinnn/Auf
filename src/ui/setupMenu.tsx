@@ -13,7 +13,8 @@ export function SetupMenu({ hasAngle = true }: { hasAngle?: boolean }) {
         <>
           <span>
             {where}
-            <span class="on-wide">, {how}</span>
+            {/* From memory is what everybody expects. */}
+            <span class={showAlg ? undefined : 'on-wide'}>, {how}</span>
           </span>
           <Icon name="down" />
         </>
@@ -30,8 +31,8 @@ export function SetupMenu({ hasAngle = true }: { hasAngle?: boolean }) {
           />
           <p class="muted">
             {setup === 'cube'
-              ? 'You turn your cube to each case first. The turns never give the algorithm away.'
-              : 'No turning beforehand: the case shows up on screen and you solve it as if your cube looked the same.'}
+              ? 'The app shows you how to set up each case on your cube.'
+              : 'No setup. Pretend your cube looks like the one on the screen.'}
           </p>
           <Switch isOn={showAlg} onChange={() => changeSettings({ showAlg: !showAlg })}>
             Show algorithms

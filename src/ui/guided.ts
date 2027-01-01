@@ -56,7 +56,7 @@ function update(): void {
 }
 let shownHold: Hold | null = null;
 
-const newRun = (isAsIs = false): GuidedRun => ({ id: crypto.randomUUID(), isAsIs, result: null });
+const newRun = (): GuidedRun => ({ id: crypto.randomUUID(), isAsIs: false, result: null });
 
 const training = register({
   isOpen: () => !!guidedRun.value,
@@ -65,13 +65,18 @@ const training = register({
   close: endGuided,
 });
 
-export function startGuided(isAsIs = false): void {
+/**
+ * @param isAsIs starts with the cube as it is instead of a scramble
+ * @param isNew somebody who has just begun, so every step shows its turns unless they have chosen something else before
+ */
+export function startGuided({ isAsIs = false, isNew = false } = {}): void {
   batch(() => {
     const parting = replaceOthers(training);
     if (parting) tell(parting);
     goTo('train/now');
     course.stop();
-    guidedRun.value = newRun(isAsIs);
+    if (isNew && !guided.value.length && settings.value.guide === 'look') changeSettings({ guide: 'turns' });
+    guidedRun.value = { ...newRun(), isAsIs };
     void prepare();
   });
 }

@@ -134,15 +134,18 @@ export function solveInLegs(facelets: Facelets): Leg[] {
 }
 
 /** The same side twice in a row is one turn, also where one part ends and the next begins. */
-function tidy(legs: Leg[]): Leg[] {
-  const all = legs.filter(({ turns }) => turns.length);
-  for (let i = 1; i < all.length; i++) {
-    const [before, leg] = [all[i - 1], all[i]];
-    if (before.turns.at(-1)?.face !== leg.turns[0].face) continue;
-    leg.turns = simplify([before.turns.at(-1)!, ...leg.turns]);
-    before.turns = before.turns.slice(0, -1);
+export function tidy(legs: Leg[]): Leg[] {
+  const all: Leg[] = [];
+  for (const leg of legs) {
+    let { turns } = leg;
+    // If two turns cancel each other out, those around them meet.
+    for (let before = all.at(-1); before && turns[0]?.face === before.turns.at(-1)!.face; before = all.at(-1)) {
+      turns = simplify([before.turns.at(-1)!, ...turns]);
+      before.turns = before.turns.slice(0, -1);
+      if (!before.turns.length) all.pop();
+    }
     // Nothing is left of it, so there is no island for it either.
-    if (!leg.turns.length) all.splice(i--, 1);
+    if (turns.length) all.push({ ...leg, turns });
   }
-  return all.filter(({ turns }) => turns.length);
+  return all;
 }

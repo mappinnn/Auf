@@ -108,6 +108,13 @@ describe('store', () => {
     expect(rest.data.attempts).toEqual([{ ...attempt, turns: 2, earlier: [recording] }]);
   });
 
+  it('refuses a backup from a newer version instead of losing what it cannot know', async () => {
+    const page = await openPage();
+    const text = JSON.stringify({ app: 'cube-timer', version: 2, solves: oldSolves });
+    expect(() => page.readBackup(text)).toThrow('a newer version of Auf');
+    expect(page.readBackup(text.replace('"version":2,', '')).data.solves).toHaveLength(oldSolves.length);
+  });
+
   it('brings a deleted solve back', async () => {
     storage.set('cube-timer.solves', JSON.stringify(oldSolves));
     const page = await openPage();
@@ -154,41 +161,6 @@ describe('store', () => {
     expect((await openPage()).settings.value).toMatchObject({ newPerDay: 7, showAlg: false });
     page.leaveDemo();
     expect(page.settings.value).toMatchObject({ newPerDay: 7, showAlg: false });
-  });
-
-  it('takes the latest review of a case back when it is deleted', async () => {
-    const page = await openPage();
-    const now = Date.now();
-    const first = schedule(null, 'oll2-sune', 'good', now);
-    const second = schedule(first, 'oll2-sune', 'again', now);
-    await page.addAttempt({ ...attempt, id: 'r1', before: null }, first);
-    await page.addAttempt({ ...attempt, id: 'r2', grade: 'again', before: first }, second);
-    const card = () => page.cards.value.get('oll2-sune');
-
-    // Later answers build on the first one.
-    page.removeAttempt('r1')();
-    expect(card()).toEqual(second);
-
-    const undo = page.removeAttempt('r2');
-    expect(card()).toEqual(first);
-    await vi.waitFor(async () => expect((await openPage()).cards.value.get('oll2-sune')).toEqual(first));
-    undo();
-    expect(card()).toEqual(second);
-    page.removeAttempt('r2');
-    const undoFirst = page.removeAttempt('r1');
-    expect(card()).toBeUndefined();
-    await vi.waitFor(async () => expect((await openPage()).cards.value.size).toBe(0));
-    undoFirst();
-    expect(card()).toEqual(first);
-    await vi.waitFor(async () => expect((await openPage()).attempts.value).toMatchObject([{ id: 'r1', before: null }]));
-  });
-
-  it('leaves the card alone when an attempt from before the app noted it is deleted', async () => {
-    const page = await openPage();
-    const card = schedule(null, 'oll2-sune', 'good', Date.now());
-    await page.addAttempt(attempt, card);
-    page.removeAttempt(attempt.id);
-    expect(page.cards.value.get('oll2-sune')).toEqual(card);
   });
 
   it('never mixes demo data with real data', async () => {
@@ -450,13 +422,8 @@ describe('crosses', () => {
     expect((await openPage(name)).crosses.value).toEqual([crossTry]);
   });
 
-  it('can be deleted and brought back, and damaged ones are left out', async () => {
+  it('are left out of a backup if they are damaged', async () => {
     const page = await openPage();
-    await page.addCross(crossTry);
-    const undo = page.removeCross('cross-1');
-    expect(page.crosses.value).toEqual([]);
-    undo();
-    expect(page.crosses.value).toEqual([crossTry]);
     const damaged = [{ ...crossTry, level: 9 }, { ...crossTry, cross: 'X' }, { ...crossTry, time: -1 }, null, crossTry];
     const { data, damaged: count } = page.readBackup(JSON.stringify({ app: 'cube-timer', crosses: damaged }));
     expect(data.crosses).toEqual([crossTry]);
@@ -494,8 +461,13 @@ describe('rounds of the games', () => {
     }));
     expect(read.data.games).toEqual([round, { ...round, hop: { ...hop, slips: { R: [12, 1] } } }]);
     expect(read.damaged).toBe(2);
-    const later = { ...round, hop: { ...hop, rules: 2 } };
-    expect(page.readBackup(JSON.stringify({ app: 'cube-timer', games: [later, { ...round, hop: { ...hop, rules: 'none' } }] })).data.games).toEqual([later, round]);
+    // Runs without points stay what they were, and those with points need all of their numbers.
+    const timed = { ...round, hop: { ...hop, rules: 2 } };
+    const scored = { ...round, hop: { ...hop, perfect: 21, combo: 3, rules: 3 } };
+    const games = [timed, scored, { ...round, hop: { ...hop, rules: 'none' } }, { ...scored, hop: { ...scored.hop, combo: 'high' } }, { ...round, hop: { ...hop, rules: 3 } }];
+    const mixed = page.readBackup(JSON.stringify({ app: 'cube-timer', games }));
+    expect(mixed.data.games).toEqual([timed, scored, round]);
+    expect(mixed.damaged).toBe(2);
   });
 
   it('of Case Rush keep their cases', async () => {
@@ -503,7 +475,7 @@ describe('rounds of the games', () => {
     const rush = { set: 'two', cases: { 'pll-t': [2, 7000] }, missed: ['pll-h'] } as const;
     const tried = { caseId: 'pll-t', outcome: 'solved', recognition: 1500, execution: 2000, lost: 0, turns: 12, mistakes: 0 };
     const round = { ...gameRound, turns: {}, rush } as unknown as GameRound;
-    const detailed = { ...round, id: 'game-2', rush: { ...rush, tries: [tried, { ...tried, outcome: 'open' }] } } as unknown as GameRound;
+    const detailed = { ...round, id: 'game-2', rush: { ...rush, known: true, tries: [tried, { ...tried, outcome: 'open' }] } } as unknown as GameRound;
     await page.addGame(round);
     await page.addGame(detailed);
     expect((await openPage(`rush-${run}`)).games.value).toEqual([round, detailed]);
@@ -515,11 +487,12 @@ describe('rounds of the games', () => {
       // Without one of its cases, the others would tell something wrong.
       { ...round, rush: { ...rush, tries: [tried, { ...tried, caseId: 'nothing' }] } },
       { ...round, rush: { ...rush, tries: [{ ...tried, lost: -1 }] } },
+      { ...round, rush: { ...rush, known: 'yes' } },
       { ...round, rush: { ...rush, set: 'some' } },
       { ...round, rush: null },
     ];
     const read = page.readBackup(JSON.stringify({ app: 'cube-timer', games: broken }));
-    expect(read.data.games).toEqual([round, { ...round, rush: { set: 'two', cases: {}, missed: [] } }, round, round]);
+    expect(read.data.games).toEqual([round, { ...round, rush: { set: 'two', cases: {}, missed: [] } }, round, round, round]);
     expect(read.damaged).toBe(2);
   });
 
@@ -568,7 +541,8 @@ describe('backup', () => {
     const layer = [one('oll', { layer: 'x', caseId: 'oll-27' }), one('pll', { layer: 'x', caseId: 'pll-t', finish: 300 })];
     for (const item of layer) await page.addAttempt(item);
     const text = page.createBackup();
-    page.removeAttempt('pll');
+    // An earlier version of Auf could delete single cases. The others stayed without their last layer.
+    page.attempts.value = [one('oll', { caseId: 'oll-27' })];
     await page.importData(page.readBackup(text).data);
     expect(page.attempts.value.map(({ id }) => id).sort()).toEqual(['oll', 'pll']);
     expect(page.attempts.value.some(({ layer, finish }) => layer || finish)).toBe(false);
@@ -576,18 +550,6 @@ describe('backup', () => {
     const other = await openPage(`other-${run}`);
     await other.importData(other.readBackup(text).data);
     expect(other.attempts.value).toMatchObject(layer.map(({ id, layer, finish }) => ({ id, layer, ...(finish ? { finish } : {}) })));
-  });
-
-  it('keeps the card here when an answer without its card is deleted', async () => {
-    const page = await openPage();
-    const card = schedule(null, 'oll2-sune', 'easy', Date.now());
-    await page.addAttempt({ ...attempt, id: 'mine', before: null }, card);
-    page.enterGuest('Kim');
-    await page.addAttempt({ ...attempt, id: 'theirs', before: null }, schedule(null, 'oll2-sune', 'good', Date.now()));
-    await page.leaveGuest(page.guestData());
-    page.removeAttempt('theirs');
-    expect(page.attempts.value.map(({ id }) => id)).toEqual(['mine']);
-    expect(page.cards.value.get('oll2-sune')).toEqual(card);
   });
 
   it('knows only levels of the cross that there are', async () => {
@@ -661,6 +623,12 @@ describe('backup files', () => {
     await storeBackup(folder, 'more', JSON.stringify(full), 3, day);
     await storeBackup(folder, 'more', JSON.stringify({ ...full, cards: [{ caseId: 'pll-h', reviews: 5 }] }), 3, day);
     expect(await readdir(join(folder, 'more'))).toHaveLength(1);
+  });
+
+  it('never removes the copy it has just written, even with a wrong clock', async () => {
+    for (let day = 1; day <= 3; day++) await storeBackup(folder, 'p', `day ${day}`, 3, new Date(2026, 0, day));
+    const file = await storeBackup(folder, 'p', 'long ago', 3, new Date(2020, 0, 1));
+    expect(await readFile(file, 'utf8')).toBe('long ago');
   });
 
   it('survives two copies at the same time', async () => {

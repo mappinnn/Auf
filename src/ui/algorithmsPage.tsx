@@ -19,7 +19,18 @@ const openSet = signal<SetId>('f2l');
 /** Picked cases, also from several sets. */
 const picked = signal<ReadonlySet<string>>(new Set());
 
-const pick = (ids: Iterable<string>) => void (picked.value = new Set(ids));
+/** Whether a tap picks a case instead of opening it. */
+const isPicking = signal(false);
+
+function pick(ids: Iterable<string>): void {
+  picked.value = new Set(ids);
+  isPicking.value = true;
+}
+
+function stopPicking(): void {
+  picked.value = new Set();
+  isPicking.value = false;
+}
 
 function toggle(id: string): void {
   const next = new Set(picked.value);
@@ -54,10 +65,9 @@ export function openAlgorithms(set: SetId, chosen: string[]): void {
 
 const ids = (cases: AlgCase[]) => cases.map((item) => item.id);
 
-/** All cases of a set. A tap opens one, and the circle picks it. */
+/** All cases of a set. A tap opens one, or picks it after "Pick cases". */
 export function AlgorithmsPage() {
   const set = setById(openSet.value);
-  const isPicking = picked.value.size > 0;
   return (
     <main class="page has-bar">
       <PageHead end={<SetupMenu />} />
@@ -75,7 +85,7 @@ export function AlgorithmsPage() {
           <h2>{groupName(group.name)}</h2>
           <ul class="cases">
             {group.cases.map((item) => (
-              <CaseCard key={item.id} item={item} isPicked={picked.value.has(item.id)} isPicking={isPicking} />
+              <CaseCard key={item.id} item={item} isPicked={picked.value.has(item.id)} />
             ))}
           </ul>
         </section>
@@ -88,12 +98,17 @@ export function AlgorithmsPage() {
   );
 }
 
-function CaseCard({ item, isPicked, isPicking }: { item: AlgCase; isPicked: boolean; isPicking: boolean }) {
+function CaseCard({ item, isPicked }: { item: AlgCase; isPicked: boolean }) {
   const list = attemptsByCase.value.get(item.id);
   const best = bestOf(list ?? []);
   return (
     <li class="case" data-picked={isPicked}>
-      <button type="button" class="case-open" onClick={() => (isPicking ? toggle(item.id) : showCase(item.id))}>
+      <button
+        type="button"
+        class="case-open"
+        aria-pressed={isPicking.value ? isPicked : undefined}
+        onClick={() => (isPicking.value ? toggle(item.id) : showCase(item.id))}
+      >
         <CasePicture item={item} />
         <b>{item.name}</b>
         <span class="alg">{chosenAlg(item)}</span>
@@ -110,13 +125,9 @@ function CaseCard({ item, isPicked, isPicking }: { item: AlgCase; isPicked: bool
           )}
         </small>
       </button>
-      <button type="button" class="case-pick" aria-pressed={isPicked} aria-label={`Pick ${item.label}`} onClick={() => toggle(item.id)}>
-        <span>{isPicked && <Icon name="check" />}</span>
-      </button>
-      {isInDeck(item.id) && (
-        <span class="case-reviewed" title="In your reviews">
-          <Icon name="review" />
-          <span class="hidden-text">In your reviews</span>
+      {isPicking.value && (
+        <span class="case-pick" aria-hidden="true">
+          {isPicked && <Icon name="check" />}
         </span>
       )}
     </li>
@@ -127,24 +138,19 @@ function CaseCard({ item, isPicked, isPicking }: { item: AlgCase; isPicked: bool
 function Bar() {
   const set = setById(openSet.value);
   const chosen = [...picked.value];
-  if (chosen.length === 0) {
+  if (!isPicking.value) {
     return (
       <div class="pick-bar">
-        <Menu key="pick" text="Pick cases" label="Pick cases">
-          {(close) => (
-            <>
-              <PickItems close={close} />
-              <p class="muted menu-note">Or tap the circle in the corner of a case.</p>
-            </>
-          )}
-        </Menu>
+        <button key="pick" type="button" onClick={() => pick([])}>
+          Pick cases
+        </button>
         <button type="button" class="primary" onClick={() => trainCases(ids(set.cases), `All of ${set.name}`)}>
           Train all {set.cases.length}
         </button>
       </div>
     );
   }
-  const latest = caseById(chosen.at(-1)!)!;
+  const latest = chosen.length ? caseById(chosen.at(-1)!) : null;
   const elsewhere = chosen.filter((id) => caseById(id)!.set !== set.id).length;
   const reviewed = chosen.filter(isInDeck);
   const missing = chosen.filter((id) => !isInDeck(id));
@@ -157,7 +163,7 @@ function Bar() {
           <b>{chosen.length} picked</b>
           {elsewhere > 0 && <small>{elsewhere} in other sets</small>}
         </span>
-        <button type="button" class="quiet" aria-label="Pick none" title="Pick none" onClick={() => pick([])}>
+        <button type="button" class="quiet" aria-label="Stop picking" title="Stop picking" onClick={stopPicking}>
           <Icon name="close" />
         </button>
       </p>
@@ -169,22 +175,26 @@ function Bar() {
           };
           return (
             <>
-              <MenuItem note="Times, attempts and other algorithms" onClick={then(() => showCase(latest.id))}>
-                Look at {latest.label}
-              </MenuItem>
-              <MenuItem note="A few turns at a time, until the whole algorithm works from memory" onClick={then(() => learnCases(chosen))}>
-                Learn in parts
-              </MenuItem>
+              {latest && (
+                <>
+                  <MenuItem note="Times, attempts and other algorithms" onClick={then(() => showCase(latest.id))}>
+                    Open {latest.label}
+                  </MenuItem>
+                  <MenuItem note="A few turns at a time, until the whole algorithm works from memory" onClick={then(() => learnCases(chosen))}>
+                    Learn in parts
+                  </MenuItem>
+                </>
+              )}
               {missing.length > 0 && <MenuItem onClick={then(() => change(missing, true))}>Add to your reviews</MenuItem>}
               {reviewed.length > 0 && <MenuItem onClick={then(() => change(reviewed, false))}>Remove from your reviews</MenuItem>}
-              <hr />
+              {latest && <hr />}
               <PickItems close={close} />
             </>
           );
         }}
       </Menu>
-      <button type="button" class="primary" onClick={() => trainCases(chosen)}>
-        Train {chosen.length}
+      <button type="button" class="primary" disabled={!latest} onClick={() => trainCases(chosen)}>
+        Train{latest && ` ${chosen.length}`}
       </button>
     </div>
   );

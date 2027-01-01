@@ -2,6 +2,7 @@ import { signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { place, type PlaceKind } from '../data/store';
+import { words } from '../words';
 import { liveView } from './cube';
 
 /** Calls the handler for keys pressed on the page, but not while somebody types or a window is open. */
@@ -72,6 +73,8 @@ export function RunningText({ read, running, class: className, role }: { read: (
     // Preact doesn't know about changes made here, so the text has to be right again after every redraw.
     const write = () => {
       const parts = splitTime(read());
+      // Where there is little room, the size of the clock depends on how long the time is.
+      element.current!.style.setProperty('--digits', String(parts[0].length));
       [...element.current!.children].forEach((part, i) => ((part.firstChild as Text).data = parts[i]));
     };
     write();
@@ -92,15 +95,15 @@ export function RunningText({ read, running, class: className, role }: { read: (
 }
 
 /** How many dialogs are open. */
-const dialogs = signal(0);
+export const openDialogs = signal(0);
 
 /** What every window above the page has in common. It closes with Esc or a click beside it. */
 function useModal(onClose: () => void) {
   const element = useRef<HTMLDialogElement>(null);
   const [level, setLevel] = useState(0);
   useLayoutEffect(() => {
-    setLevel(++dialogs.value);
-    return () => void dialogs.value--;
+    setLevel(++openDialogs.value);
+    return () => void openDialogs.value--;
   }, []);
   useLayoutEffect(() => {
     const dialog = element.current!;
@@ -250,9 +253,9 @@ export function Picker<T extends string | number>({ label, prefix, value, isOff,
 }
 
 /** Something that is on or off. */
-export function Switch({ isOn, isOff, title, onChange, children }: { isOn: boolean; isOff?: boolean; title?: string; onChange: () => void; children: ComponentChildren }) {
+export function Switch({ isOn, isOff, onChange, children }: { isOn: boolean; isOff?: boolean; onChange: () => void; children: ComponentChildren }) {
   return (
-    <label class="switch" title={title}>
+    <label class="switch">
       <span>{children}</span>
       <input type="checkbox" role="switch" checked={isOn} disabled={isOff} onChange={onChange} />
     </label>
@@ -274,6 +277,7 @@ const ICONS = {
   down: 'M4 6l4 4 4-4',
   bin: 'M3 4.6h10M6.4 4.6V2.8h3.2v1.8M4.4 4.6l.6 8.6h6l.6-8.6M6.9 7.2v3.6M9.1 7.2v3.6',
   off: 'M8 2.2v5.4M4.6 4.5a5 5 0 1 0 6.8 0',
+  trophy: 'M5 2.6h6v4.1a3 3 0 0 1-6 0zM5 3.9H2.7c0 2 .9 3.2 2.5 3.4M11 3.9h2.3c0 2-.9 3.2-2.5 3.4M8 9.7v3.5M5.4 13.4h5.2',
   guest: 'M8 8.2a2.9 2.9 0 1 0 0-5.8 2.9 2.9 0 0 0 0 5.8zM2.6 13.8c.5-2.6 2.7-3.9 5.4-3.9s4.9 1.3 5.4 3.9',
 };
 
@@ -332,6 +336,9 @@ interface Message {
 
 export const message = signal<Message | null>(null);
 let timer = 0;
+/** Milliseconds that a note stays. To take something back, somebody has to read it and get to the button first. */
+const STAYS = 7000;
+const STAYS_TO_UNDO = 20_000;
 
 // The results of the demo or a guest are gone when they leave, so there is nothing left to bring back.
 place.subscribe((next) => {
@@ -342,12 +349,20 @@ place.subscribe((next) => {
 /** A short note above the page, with a way back if there is one. */
 export function tell(text: string, undo?: () => void): void {
   message.value = { text, undo, from: place.value };
-  clearTimeout(timer);
-  timer = window.setTimeout(() => (message.value = null), 7000);
+  letGo();
 }
 
+/** From now on, the note only stays for a while. */
+function letGo(): void {
+  clearTimeout(timer);
+  timer = window.setTimeout(() => (message.value = null), message.peek()?.undo ? STAYS_TO_UNDO : STAYS);
+}
+
+/** Somebody is on the way to the button. */
+const hold = (): void => clearTimeout(timer);
+
 /** The note that is on the screen, to notice another one. */
-export const noteNow = (): object | null => message.value;
+export const noteNow = (): { text: string } | null => message.value;
 
 /** Takes the note away, because it isn't true any more. */
 export const hush = (): void => void (message.value = null);
@@ -357,7 +372,7 @@ export const hush = (): void => void (message.value = null);
  * well, and the one on top is used. A click puts the note away, in case something important is behind it.
  */
 export function Toast({ level = 0 }: { level?: number }) {
-  const { text, undo } = (dialogs.value === level && message.value) || {};
+  const { text, undo } = (openDialogs.value === level && message.value) || {};
   // With the keyboard, the button is too far away to get there in time.
   useEffect(() => {
     if (!undo) return;
@@ -373,10 +388,10 @@ export function Toast({ level = 0 }: { level?: number }) {
     return () => document.removeEventListener('keydown', onKey);
   }, [undo]);
   return (
-    <div class="toast" role="status" data-open={!!text} onClick={hush}>
+    <div class="toast" role="status" data-open={!!text} onClick={hush} onPointerEnter={hold} onPointerLeave={letGo} onFocusIn={hold} onFocusOut={letGo}>
       {text && <span>{text}</span>}
       {undo && (
-        <button type="button" title="Or press Cmd+Z or Ctrl+Z" onClick={undo}>
+        <button type="button" title={words.undoKey} onClick={undo}>
           Undo
         </button>
       )}

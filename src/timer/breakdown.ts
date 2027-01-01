@@ -189,12 +189,14 @@ export function isAlgOf(algs: string[], turns: Turn[], cross: Face): boolean {
   const top = OPPOSITE[cross];
   const read = (list: Turn[]) => {
     const all = [...simplify(list)];
+    // Opposite layers can be turned in any order. So next to a turn of the bottom, that of the top may come second.
+    if (all[0]?.face === top) all.shift();
+    else if (all[0]?.face === cross && all[1]?.face === top) all.splice(1, 1);
+    if (all.at(-1)?.face === top) all.pop();
+    else if (all.at(-1)?.face === cross && all.at(-2)?.face === top) all.splice(-2, 1);
     for (let i = 1; i < all.length; i++) {
-      // Opposite layers can be turned in any order.
       if (isOpposite(all[i - 1].face, all[i].face) && all[i - 1].face > all[i].face) [all[i - 1], all[i]] = [all[i], all[i - 1]];
     }
-    if (all[0]?.face === top) all.shift();
-    if (all.at(-1)?.face === top) all.pop();
     return formatTurns(all);
   };
   const own = read(turns);

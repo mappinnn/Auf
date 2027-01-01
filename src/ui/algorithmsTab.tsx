@@ -58,7 +58,7 @@ function NoTraining() {
     <Nothing to="train/algorithms" action="Train algorithms">
       {attempts.value.length === 0
         ? 'Your training progress shows up here after your first case.'
-        : `No ${chosenSet.value === 'all' ? '' : `${setById(chosenSet.value).name} `}training ${range.value === 'all' ? 'yet' : 'in this time'}.`}
+        : `No ${chosenSet.value === 'all' ? '' : `${setById(chosenSet.value).name} `}training ${range.value === 'all' ? 'yet' : 'in this period'}.`}
     </Nothing>
   );
 }
@@ -89,7 +89,7 @@ export function AlgorithmsTab() {
           <Slowest list={list} />
           <OverTime list={list} />
           <GoLink to="progress/algorithms/sessions" title="Sessions">
-            {count(sessionsOf(list).length, 'training')}, the last one {daysAgo(list.at(-1)!.date)}
+            {count(sessionsOf(list).length, 'session')}, the last one {daysAgo(list.at(-1)!.date)}
           </GoLink>
         </>
       )}
@@ -103,12 +103,12 @@ function TrainingFigures({ list }: { list: Attempt[] }) {
   return (
     <Figures
       list={[
-        { name: 'From memory', value: percent(solved.length, tests), note: tests ? `${solved.length} of ${count(tests, 'try')}` : 'the algorithms were on screen' },
-        { name: 'Mean time', value: formatTime(meanOf(solved)) },
+        { name: 'From memory', value: percent(solved.length, tests), note: tests ? `${solved.length} of ${count(tests, 'attempt')}` : 'the algorithms were on screen' },
+        { name: 'Average time', value: formatTime(meanOf(solved)) },
         { name: 'Turns/s', value: turnSpeed(solved)?.toFixed(1) ?? '-' },
         { name: 'Attempts', value: list.length },
-        { name: 'On the clock', value: practiceTime(clockTime(list)) },
-        { name: 'Practice streak', value: count(streak(ofSet.value.map(({ date }) => date), new Date(clock.value)), 'day') },
+        { name: 'Solving time', value: practiceTime(clockTime(list)) },
+        { name: 'Training streak', value: count(streak(ofSet.value.map(({ date }) => date), new Date(clock.value)), 'day') },
       ]}
     />
   );
@@ -226,39 +226,41 @@ function Slowest({ list }: { list: Attempt[] }) {
           <TrainFirst rows={rows} />
         </div>
       </header>
-      <table class="numbers case-table">
-        <thead>
-          <tr>
-            <th scope="col">Case</th>
-            <th scope="col">Average</th>
-            <th scope="col">Trend</th>
-            <th scope="col" class="on-wide">
-              Best
-            </th>
-            <th scope="col" class="on-wide">
-              Attempts
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.slice(0, SHOWN).map(({ item, attempts: tries, values }) => (
-            <tr key={item.id}>
-              <th scope="row">
-                <CaseLink item={item} />
+      <div class="table-scroll">
+        <table class="numbers case-table">
+          <thead>
+            <tr>
+              <th scope="col">Case</th>
+              <th scope="col">Average</th>
+              <th scope="col">Trend</th>
+              <th scope="col" class="on-wide">
+                Best
               </th>
-              <td>
-                <b>{formatTime(values.total)}</b>
-              </td>
-              <td>{values.trend === null ? '-' : <Trend attempts={tries} />}</td>
-              <td class="on-wide">{formatTime(values.best)}</td>
-              <td class="on-wide">{values.attempts}</td>
+              <th scope="col" class="on-wide">
+                Attempts
+              </th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {rows.slice(0, SHOWN).map(({ item, attempts: tries, values }) => (
+              <tr key={item.id}>
+                <th scope="row">
+                  <CaseLink item={item} />
+                </th>
+                <td>
+                  <b>{formatTime(values.total)}</b>
+                </td>
+                <td>{values.trend === null ? '-' : <Trend attempts={tries} />}</td>
+                <td class="on-wide">{formatTime(values.best)}</td>
+                <td class="on-wide">{values.attempts}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       {rows.length > SHOWN && (
         <a class="show-all" href="#progress/algorithms/all">
-          All {rows.length}, sorted by whatever you like
+          All {rows.length} cases
           <Icon name="open" />
         </a>
       )}
@@ -457,8 +459,8 @@ function LastLayers({ layers, tabs }: { layers: Layer[] } & Tabs) {
         <Figures
           list={[
             { name: 'Best last layer', value: formatTime(best) },
-            { name: 'Lately', value: formatTime(lately), note: clean > 1 ? `mean of ${Math.min(RECENT, clean)} from memory` : undefined },
-            { name: 'Last layers solved', value: list.length, note: `${clean} all from memory` },
+            { name: 'Lately', value: formatTime(lately), note: clean > 1 ? `average of ${Math.min(RECENT, clean)} from memory` : undefined },
+            { name: 'Last layers solved', value: list.length, note: `${clean} fully from memory` },
           ]}
         />
       </section>
@@ -469,7 +471,7 @@ function LastLayers({ layers, tabs }: { layers: Layer[] } & Tabs) {
 // Sessions
 
 const SESSIONS = 30;
-/** The attempts of the session whose report is open. A session may change its id when its first attempt is deleted. */
+/** The attempts of the session whose report is open */
 const reported = signal<Set<string>>(new Set());
 
 function openReport(session: Session): void {
@@ -506,7 +508,7 @@ export function SessionsPage() {
                   <th scope="col">Average</th>
                   <th scope="col">Attempts</th>
                   <th scope="col">From memory</th>
-                  <th scope="col">On the clock</th>
+                  <th scope="col">Solving time</th>
                 </tr>
               </thead>
               <tbody>

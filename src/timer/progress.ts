@@ -1,4 +1,5 @@
 import { dayOf } from '../train/review';
+import { placeOf, trimmedMean } from './stats';
 
 /** Numbers over time, for the statistics. */
 
@@ -23,8 +24,29 @@ export function rollingMean(values: (number | null)[], size: number): (number | 
 /** How many values a mean takes, depending on the amount of data. */
 export const windowFor = (count: number): number => (count >= 1000 ? 100 : count >= 60 ? 12 : 5);
 
+/**
+ * The same as cubing timers count it: as soon as there are enough values, the best and the worst 5% are left out. So the
+ * end of the curve is the average that is next to it.
+ */
+export function rollingOfficial(values: (number | null)[], size: number): (number | null)[] {
+  const window: number[] = [];
+  // From one value to the next, only one leaves and one comes, so nothing has to be sorted again.
+  const sorted: number[] = [];
+  return values.map((value) => {
+    if (value !== null && Number.isFinite(value)) {
+      window.push(value);
+      sorted.splice(placeOf(sorted, value), 0, value);
+      if (window.length > size) sorted.splice(placeOf(sorted, window.shift()!), 1);
+    }
+    if (window.length === 0) return null;
+    return window.length < size ? meanValue(window) : trimmedMean(sorted);
+  });
+}
+
 /** What to call the mean of the last `size` out of `count` values. */
 export const meanName = (count: number, size: number): string => (count < size ? 'mean so far' : `mean of ${size}`);
+/** The same for averages. */
+export const averageName = (count: number, size: number): string => (count < size ? 'average so far' : `average of ${size}`);
 
 export interface Bin {
   from: number;
@@ -55,12 +77,18 @@ export interface Period {
   isWeek: boolean;
 }
 
+/** There were no smart cubes before. */
+const EARLIEST = Date.UTC(2015, 0, 1);
+
 /** Splits items into days, or weeks for longer times, without leaving out empty ones. */
-export function byPeriod<T extends { date: string }>(items: T[], now: Date, maxDays = 45): (Period & { items: T[] })[] {
-  if (items.length === 0) return [];
+export function byPeriod<T extends { date: string }>(all: T[], now: Date, maxDays = 45): (Period & { items: T[] })[] {
+  // A computer whose clock was wrong for a day would otherwise add thousands of empty weeks.
+  const latest = now.getTime() + 2 * 86_400_000;
+  const items = all.filter(({ date }) => Date.parse(date) >= EARLIEST && Date.parse(date) <= latest);
+  if (all.length === 0) return [];
   const midnight = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate());
   const next = (date: Date, days: number) => new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
-  let start = midnight(new Date(items[0].date));
+  let start = midnight(items.length ? new Date(items[0].date) : now);
   // With the end of summer time, one of the days has an hour more.
   const isWeek = Math.round((midnight(now).getTime() - start.getTime()) / 86_400_000) > maxDays;
   // Weeks start on Monday.

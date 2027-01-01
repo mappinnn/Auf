@@ -8,11 +8,11 @@ import { isInDeck } from '../data/deck';
 import { changeChoice, choices } from '../data/store';
 import { meanValue } from '../timer/progress';
 import { formatTime } from '../timer/stats';
-import { attemptTime, bestOf, isFromMemory, isTest, meanOf, RECENT, turnSpeed } from '../train/insights';
+import { attemptTime, bestOf, isFromMemory, isTest, meanOf, RECENT } from '../train/insights';
 import { CasePicture, groupName } from './casePicture';
 import { nextReview, trainCases } from './drill';
 import { learnCases } from './lesson';
-import { Rank, TimeChart, Trend } from './insights';
+import { TimeChart, Trend } from './insights';
 import { Figures } from './pageParts';
 import { Choice, Dialog, StepButton, Switch } from './parts';
 import { changeReviews } from './reviews';
@@ -20,7 +20,7 @@ import { AttemptTable } from './sessionReport';
 import { count, daysAgo, percent } from './text';
 import { showCase, shownCase } from './windows';
 
-type Tab = 'progress' | 'algorithm' | 'attempts';
+type Tab = 'progress' | 'algorithm';
 /** Stays the same on the way from case to case. */
 const tab = signal<Tab>('progress');
 
@@ -33,12 +33,14 @@ export function CaseDialog() {
   const { cases, name } = setById(item.set);
   const at = cases.indexOf(item);
   const next = nextReview(item);
+  // Without any time, everything fits below each other, and the algorithm comes first.
+  const hasTimes = attemptsByCase.value.has(item.id) || casesInSolves.value.has(item.id);
   return (
     <Dialog
       class="wide case-dialog"
       title={item.label}
       picture={<CasePicture item={item} size={76} />}
-      about={`${name}, ${groupName(item.group).toLowerCase()}. ${isInDeck(item.id) ? (next ? `Next review ${next}` : 'New in your reviews') : 'Not in your reviews'}`}
+      about={`${name}, ${groupName(item.group)}. ${isInDeck(item.id) ? (next ? `Next review ${next}` : 'New in your reviews') : 'Not in your reviews'}`}
       onClose={() => showCase('')}
       footer={
         <>
@@ -55,13 +57,16 @@ export function CaseDialog() {
     >
       <Fragment key={item.id}>
         <CaseNumbers item={item} />
-        <Choice
-          label="About this case"
-          value={tab.value}
-          options={[['progress', 'Progress'], ['algorithm', 'Algorithm'], ['attempts', 'Attempts']]}
-          onChange={(value) => void (tab.value = value)}
-        />
-        {tab.value === 'progress' ? <CaseProgress item={item} /> : tab.value === 'algorithm' ? <AlgChoice item={item} /> : <CaseHistory item={item} />}
+        {hasTimes && (
+          <Choice
+            label="About this case"
+            value={tab.value}
+            options={[['progress', 'Progress'], ['algorithm', 'Algorithm']]}
+            onChange={(value) => void (tab.value = value)}
+          />
+        )}
+        {hasTimes && tab.value === 'progress' ? <CaseProgress item={item} /> : <AlgChoice item={item} />}
+        {!hasTimes && <NoCurve />}
       </Fragment>
     </Dialog>
   );
@@ -79,11 +84,12 @@ function CaseNumbers({ item }: { item: AlgCase }) {
         { name: 'Best', value: best ? formatTime(attemptTime(best)) : '-', note: best ? daysAgo(best.date) : undefined },
         { name: 'Average', value: formatTime(meanOf(recent)), note: <Trend attempts={list} /> },
         { name: 'From memory', value: percent(solved.length, tests.length), note: tests.length ? `${solved.length} of ${tests.length}` : undefined },
-        { name: 'Turns/s', value: turnSpeed(recent)?.toFixed(1) ?? '-' },
       ]}
     />
   );
 }
+
+const NoCurve = () => <p class="no-curve">Your curve starts here once you have trained this case.</p>;
 
 function CaseProgress({ item }: { item: AlgCase }) {
   const list = attemptsByCase.value.get(item.id) ?? [];
@@ -91,35 +97,27 @@ function CaseProgress({ item }: { item: AlgCase }) {
   return (
     <section>
       {list.length === 0 ? (
-        <p class="muted">Your curve starts here once you have trained this case.</p>
+        <NoCurve />
       ) : (
         <>
           <TimeChart attempts={list} height={200} showsBest />
           {!list.every(isFromMemory) && (
             <p class="legend">
               <span>
-                <i class="key open" /> Not from memory, so it doesn't count for the curve
+                <i class="key open" /> Missed or with too many turns, so it doesn't count for the curve
               </span>
             </p>
           )}
-          <Rank item={item} />
-          <p class="muted">
-            Trained {count(list.length, 'time')}, last {daysAgo(list.at(-1)!.date)}.
-          </p>
         </>
       )}
       {seen && (
         <p class="muted">
-          {count(seen.length, 'time')} in your solves, turned in {formatTime(meanValue(seen))} on average and {formatTime(Math.min(...seen))} at best.
+          {seen.length === 1 ? 'Once' : `${seen.length} times`} in your solves, turned in {formatTime(meanValue(seen))} on average and {formatTime(Math.min(...seen))} at best.
         </p>
       )}
+      {list.length > 0 && <AttemptTable list={list} showsCase={false} />}
     </section>
   );
-}
-
-function CaseHistory({ item }: { item: AlgCase }) {
-  const list = attemptsByCase.value.get(item.id);
-  return list ? <AttemptTable list={list} showsCase={false} /> : <p class="muted">Every attempt shows up here, and you can delete one that went wrong.</p>;
 }
 
 function AlgChoice({ item }: { item: AlgCase }) {

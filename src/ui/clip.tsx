@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 
 export type GameId = 'turn-tide' | 'scramble-tunnel' | 'case-rush';
 
+/** The Android app only brings the wide recordings along, so that it stays small. */
+const HAS_TALL = import.meta.env.MODE !== 'android';
 const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)');
 
 interface ClipProps {
@@ -20,7 +22,7 @@ interface ClipProps {
 export function Clip({ game, shape, isPlaying = true, isLooping = true, onEnd }: ClipProps) {
   const element = useRef<HTMLVideoElement>(null);
   const [isVisible, setVisible] = useState(false);
-  const file = `/games/${game}-${shape}`;
+  const file = `/games/${game}-${HAS_TALL ? shape : 'wide'}`;
 
   useEffect(() => {
     const video = element.current;

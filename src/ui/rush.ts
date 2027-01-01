@@ -1,7 +1,8 @@
 import { batch, computed, signal } from '@preact/signals';
-import type { AlgCase } from '../algs/library';
+import { crossOf, type AlgCase } from '../algs/library';
 import type { Hold } from '../cube/geometry';
 import { applyTurn, SOLVED, type Facelets, type Turn } from '../cube/model';
+import { isApart } from '../cube/pieces';
 import { algsOf, attemptsByCase, chosenAlg } from '../data/cases';
 import type { GameRound, RushSet } from '../data/records';
 import { addGame, games, place, settings } from '../data/store';
@@ -12,12 +13,13 @@ import type { DrillResult } from '../train/drill';
 import { trainingHold } from '../train/hold';
 import { randomTarget, type TopTurns } from '../train/setup';
 import { ALL_THE_WAY, HALF_WAY, type Meaning } from '../train/signs';
-import { register, replaceOthers } from './asides';
-import { cube, isReceiving, notice, pretend, stopDemo, stopPretending, type TurnReceiver } from './cube';
+import { chooseNext } from './caseChoices';
+import { cube, highlight, isReceiving, lookAt, lost, noteLost, pretend, stopDemo, stopPretending, type TurnReceiver } from './cube';
 import { Hands } from './hands';
+import { openGame, registerGame } from './games';
 import { tell } from './parts';
 import { closeSong, endSong, raceSong, slipSong, startSong, tuneUp } from './raceMusic';
-import { goTo, leaveNow } from './route';
+import { leaveNow } from './route';
 import { scenery, showState } from './scenery';
 import { BREATH, Breather, SignListener, STILL } from './signs';
 import { play } from './sound';
@@ -26,7 +28,9 @@ import { closeWindows, showCase, shownCase, shownRound } from './windows';
 export interface RushRun {
   round: Rush;
   set: RushSet;
-  /** The best score before this round. Null if it is the first. */
+  /** Only cases come up that the user knows. */
+  isKnown: boolean;
+  /** The best score of its kind before this round. Null if it is the first. */
   best: number | null;
   /** Whose round it is. */
   place: typeof place.value;
@@ -69,7 +73,8 @@ export const rushCases = computed(() => {
   const known = knownCases(all, games.value, attemptsByCase.value);
   // With hardly any known cases, there would be nothing left to find.
   const canChoose = known.length >= FEWEST && known.length < all.length;
-  return { all, known, canChoose, chosen: canChoose && settings.value.rushKnown ? known : all };
+  const isKnown = canChoose && settings.value.rushKnown;
+  return { all, known, canChoose, isKnown, chosen: isKnown ? known : all };
 });
 
 /** A solved case is worth as much as so many turns in the other game. */
@@ -93,22 +98,9 @@ function update(): void {
 
 const change = (changes: Partial<RushRun>) => void (rushRun.value = { ...rushRun.value!, ...changes });
 
-const training = register({
-  isGame: true,
-  isOpen: () => !!rushRun.value,
-  name: () => 'Case Rush',
-  parting: () => '',
-  close: endRush,
-});
+const training = registerGame('Case Rush', () => !!rushRun.value, endRush);
 
-export function startRush(): void {
-  batch(() => {
-    const parting = replaceOthers(training);
-    if (parting) tell(parting);
-    goTo('games/now');
-    begin();
-  });
-}
+export const startRush = () => openGame(training, begin);
 
 export function endRush(): void {
   batch(() => {
@@ -123,6 +115,7 @@ export function endRush(): void {
 /** Called when another page takes over. */
 export function leaveRush(): void {
   if (rushRun.value?.round.phase === 'play') tell("Your round isn't saved, because you left the game.");
+  lost.value = '';
   endRush();
   stopPretending();
 }
@@ -140,17 +133,23 @@ function halt(): void {
   breather.stop();
   signs.stop();
   stopDemo();
+  highlight(null);
   drill.stop();
+}
+
+/** A round with the chosen cases. */
+function newRound(): Pick<RushRun, 'round' | 'set' | 'isKnown' | 'best'> {
+  const { rush: set } = settings.value;
+  const { chosen, isKnown } = rushCases.value;
+  const earlier = rushRounds(games.value, set);
+  return { round: new Rush(rushPool(chosen, earlier, attemptsByCase.value)), set, isKnown, best: bestScore(rushRounds(games.value, set, isKnown)) };
 }
 
 /** Gets a new round ready. */
 function begin(): void {
   halt();
-  const { rush: set } = settings.value;
-  const earlier = rushRounds(games.value, set);
-  const round = new Rush(rushPool(rushCases.value.chosen, earlier, attemptsByCase.value));
   hold = trainingHold(settings.value.cross);
-  rushRun.value = { round, set, best: bestScore(earlier), place: place.value, countdown: null, note: '', result: null, isListening: true };
+  rushRun.value = { ...newRound(), place: place.value, countdown: null, note: '', result: null, isListening: true };
   if (cube.value && isReceiving(rushReceiver)) {
     drill.hold = hold;
     // The cube may have been put down since the last round.
@@ -172,6 +171,7 @@ export function go(): void {
   batch(() => {
     if (run.round.phase === 'over') begin();
     signs.stop();
+    lost.value = '';
     closeWindows();
     count(COUNTDOWN);
   });
@@ -203,6 +203,7 @@ const taskFor = (item: AlgCase) => ({ item, alg: chosenAlg(item), known: algsOf(
 function present(): void {
   const item = rushRun.value!.round.current!;
   start = randomTarget(item, chosenAlg(item), hold, Math.floor(Math.random() * 4) as TopTurns);
+  lookAt(item, hold);
   hands.show(taskFor(item), start, hold);
   scenery?.arrive();
 }
@@ -244,7 +245,7 @@ function finishCase(result: DrillResult): void {
   const isHelped = result.outcome === 'helped';
   tail = { left: lineUp(drill), until: performance.now() + SWAP + TAIL };
   const answer = round.solve(performance.now(), isHelped, result);
-  if (answer === 'helped') change({ note: 'Solved with help, so this one has no point.' });
+  if (answer === 'helped') change({ note: "Solved with help, so this one doesn't count." });
   else scenery?.full();
   goOn();
 }
@@ -271,7 +272,17 @@ export function skip(): void {
 
 export function reveal(): void {
   drill.reveal();
+  if (drill.isLost) putBack();
+  // The extra seconds are only for somebody who still turns from memory.
+  if (rushRun.value!.round.isOvertime(performance.now())) return checkTime();
   update();
+}
+
+/** So far from its start, the algorithm on the screen wouldn't solve the case any more, and the way back is too long. */
+function putBack(): void {
+  hands.show(taskFor(rushRun.value!.round.current!), start, hold);
+  drill.reveal();
+  change({ note: 'Here is the case from its start again.' });
 }
 
 /** The same case from its beginning, because the last try went wrong. */
@@ -304,7 +315,14 @@ const TOP_FIRST = ['', 'U', 'U2', "U'"];
 function judge(isLong = false): void {
   if (drill.phase !== 'case' || !drill.started) return;
   const { rightTop, revealed } = drill;
-  if (rightTop !== null && !revealed) return restart(`Right algorithm, wrong angle. ${rightTop ? `Begin with ${TOP_FIRST[rightTop]}.` : 'Begin without turning the top.'}`);
+  // There are many ways to solve a pair, also in several steps and with a look in between, so it never starts over by itself.
+  const isPair = rushRun.value!.round.current!.stage === 'f2l';
+  if (isPair && isLong) {
+    // Many algorithms take another pair out for a moment.
+    if (!revealed && drill.isAstray && isApart(drill.facelets, crossOf(hold))) change({ note: 'Something else came apart. Turn back, or start again with D4.' });
+    return;
+  }
+  if (rightTop !== null && !revealed && !isPair) return restart(`Right algorithm, wrong angle. Start again ${rightTop ? `with ${TOP_FIRST[rightTop]} first` : 'without turning the top first'}.`);
   if (isLong) {
     if ((drill.shouldBeSolved || drill.isAstray) && !revealed) restart("That didn't solve it, so here it is again.");
   } else judgeTimer = window.setTimeout(judge, LONG_PAUSE - PAUSE, true);
@@ -333,7 +351,7 @@ function checkTime(): void {
 }
 
 function finish(): void {
-  const { round, set } = rushRun.value!;
+  const { round, set, isKnown } = rushRun.value!;
   halt();
   endSong();
   // A song has an end of its own.
@@ -347,7 +365,7 @@ function finish(): void {
     mistakes,
     time: Math.round(length),
     turns: {},
-    rush: { set, cases: Object.fromEntries(Object.entries(times).map(([id, [count, total]]) => [id, [count, Math.round(total)]])), missed, tries },
+    rush: { set, ...(isKnown && { known: true as const }), cases: Object.fromEntries(Object.entries(times).map(([id, [count, total]]) => [id, [count, Math.round(total)]])), missed, tries },
   };
   batch(() => {
     if (score) void addGame(result);
@@ -375,13 +393,17 @@ const signs = new SignListener(
   (face, count) => {
     const isEnd = face === 'B' && count === ALL_THE_WAY;
     if (face === 'U' && count >= HALF_WAY) go();
-    else if ((face === 'F' && count === HALF_WAY) || (isEnd && (shownRound.value || shownCase.value))) {
+    else if ((face === 'F' && count === HALF_WAY && rushRun.value!.round.phase === 'over') || (isEnd && (shownRound.value || shownCase.value))) {
       // The window of a case is in front of the round.
       if (shownCase.value) showCase('');
       else toggleDetails();
       // The same layer once more is a new command.
       signs.start();
     } else if (isEnd) endRush();
+    else if (face === 'F' && count === HALF_WAY) {
+      chooseNext();
+      signs.start();
+    }
   },
 );
 
@@ -389,6 +411,12 @@ const signs = new SignListener(
 computed(() => settings.value.cross).subscribe(() => {
   const run = rushRun.peek();
   if (run?.round.phase === 'ready' && run.countdown === null) batch(begin);
+});
+
+// The start screen lets the player choose other cases.
+computed(() => [settings.value.rush, settings.value.rushKnown].join()).subscribe(() => {
+  const run = rushRun.peek();
+  if (run?.round.phase === 'ready' && run.countdown === null) batch(() => (change(newRound()), update()));
 });
 
 export const rushReceiver: TurnReceiver = {
@@ -406,7 +434,7 @@ export const rushReceiver: TurnReceiver = {
       if (signs.isEcho(turn) || isTail(turn)) return;
       clearTimeout(judgeTimer);
       if (run.note) change({ note: '' });
-      const { hold: before } = drill;
+      const { hold: before, revealed: wasRevealed } = drill;
       hands.turn(turn, cubeTime, hostTime);
       round.begin(performance.now());
       if (drill.lastTurn) scenery?.hit(drill.lastTurn.face);
@@ -416,6 +444,9 @@ export const rushReceiver: TurnReceiver = {
       else if (wantsSkip || wantsAgain) {
         if (wantsSkip) skip();
         else restart();
+        signs.follow(turn);
+      } else if (!wasRevealed && drill.revealed && drill.isLost) {
+        putBack();
         signs.follow(turn);
       } else {
         hands.turnPicture(before);
@@ -442,13 +473,13 @@ export const rushReceiver: TurnReceiver = {
       if (run.round.phase === 'play') {
         // The cases are only on the screen, so it doesn't matter how the real cube looks.
         if (cube.value) return;
-        if (notice.value) notice.value = "The cube disconnected in the middle of your round, so this one isn't saved. Turn a side to wake it, then connect again.";
+        noteLost('round');
       }
       begin();
     });
   },
   handOver() {
-    if (rushRun.value?.round.phase === 'play') tell("This round isn't saved, because somebody else is playing now.");
+    if (rushRun.value?.round.phase === 'play') tell("This round isn't saved, because guest mode was switched on or off.");
     batch(begin);
   },
 };

@@ -1,5 +1,5 @@
 import { FACELETS, FACES, HOLDS, OPPOSITE, rightOf, type Face } from './geometry';
-import type { Facelets } from './model';
+import { applyTurn, type Facelets } from './model';
 
 /** The stickers of one corner or edge, as indexes into a facelet string. */
 export interface Piece {
@@ -100,10 +100,32 @@ export const CROSS_VIEWS = Object.fromEntries(
 export const isSlotSolved = (facelets: Facelets, { corner, edge }: Slot) =>
   isPieceHome(facelets, corner) && isPieceHome(facelets, edge);
 
+/** The cross, and all pairs that are in. */
+export const finishedPieces = (facelets: Facelets, { crossEdges, slots }: CrossView): Piece[] => [
+  ...crossEdges,
+  ...slots.filter((slot) => isSlotSolved(facelets, slot)).flatMap(({ corner, edge }) => [corner, edge]),
+];
+
 export const isCornerSolved = (facelets: Facelets, { corner }: Slot) => isPieceHome(facelets, corner);
 
 export const isCrossSolved = (facelets: Facelets, { crossEdges }: CrossView) =>
   crossEdges.every((edge) => isPieceHome(facelets, edge));
+
+const isPairLeft = (facelets: Facelets, view: CrossView): boolean =>
+  isCrossSolved(facelets, view) && view.slots.filter((slot) => isSlotSolved(facelets, slot)).length >= view.slots.length - 1;
+
+/**
+ * More is broken than one pair. In the middle of putting it in, a layer is out of its place, which doesn't count: turning
+ * the top and then that layer brings everything back.
+ */
+export function isApart(facelets: Facelets, cross: Face): boolean {
+  const view = CROSS_VIEWS[cross];
+  const amounts = [1, 2, 3] as const;
+  if (isPairLeft(facelets, view)) return false;
+  return [facelets, ...amounts.map((amount) => applyTurn(facelets, { face: view.top, amount }))].every((turned) =>
+    FACES.every((face) => face === view.top || amounts.every((amount) => !isPairLeft(applyTurn(turned, { face, amount }), view))),
+  );
+}
 
 /** Where corners and edges lie next to each other: two pairs of stickers, which have the same colours if the two belong together. */
 const JOINTS = CORNERS.flatMap((corner) =>

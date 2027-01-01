@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { reflects } from './mirror';
-import { roundedSquare } from './paint';
+import { NOTHING, roundedSquare, upload } from './paint';
 
 interface Spark {
   at: THREE.Vector3;
@@ -56,14 +56,22 @@ export class Sparks {
     }
   }
 
+  /** Shows one that nobody can see, until the next frame. */
+  rehearse(): void {
+    this.mesh.setMatrixAt(0, NOTHING);
+    this.mesh.count = 1;
+    this.mesh.visible = true;
+  }
+
   tick(seconds: number): void {
     const { helper, mesh } = this;
+    const drag = Math.exp(-DRAG * seconds);
     let count = 0;
     for (const spark of this.pool) {
       if (spark.age >= spark.life) continue;
       spark.age += seconds;
       spark.speed.y -= GRAVITY * seconds;
-      spark.speed.multiplyScalar(Math.exp(-DRAG * seconds));
+      spark.speed.multiplyScalar(drag);
       spark.at.addScaledVector(spark.speed, seconds);
       spark.turn.x += spark.spin.x * seconds;
       spark.turn.y += spark.spin.y * seconds;
@@ -75,7 +83,10 @@ export class Sparks {
       mesh.setColorAt(count++, spark.color);
     }
     mesh.count = count;
-    mesh.instanceMatrix.needsUpdate = mesh.instanceColor!.needsUpdate = true;
+    mesh.visible = count > 0;
+    if (!count) return;
+    upload(mesh.instanceMatrix, count);
+    upload(mesh.instanceColor!, count);
   }
 
   clear(): void {

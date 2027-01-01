@@ -131,6 +131,33 @@ describe('connecting', () => {
     expect(turnsOf(events)).toEqual(['U', 'R', "F'", 'D']);
   });
 
+  it('waits for a lost turn through a slow moment, and gives up if it never comes', async () => {
+    macKnows(mac);
+    const { device, events, connect } = setUp(mac);
+    await connect();
+    const later = () => new Promise((resolve) => setTimeout(resolve, 60));
+    const many = "R U R' U' ".repeat(16).trim().split(' ');
+    device.lose('D');
+    for (const turn of many) device.turn(turn);
+    await later();
+    expect(turnsOf(events)).toEqual(['D', ...many]);
+    expect(device.gatt.connected).toBe(true);
+
+    // A cube that never answers would stand still on the screen for good.
+    const mute = setUp(mac);
+    await mute.connect();
+    mute.device.command.onWrite = undefined;
+    mute.device.lose('D');
+    for (const turn of many) mute.device.turn(turn);
+    await later();
+    expect(turnsOf(mute.events)).toEqual([]);
+    expect(mute.device.gatt.connected).toBe(true);
+    mute.device.turn('U');
+    await later();
+    expect(mute.device.gatt.connected).toBe(false);
+    expect(mute.events.map(({ type }) => type)).toContain('disconnect');
+  });
+
   it('never counts a lost turn twice that the cube has already reported with its position', async () => {
     macKnows(mac);
     const { device, events, connect } = setUp(mac);

@@ -11,7 +11,7 @@ import { makePuzzle, puzzleFrom } from '../src/tactics/puzzle';
 
 /** The training without a browser: real store, drill and solver, but no page and no Bluetooth. */
 
-class FakeWorker {
+export class FakeWorker {
   onmessage: (event: { data: unknown }) => void = () => {};
   terminate() {}
   postMessage({ id, request }: { id: number; request?: any }) {
@@ -52,9 +52,19 @@ class TestCube {
     return { name: 'Test cube', isDemo: false, facelets: this.facelets, markSolved: async () => {}, disconnect };
   }
 
+  /** The cube says where it stands, and that differs from what its turns have told. */
+  correct(facelets: Facelets) {
+    this.emit({ type: 'state', facelets: (this.facelets = facelets) });
+  }
+
   /** The sensor tells how the cube is held. */
   hold(...how: Parameters<typeof sensed>) {
     this.emit({ type: 'gyro', quaternion: sensed(...how) });
+  }
+
+  /** The same with a sensor that doesn't know what is up. */
+  sway(...how: Parameters<typeof sensed>) {
+    this.emit({ type: 'gyro', quaternion: sensed(...how), isRelative: true });
   }
 
   turn(turns: Turn[], milliseconds = 100) {
@@ -107,17 +117,23 @@ const fakeHistory = () => ({
 
 export const sleep = (milliseconds = 10) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
-/** With the storage of an earlier page, it is the same tab after loading it again. */
-export async function openTraining(name: string, storage = new Map<string, string>()) {
+/**
+ * With the storage of an earlier page, it is the same tab after loading it again.
+ *
+ * @param stubPage puts something into place that pages can be drawn into
+ */
+export async function openTraining(name: string, storage = new Map<string, string>(), stubPage?: () => void) {
   const leaving: (() => void)[] = [];
+  const following: (() => void)[] = [];
   const element = () => ({ className: '', style: {}, append() {}, addEventListener() {} });
   vi.stubGlobal('Worker', FakeWorker);
   const keep = { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => void storage.set(key, value), removeItem: (key: string) => void storage.delete(key) };
   vi.stubGlobal('localStorage', keep);
   vi.stubGlobal('sessionStorage', keep);
-  vi.stubGlobal('document', { hidden: false, addEventListener() {}, removeEventListener() {}, createElement: element, querySelector: () => null });
+  if (stubPage) stubPage();
+  else vi.stubGlobal('document', { hidden: false, addEventListener() {}, removeEventListener() {}, createElement: element, querySelector: () => null });
   vi.stubGlobal('history', fakeHistory());
-  vi.stubGlobal('window', { ...globalThis, performance, setInterval, setTimeout, addEventListener() {}, location: { hash: '' }, matchMedia: () => ({ matches: false, addEventListener() {} }) });
+  vi.stubGlobal('window', { ...globalThis, performance, setInterval, setTimeout, addEventListener: (type: string, listener: () => void) => type === 'hashchange' && following.push(listener), location: { hash: '' }, matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) });
   vi.stubGlobal('location', { hash: '' });
   vi.stubGlobal('addEventListener', (type: string, listener: () => void) => type === 'pagehide' && leaving.push(listener));
   vi.stubGlobal('navigator', { bluetooth: {}, storage: {} });
@@ -145,6 +161,8 @@ export async function openTraining(name: string, storage = new Map<string, strin
   return {
     storage,
     leavePage: () => leaving.forEach((listener) => listener()),
+    /** The address has changed. */
+    followAddress: () => following.forEach((listener) => listener()),
     store,
     cube,
     training,
@@ -169,7 +187,9 @@ export async function openTraining(name: string, storage = new Map<string, strin
       for (let i = 0; i < 300 && drill.phase === 'idle'; i++) await sleep();
     },
     turn: (turns: Turn[], milliseconds?: number) => state.cube!.turn(turns, milliseconds),
+    correct: (facelets: Facelets) => state.cube!.correct(facelets),
     hold: (...how: Parameters<typeof sensed>) => state.cube!.hold(...how),
+    sway: (...how: Parameters<typeof sensed>) => state.cube!.sway(...how),
     /** How the sensor alone says that the cube is held. Null if that isn't clear. */
     heldBySensor() {
       const now = cube.heldNow(() => 1);

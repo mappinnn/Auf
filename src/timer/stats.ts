@@ -44,13 +44,13 @@ export function average(solves: Solve[], size: number): number | null {
 }
 
 /** @param sorted fastest first */
-function trimmedMean(sorted: number[]): number {
+export function trimmedMean(sorted: number[]): number {
   const dropped = Math.ceil(sorted.length * 0.05);
   return meanOf(sorted.slice(dropped, -dropped));
 }
 
 /** Where a time belongs in a sorted list: before all others that are as long or longer. */
-function placeOf(sorted: number[], time: number): number {
+export function placeOf(sorted: number[], time: number): number {
   let [from, to] = [0, sorted.length];
   while (from < to) {
     const middle = (from + to) >> 1;
@@ -78,19 +78,27 @@ export function bestSingle(solves: Solve[]): number | null {
   return solves.length ? Math.min(...solves.map(finalTime)) : null;
 }
 
+/** The first one with the best time. Null if none of them counts. */
+export function bestSolve(solves: Solve[]): Solve | null {
+  if (!solves.length) return null;
+  const best = solves.reduce((a, b) => (finalTime(b) < finalTime(a) ? b : a));
+  return Number.isFinite(finalTime(best)) ? best : null;
+}
+
 /** Mean of all finished solves. */
 export function mean(solves: Solve[]): number | null {
   const times = solves.map(finalTime).filter(Number.isFinite);
   return times.length ? meanOf(times) : null;
 }
 
+/** "12.34s", or "1:05.23" from a minute on. */
 export function formatTime(ms: number | null): string {
   if (ms === null) return '-';
   if (!Number.isFinite(ms)) return 'DNF';
   const hundredths = Math.floor(ms / 10 + 1e-6);
   const minutes = Math.floor(hundredths / 6000);
   const seconds = ((hundredths % 6000) / 100).toFixed(2);
-  return minutes ? `${minutes}:${seconds.padStart(5, '0')}` : seconds;
+  return minutes ? `${minutes}:${seconds.padStart(5, '0')}` : `${seconds}s`;
 }
 
 export function formatSolve(solve: Solve): string {

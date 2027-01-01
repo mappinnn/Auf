@@ -16,13 +16,21 @@ const encrypterFor = (mac: string) => {
   return new GanGen4CubeEncrypter(new Uint8Array(key), new Uint8Array(iv), macStringToSaltOrThrow(mac));
 };
 
-class FakeCharacteristic extends EventTarget {
+/** What the fake cubes have in common. */
+export interface FakeDevice extends EventTarget {
+  readonly name: string;
+  readonly mac: string;
+  readonly gatt: any;
+}
+
+export class FakeCharacteristic extends EventTarget {
   value?: DataView;
   readonly properties = { write: true, writeWithoutResponse: false };
   readonly written: Uint8Array[] = [];
   onWrite?: (data: Uint8Array) => void;
+  onRead?: () => Uint8Array;
 
-  constructor(readonly uuid: string, readonly service: { device: FakeGanDevice }) {
+  constructor(readonly uuid: string, readonly service: { device: FakeDevice }) {
     super();
   }
   async startNotifications() {
@@ -30,6 +38,9 @@ class FakeCharacteristic extends EventTarget {
   }
   async stopNotifications() {
     return this;
+  }
+  async readValue() {
+    return (this.value = new DataView(this.onRead!().slice().buffer));
   }
   async writeValueWithResponse(data: Uint8Array) {
     this.written.push(new Uint8Array(data));
@@ -50,7 +61,7 @@ export class FakeGanDevice extends EventTarget {
   /** In percent, or null for a cube that doesn't answer. */
   battery: number | null = 82;
   batteryRequests = 0;
-  private serial = 0;
+  protected serial = 0;
   private clock = 5000;
   private readonly history = new Map<number, Turn>();
   private readonly encrypter;
@@ -64,6 +75,7 @@ export class FakeGanDevice extends EventTarget {
     this.service = { uuid: gan.GAN_GEN4_SERVICE, device: this };
     this.command = new FakeCharacteristic(gan.GAN_GEN4_COMMAND_CHARACTERISTIC, this.service);
     this.state = new FakeCharacteristic(gan.GAN_GEN4_STATE_CHARACTERISTIC, this.service);
+    this.service.characteristics = [this.command, this.state];
     this.service.getCharacteristic = async (uuid: string) =>
       uuid === this.command.uuid ? this.command : this.state;
     this.gatt = {
@@ -95,10 +107,15 @@ export class FakeGanDevice extends EventTarget {
     this.state.notify(fromHex(hex));
   }
 
-  private send(bytes: number[]) {
+  protected send(bytes: number[]) {
     const packet = new Uint8Array(20);
     packet.set(bytes);
     this.state.notify(this.encrypter.encrypt(packet));
+  }
+
+  /** Some cubes say so before they fall asleep. */
+  sayGoodbye() {
+    this.send([0xea, 1, 0]);
   }
 
   sendSolvedState() {
@@ -121,7 +138,7 @@ export class FakeGanDevice extends EventTarget {
     for (const turn of parseTurns(alg)) this.count(turn);
   }
 
-  private count(turn: Turn): number {
+  protected count(turn: Turn): number {
     this.serial = (this.serial + 1) & 0xffff;
     this.history.set(this.serial & 0xff, turn);
     return this.serial;
@@ -160,7 +177,7 @@ export class FakeGanDevice extends EventTarget {
 }
 
 /** Puts the device behind `navigator.bluetooth`, as if the user had picked it in Chrome's dialog. */
-export function installFakeBluetooth(device: FakeGanDevice): void {
+export function installFakeBluetooth(device: FakeDevice): void {
   Object.defineProperty(navigator, 'bluetooth', {
     configurable: true,
     value: { requestDevice: async () => device },

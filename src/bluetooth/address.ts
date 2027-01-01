@@ -1,4 +1,5 @@
 import { GAN_CIC_LIST } from '../vendor/gan/gan-cube-definitions';
+import { QIYI_CIC } from '../vendor/smartcube/qiyi';
 
 const STORAGE_KEY = 'cube-timer.addresses';
 
@@ -8,7 +9,7 @@ export function normalizeAddress(text: string): string | null {
   return /^[0-9A-F]{12}$/.test(digits) ? digits.match(/../g)!.join(':') : null;
 }
 
-/** GAN cubes carry the end of their address in their name: GANi4_A26E ends in A2:6E. */
+/** Most cubes carry the end of their address in their name: GANi4_A26E ends in A2:6E. */
 export function addressEnding(name: string): string | null {
   const match = /[_-]([0-9A-F]{2})([0-9A-F]{2})$/i.exec(name);
   return match ? `${match[1]}:${match[2]}`.toUpperCase() : null;
@@ -32,12 +33,12 @@ export function saveAddress(name: string, address: string): void {
   }
 }
 
-/** Reads the address from the cube's advertising data: its last six bytes, in reverse. */
+/** Reads the address from the cube's advertising data: its last six bytes, in reverse. For QiYi, it is the first six. */
 export function addressFromAdvertisement(data: BluetoothManufacturerData): string | null {
-  const company = GAN_CIC_LIST.find((id) => data.has(id));
+  const company = [...GAN_CIC_LIST, QIYI_CIC].find((id) => data.has(id));
   if (company === undefined) return null;
   const view = data.get(company)!;
-  const bytes = new Uint8Array(view.buffer, view.byteOffset, Math.min(view.byteLength, 9));
+  const bytes = new Uint8Array(view.buffer, view.byteOffset, Math.min(view.byteLength, company === QIYI_CIC ? 6 : 9));
   if (bytes.length < 6) return null;
   return [...bytes.slice(-6)]
     .reverse()

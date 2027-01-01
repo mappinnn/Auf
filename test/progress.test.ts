@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { curvePath, rangeOf, shortTime, type Point } from '../src/timer/curve';
-import { byPeriod, histogram, meanName, rollingMean, streak, windowFor } from '../src/timer/progress';
+import { byPeriod, histogram, meanName, meanValue, rollingMean, rollingOfficial, streak, windowFor } from '../src/timer/progress';
+import { trimmedMean } from '../src/timer/stats';
 
 const at = (day: number, hour = 12, month = 11) => ({ date: new Date(2026, month, day, hour).toISOString() });
 
@@ -11,6 +12,22 @@ describe('progress', () => {
     expect(rollingMean([null, 4, 6], 5)).toEqual([null, 4, 5]);
     expect(rollingMean([null, null], 5)).toEqual([null, null]);
     expect([meanName(3, 5), meanName(5, 5), meanName(80, 12)]).toEqual(['mean so far', 'mean of 5', 'mean of 12']);
+  });
+
+  it('leaves out the best and the worst of the last values, like other timers', () => {
+    expect(rollingOfficial([10, 20, 90, 30, 40, 50, null], 5)).toEqual([10, 15, 40, 37.5, 30, 40, 40]);
+    // The same as sorting every window anew, with values that come up more than once.
+    let seed = 7;
+    const values = Array.from({ length: 700 }, () => ((seed = (seed * 16807) % 2147483647) % 11 === 0 ? null : 8000 + (seed % 60) * 100));
+    for (const size of [5, 12, 100]) {
+      const window: number[] = [];
+      const slow = values.map((value) => {
+        if (value !== null) window.push(value);
+        const last = window.slice(-size);
+        return !last.length ? null : last.length < size ? meanValue(last) : trimmedMean([...last].sort((a, b) => a - b));
+      });
+      expect(rollingOfficial(values, size)).toEqual(slow);
+    }
   });
 
   it('draws a curve through every point that never leaves the range between two of them', () => {
@@ -48,7 +65,7 @@ describe('progress', () => {
   });
 
   it('writes the time at the end of a curve in short', () => {
-    expect([950, 4720, 9949, 9950, 29_400, 59_600, 64_130, 119_700].map(shortTime)).toEqual(['1.0 s', '4.7 s', '9.9 s', '10 s', '29 s', '1:00', '1:04', '2:00']);
+    expect([950, 4720, 9949, 9950, 29_400, 59_600, 64_130, 119_700].map(shortTime)).toEqual(['1.0s', '4.7s', '9.9s', '10s', '29s', '1:00', '1:04', '2:00']);
   });
 
   it('counts every value in exactly one bin', () => {
@@ -77,6 +94,14 @@ describe('progress', () => {
       const start = { date: new Date(2026, month, 3, 12).toISOString() };
       expect([45, 46].map((after) => byPeriod([start], new Date(2026, month, 3 + after, 9))[0].isWeek)).toEqual([false, true]);
     }
+  });
+
+  it('leaves out dates from a clock that was wrong', () => {
+    const now = new Date(2026, 11, 22, 9);
+    const odd = [{ date: '1970-01-01T00:00:00.000Z' }, at(21), at(22), { date: '9999-12-31T00:00:00.000Z' }];
+    expect(byPeriod(odd, now).map(({ items }) => items.length)).toEqual([1, 1]);
+    expect(byPeriod([odd[0], odd[3]], now).map(({ items }) => items.length)).toEqual([0]);
+    expect(byPeriod([], now)).toEqual([]);
   });
 
   it('counts days in a row up to today or yesterday', () => {

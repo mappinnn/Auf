@@ -1,3 +1,5 @@
+import { cubeSpeed, speedOf } from './clockSpeed';
+
 export interface TimedTurn {
   /** Milliseconds on the cube's clock. Missing if the turn's packet got lost and was recovered later. */
   cubeTime: number | null;
@@ -11,11 +13,13 @@ export interface TimedTurn {
  * When each turn happened, in milliseconds after the first one. Bluetooth delivers packets with varying
  * delay, so the cube's own clock is the better source. That clock runs slightly fast or slow, which a
  * comparison with the computer's clock corrects.
+ *
+ * @param speed of the cube's clock, measured since it was connected
  */
-export function turnTimes(turns: TimedTurn[]): number[] {
+export function turnTimes(turns: TimedTurn[], speed = cubeSpeed.value): number[] {
   const useCube = isCubeClockUsable(turns);
   const times = withoutGaps(turns.map((turn) => (useCube ? turn.cubeTime : turn.hostTime)));
-  const scale = useCube ? clockSpeed(turns) : 1;
+  const scale = useCube ? (ownSpeed(turns) ?? speed) : 1;
   let last = 0;
   // A turn never happens before the previous one.
   const result = times.map((time) => (last = Math.max(last, (time - times[0]) * scale)));
@@ -51,31 +55,28 @@ function isCubeClockUsable(turns: TimedTurn[]): boolean {
   if (turns.every(({ cubeTime }) => cubeTime === null)) return false;
   const both = fullyTimed(turns);
   if (both.length < 2) return true;
-  const cube = both.at(-1)!.cubeTime - both[0].cubeTime;
   const host = both.at(-1)!.hostTime - both[0].hostTime;
-  return Math.abs(cube - host) < Math.max(CLOCKS_APART, host * 0.1);
+  // A packet can only be late, never early, so the smallest distance in each part is the real one.
+  const distance = (some: FullyTimedTurn[]) => Math.min(...some.map(({ cubeTime, hostTime }) => hostTime - cubeTime));
+  const isSteady = both.every((turn, i) => {
+    if (i === 0) return true;
+    const { cubeTime, hostTime } = both[i - 1];
+    const step = turn.cubeTime - cubeTime;
+    if (step < 0) return false;
+    // It jumped ahead, unless everything before came late together.
+    return step - (turn.hostTime - hostTime) < CLOCKS_APART || distance(both.slice(0, i)) - distance(both.slice(i)) < CLOCKS_APART;
+  });
+  if (!isSteady) return false;
+  const middle = Math.ceil(both.length / 2);
+  return Math.abs(distance(both.slice(middle)) - distance(both.slice(0, middle))) < Math.max(CLOCKS_APART, host * 0.1);
 }
 
-/**
- * How many real milliseconds pass during one on the cube's clock. The median over many pairs of turns
- * ignores packets that arrived late, unlike a fitted line.
- */
-function clockSpeed(turns: TimedTurn[]): number {
-  const both = fullyTimed(turns);
-  // With few turns, delivery delays outweigh the clock error, so a correction would do more harm than good.
-  if (both.length < 10) return 1;
-  const total = both.at(-1)!.cubeTime - both[0].cubeTime;
-  const speeds: number[] = [];
-  for (let i = 0; i < both.length; i++) {
-    for (let j = i + 1; j < both.length; j++) {
-      const passed = both[j].cubeTime - both[i].cubeTime;
-      // Delays hardly matter between turns that are far apart.
-      if (passed > total / 2) speeds.push((both[j].hostTime - both[i].hostTime) / passed);
-    }
-  }
-  speeds.sort((a, b) => a - b);
-  const speed = speeds[Math.floor(speeds.length / 2)] ?? 1;
-  return Math.abs(speed - 1) < 0.05 ? speed : 1;
+/** A solve this long tells the speed of the clock by itself. In a shorter one, a late packet would change the time. */
+const LONG = 20_000;
+
+function ownSpeed(turns: TimedTurn[]): number | null {
+  const both = fullyTimed(turns).map(({ cubeTime, hostTime }) => ({ cube: cubeTime, host: hostTime }));
+  return both.length && both.at(-1)!.cube - both[0].cube >= LONG ? speedOf(both) : null;
 }
 
 /** A lost turn is placed right before the next known one, or right after the last. */

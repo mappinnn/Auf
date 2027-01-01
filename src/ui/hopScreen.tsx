@@ -1,41 +1,53 @@
+import { effect } from '@preact/signals';
+import type { RefObject } from 'preact';
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import type { GameRound } from '../data/records';
 import { games, settings } from '../data/store';
-import { isHit, levelOf, LIVES, PERFECT, type Hop, type Leg } from '../game/hop';
-import { easyRounds, hardTurns, hopRounds, type Trouble } from '../game/pace';
+import { levelOf, LIVES, PERFECT, type Hop } from '../game/hop';
+import { hardTurns, hopRounds, timedRounds, type Trouble } from '../game/pace';
+import { STEPS } from '../game/points';
 import { tideOf } from '../game/tides';
+import { faceColors } from '../view/colors';
 import { IslandStage } from '../view/islands/stage';
-import { cube, notice, receiveTurns } from './cube';
-import { NoCube, SignButton } from './drillScreen';
-import { Flashes, MusicButtons } from './gameParts';
-import { endHop, frame, go, hopReceiver, isSolvable, leaveHop, nextSong, showOn, solveIt, toggleMusic, togglePause, watchHop, type Word } from './hop';
-import { HoldHint } from './holdHint';
+import { cube, facelets, notice, receiveTurns } from './cube';
+import { SignButton } from './drillScreen';
+import { Flashes, GameTitle, MusicButtons } from './gameParts';
+import { endHop, frame, go, hopReceiver, isSolvable, leaveHop, nextSong, showOn, solveIt, stopHop, toggleMusic, togglePause, watchHop, type Word } from './hop';
+import { HoldCard } from './holdHint';
 import { News, Specials } from './hopSpecials';
 import { isHeld } from './holding';
 import { leaveButton, useKeys } from './parts';
-import { count, lasting, percent } from './text';
+import { count, inThousands, lasting, percent } from './text';
 import { SCRAMBLE_HOLD } from './timer';
+import { words } from '../words';
 
 /** The cube hops over the sea, and every tile it lands on is a turn. */
 export function HopScreen() {
   const { hop, result } = watchHop();
   const { phase, isPaused } = hop;
   const place = useRef<HTMLDivElement>(null);
+  const beside = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const host = place.current!;
-    const stage = new IslandStage(host, (now) => {
-      // Words stay next to the cube.
-      const { x, y } = stage.show.above;
-      host.parentElement!.style.setProperty('--x', `${(x * 100).toFixed(1)}%`);
-      host.parentElement!.style.setProperty('--y', `${(y * 100).toFixed(1)}%`);
-      return frame(now);
-    });
+    const stage = new IslandStage(host, frame);
+    // Words stay next to the cube. They are only moved, so nothing on the page has to be laid out or painted again.
+    stage.show.follow = (x, y) => {
+      if (beside.current) beside.current.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+    };
     showOn(stage.show);
     const unwatch = isHeld.subscribe((isRight) => stage.show.outline(isRight));
+    // All of this shows on the sea, which rests while nobody plays.
+    const stopStirring = effect(() => {
+      facelets.value;
+      isHeld.value;
+      faceColors.value;
+      stage.stir();
+    });
     const stop = receiveTurns(hopReceiver);
     return () => {
       stop();
       unwatch();
+      stopStirring();
       showOn(null);
       stage.dispose();
       leaveHop();
@@ -52,62 +64,37 @@ export function HopScreen() {
       {phase !== 'over' && <div class="shade" />}
       <Flashes full={hop.solves} miss={hop.mistakes} />
       {phase === 'ready' && <Welcome />}
-      {phase === 'play' && <Numbers />}
+      {phase === 'play' && <Numbers beside={beside} />}
       {phase === 'over' ? <Result result={result} /> : <Below />}
     </main>
   );
 }
 
 function Welcome() {
-  if (!cube.value) {
-    return (
-      <div class="game-title">
-        <NoCube />
-      </div>
-    );
-  }
   return (
-    <div class="game-title">
-      <h1>Turn Tide</h1>
-      <p>
-        A coloured tile is a turn: do it when the cube lands, just as the white frame closes. On grey tiles, there is nothing to do. The further
-        you get, the faster it goes, and nine mistakes end the run.
-      </p>
+    <GameTitle name="Turn Tide">
+      <p>Turn when the cube lands on a tile and the white frame closes. The closer to the beat, the more points. You have {LIVES} lives. Every mistake costs one.</p>
       <Specials />
-      <HoldHint {...SCRAMBLE_HOLD} />
-    </div>
+      <HoldCard {...SCRAMBLE_HOLD}>Start whenever you like.</HoldCard>
+    </GameTitle>
   );
-}
-
-const PARTS: Record<Leg['kind'], string> = { mix: 'Mix the cube', cross: 'Cross', pair: 'Pair', oll: 'Top colour', pll: 'Last turns' };
-
-/** What the turns after an island are for. */
-function nameOf({ kind, name, round }: Leg, { legs }: Hop): string {
-  if (kind === 'pair') return `Pair ${legs.filter((leg) => leg.round === round && leg.kind === 'pair').findIndex((leg) => leg.name === name) + 1}`;
-  return name ? `${PARTS[kind]}: ${name}` : PARTS[kind];
 }
 
 /** After so many runs, nobody has to explain the special tiles any more. */
 const ENOUGH_RUNS = 12;
 
-function Numbers() {
+function Numbers({ beside }: { beside: RefObject<HTMLDivElement | null> }) {
   const { hop, best, words, isBest } = watchHop();
-  const { leg, solves, isPaused } = hop;
-  const last = words.at(-1);
+  const { leg, points, solves, isPaused } = hop;
   return (
     <>
       <p class="score" data-best={isBest}>
-        <Lasted hop={hop} />
+        <Rolling value={points.total} />
         <small>
-          minutes
-          {best !== null && <span>{isBest ? 'new best' : `best ${lasting(best * 1000)}`}</span>}
+          points
+          {best !== null && <span>{isBest ? 'new best' : `best ${inThousands(best)}`}</span>}
         </small>
       </p>
-      {leg && (
-        <p class="look-name" key={leg.index}>
-          {nameOf(leg, hop)}
-        </p>
-      )}
       <Lives hop={hop} />
       <p class="time">
         <small>
@@ -117,43 +104,54 @@ function Numbers() {
         <b>{(leg ?? levelOf(0)).pace.toFixed(1)}</b>
       </p>
       {solves > 0 && <p class="hop-solves">{count(solves, 'cube')} solved</p>}
-      {!isPaused && <News hop={hop} isNew={hopRounds(games.value).length + easyRounds(games.value).length < ENOUGH_RUNS} />}
-      {isPaused ? (
+      {!isPaused && <News hop={hop} isNew={hopRounds(games.value).length + timedRounds(games.value).length < ENOUGH_RUNS} />}
+      {isPaused && (
         <div class="hop-pause" role="status">
           <h2>Paused</h2>
           <SignButton sign={cube.value ? 'U2' : null} keyName="the space bar" isMain onClick={togglePause}>
             Go on
           </SignButton>
         </div>
-      ) : (
-        last && <Said word={last} />
       )}
+      {/* The last turn of a solve has its own word, right before that of the cube. */}
+      <div class="hop-beside" ref={beside}>
+        {words.slice(words.at(-1)?.grade === 'cube' ? -2 : -1).map((word) => (
+          <Said key={word.id} word={word} />
+        ))}
+      </div>
       <Scale words={words} good={leg?.good ?? levelOf(0).good} />
     </>
   );
 }
 
-/** Changes with every frame, without redrawing the page. */
-function Lasted({ hop }: { hop: Hop }) {
+/** Milliseconds in which new points are counted up. */
+const ROLLS = 260;
+
+/** Goes up quickly instead of jumping, without redrawing the page. */
+function Rolling({ value }: { value: number }) {
   const text = useRef<HTMLElement>(null);
+  const shown = useRef(value);
   useLayoutEffect(() => {
+    const from = Math.min(value, shown.current);
+    const start = performance.now();
     let request = 0;
     const write = () => {
-      const now = lasting(Math.max(0, hop.time()) * 1000);
-      if (text.current!.textContent !== now) text.current!.textContent = now;
-      request = requestAnimationFrame(write);
+      const part = Math.min(1, (performance.now() - start) / ROLLS);
+      shown.current = from + (value - from) * (1 - (1 - part) ** 3);
+      text.current!.textContent = inThousands(shown.current);
+      if (part < 1) request = requestAnimationFrame(write);
     };
     write();
     return () => cancelAnimationFrame(request);
-  }, [hop]);
-  return <b ref={text} role="timer" />;
+  }, [value]);
+  return <b ref={text} />;
 }
 
-/** A shorter row of right turns is nothing to talk about. */
-const LONG_ROW = 5;
+/** So close to an extra life, it's worth knowing how many turns are missing. */
+const CLOSE = 10;
 
-/** One sticker for each mistake that is left, and how far away the next spare one is. */
-function Lives({ hop: { lives, streak, untilSpare } }: { hop: Hop }) {
+/** One sticker for each mistake that is left. */
+function Lives({ hop: { lives, untilSpare } }: { hop: Hop }) {
   return (
     <div class="face-meter lives" data-low={lives <= 3} role="status">
       <div aria-hidden="true">
@@ -161,20 +159,23 @@ function Lives({ hop: { lives, streak, untilSpare } }: { hop: Hop }) {
           <i key={i} class={i < lives ? 'on' : ''} />
         ))}
       </div>
-      <span>{count(lives, 'sticker')} left</span>
-      {streak >= LONG_ROW && <small>{untilSpare === null ? `${streak} in a row` : `one more in ${count(untilSpare, 'turn')}`}</small>}
+      <span>{lives === 1 ? '1 life' : `${lives} lives`} left</span>
+      {untilSpare !== null && untilSpare <= CLOSE && <small>one more in {count(untilSpare, 'turn')}</small>}
     </div>
   );
 }
 
-const WORDS: Record<Word['grade'], string> = { perfect: 'Perfect', good: 'Good', early: 'Too early', late: 'Too late', missed: 'Missed', wrong: 'Wrong turn, take it back', stray: 'Wait for the beat' };
+const WORDS: Record<Word['grade'], string> = {
+  perfect: 'Perfect', good: 'Good', early: 'Too early', late: 'Too late', missed: 'Missed', wrong: 'Wrong turn, take it back', stray: 'Wait for the beat', cube: 'Cube solved',
+};
 
-const EXTRAS = { spare: 'A sticker back', trigger: 'Clean trigger' };
-
-function Said({ word: { grade, id, extra } }: { word: Word }) {
+/** What the last turn was like and what it has brought, right above the cube. */
+function Said({ word: { grade, extra, points } }: { word: Word }) {
+  const word = WORDS[grade];
   return (
-    <p class="hop-word" data-grade={extra ? 'perfect' : grade} key={id}>
-      {extra ? EXTRAS[extra] : WORDS[grade]}
+    <p class="hop-word" data-grade={grade}>
+      {extra === 'spare' ? 'Extra life' : extra === 'trigger' ? `${word}, clean trigger` : extra === 'blind' ? `${word}, blind` : word}
+      {points > 0 && <b>+{inThousands(points)}</b>}
     </p>
   );
 }
@@ -212,7 +213,7 @@ function Below() {
         {notice.value ||
           (isNew
             ? 'Turn when the frame closes. The arrows on the cube show which way.'
-            : hop.phase === 'ready' && cube.value?.isDemo && 'Turn the cube with the keyboard: I K right, J F up, H G front, D E left, S L down, W O back.')}
+            : hop.phase === 'ready' && cube.value?.isDemo && words.hopDemo)}
       </p>
       <div class="hop-actions">
         {hop.phase === 'ready' && cube.value && (
@@ -225,7 +226,7 @@ function Below() {
             Pause
           </button>
         )}
-        <SignButton sign={hop.phase === 'ready' && cube.value ? 'B4' : null} onClick={endHop}>
+        <SignButton sign={(hop.phase === 'ready' || hop.isPaused) && cube.value ? 'B4' : null} onClick={stopHop}>
           {hop.phase === 'ready' ? 'Done' : 'End'}
         </SignButton>
       </div>
@@ -235,41 +236,43 @@ function Below() {
 }
 
 function verdictOf(result: GameRound | null, best: number | null): string {
-  if (!result) return 'No turn on the beat, so this run is not saved';
-  if (best === null) return 'Your first run';
-  if (result.score > best) return `New best, ${count(result.score - best, 'second')} longer than before`;
-  return result.score === best ? 'As long as your best run' : `Your best is ${lasting(best * 1000)}`;
+  if (!result) return "No turn on the beat. This run isn't saved";
+  if (best === null) return timedRounds(games.value).length ? 'Your first run with points' : 'Your first run';
+  if (result.score > best) return `New best, ${inThousands(result.score - best)} more than before`;
+  return result.score === best ? 'The same as your best run' : `Your best is ${inThousands(best)} points`;
 }
 
 function Result({ result }: { result: GameRound | null }) {
-  const { hop, best, isListening } = watchHop();
-  const { hits, perfect, longest, solves, legs, offs } = hop;
-  const tiles = legs.flatMap((leg) => leg.tiles).filter(({ grade }) => grade);
+  const { hop, best, isListening, cut } = watchHop();
+  const { hits, perfect, mistakes, solves, offs, points } = hop;
   const hard = hardTurns(hopRounds(games.value));
   return (
     <section class="game-result">
       <h1>
-        <b>{lasting(hop.time() * 1000)}</b> <span class="hidden-text">minutes</span>
+        <b>{inThousands(points.total)}</b> <span class="hidden-text">points</span>
       </h1>
       <p class={result && best !== null && result.score > best ? 'verdict good' : 'verdict'}>{verdictOf(result, best)}</p>
+      {cut && <p role="status">{cut}</p>}
       <dl>
         <div>
-          <dt>Cubes solved</dt>
-          <dd>{solves}</dd>
+          <dt>Highest combo</dt>
+          <dd>×{points.highest}</dd>
         </div>
         <div>
-          <dt>Longest streak</dt>
-          <dd>{longest}</dd>
+          <dt>Perfect turns</dt>
+          <dd>{percent(perfect, hits + mistakes)}</dd>
         </div>
         <div>
-          <dt>On the beat</dt>
-          <dd>{percent(tiles.filter(isHit).length, tiles.length)}</dd>
+          <dt>Minutes</dt>
+          <dd>{lasting(hop.time() * 1000)}</dd>
         </div>
       </dl>
+      {points.highest > 1 && <Course hop={hop} />}
       {offs.length > 4 && <Timing offs={offs} />}
       <p>
-        You got to the {(hop.leg?.tide ?? tideOf(0)).name.toLowerCase()} at {(hop.leg ?? levelOf(0)).pace.toFixed(1)} turns per second, with{' '}
-        {count(hits, 'turn')} on the beat and {perfect} of them perfect.
+        You reached the {(hop.reached?.tide ?? tideOf(0)).name.toLowerCase()} at {(hop.reached ?? levelOf(0)).pace.toFixed(1)} turns per second
+        {solves > 0 && ` and solved ${count(solves, 'cube')}`}.
+        {points.fromCombo > 0 && ` ${inThousands(points.fromCombo)} points came from your combo.`}
       </p>
       {hard.length > 0 && (
         <div class="worst">
@@ -295,6 +298,33 @@ function Result({ result }: { result: GameRound | null }) {
         </SignButton>
       </div>
     </section>
+  );
+}
+
+/** Its size in pixels. The highest step has room for its name above it. */
+const [WIDE, HIGH, ROOM] = [372, 62, 14];
+const TOP = STEPS.length + 1;
+const heightOf = (combo: number) => HIGH - 2 - ((combo - 1) / (TOP - 1)) * (HIGH - ROOM);
+
+/** How the combo went up and broke during the run. */
+function Course({ hop }: { hop: Hop }) {
+  const all = Math.max(1, hop.time());
+  const line = hop.points.course.map(({ time, combo }) => `H${((Math.max(0, time) / all) * WIDE).toFixed(1)}V${heightOf(combo)}`).join('');
+  const path = `M0 ${heightOf(1)}${line}H${WIDE}`;
+  return (
+    <figure class="hop-course">
+      <figcaption>Your combo</figcaption>
+      <svg viewBox={`0 0 ${WIDE} ${HIGH}`} role="img" aria-label={`Your combo during the run, up to ×${hop.points.highest}`}>
+        {Array.from({ length: TOP }, (_, i) => (
+          <line key={i} x2={WIDE} y1={heightOf(i + 1)} y2={heightOf(i + 1)} />
+        ))}
+        <text x={WIDE} y={heightOf(TOP) - 4}>
+          ×{TOP}
+        </text>
+        <path class="fill" d={`${path}V${HIGH - 2}H0Z`} />
+        <path class="line" d={path} />
+      </svg>
+    </figure>
   );
 }
 

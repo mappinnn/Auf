@@ -77,12 +77,9 @@ export class Sheet {
   /** How much faster or slower than written the song has to be, to last exactly as long as the game. */
   private fit = 1;
 
-  constructor(
-    readonly song: Song,
-    isHalf = false,
-  ) {
+  constructor(readonly song: Song) {
     if (isRace(song)) this.fit = this.secondsTo(song.end) / RACE;
-    withSeed(song.seed, () => song.write(this, isHalf));
+    withSeed(song.seed, () => song.write(this));
   }
 
   // Time
@@ -201,7 +198,7 @@ export class Sheet {
   }
 
   /**
-   * A sound that takes many bars, such as a siren. It comes in one piece for each bar, so the song can go on from any
+   * A sound that takes many bars, such as wind. It comes in one piece for each bar, so the song can go on from any
    * of them.
    *
    * @param make gets the seconds of its piece and where it lies in the whole sound, from 0 to 1
@@ -223,7 +220,7 @@ export class Sheet {
   // What a turn sounds like
 
   /** A tone for a turn: the one that the tune has at a place, or had last if it still fits to the chord. */
-  toneAt(bar: number, step: number, isTheme = false): number | null {
+  toneAt(bar: number, step: number): number | null {
     const now = bar * SIXTEENTHS + step + 0.01;
     const startOf = (note: Sung) => note.bar * SIXTEENTHS + note.step;
     let last: Sung | null = null;
@@ -235,21 +232,10 @@ export class Sheet {
         if (!last || start >= startOf(last)) last = note;
       } else if (start + note.long > now) chord.push(...note.keys);
     }
-    const theme = isTheme || isRace(this.song) ? undefined : this.song.theme;
-    if (theme && (!last || startOf(last) + SIXTEENTHS < now)) {
-      const [from, to] = theme;
-      return this.toneAt(from + ((((bar - from) % (to - from)) + to - from) % (to - from)), step, true);
-    }
     if (!last) return null;
     const key = Math.max(...last.keys);
     const isIn = (one: number) => chord.some((other) => (one - other) % 12 === 0);
     if (!chord.length || isIn(key) || startOf(last) + last.long > now) return key;
     return [1, -1, 2, -2, 3, -3].map((up) => key + up).find(isIn) ?? key;
-  }
-
-  /** Every tone that a turn can have, on any half of a beat. */
-  get tones(): number[] {
-    const all = range(0, this.hits.length).flatMap((bar) => range(0, SIXTEENTHS / 2).map((half) => this.toneAt(bar, half * 2)));
-    return [...new Set(all)].filter((key) => key !== null);
   }
 }

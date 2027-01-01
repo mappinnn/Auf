@@ -77,6 +77,14 @@
   margin-bottom: 12px;
 }
 
+/* A title is as high as one with buttons beside it, so that the panels next to each other begin on one line. */
+.columns > .panel > h2 {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  margin-bottom: 8px;
+}
+
 .panel > :is(.table-scroll, table) + * {
   margin-top: 10px;
 }
@@ -230,6 +238,7 @@
 }
 
 .key-figures dd:not(.note) {
+  white-space: nowrap;
   font-size: 1.75rem;
   font-weight: 650;
   font-stretch: 106%;
@@ -266,10 +275,6 @@
 
 .chips button:not([aria-pressed='true']) {
   color: var(--muted);
-}
-
-.chips small {
-  opacity: 0.7;
 }
 
 /* Train */
@@ -389,6 +394,13 @@ a.button:hover {
   translate: 0 -3px;
 }
 
+/* The label on the left needs the room of the first of three pictures. */
+@media (min-width: 720px) and (max-width: 1100px) {
+  .training-picture > svg:first-child:nth-last-child(3) {
+    display: none;
+  }
+}
+
 /* A training: what it is, what can be chosen, and one button */
 
 .hero {
@@ -436,7 +448,7 @@ a.button:hover {
 }
 
 .hero-choice .help-choice {
-  flex: 1 1 260px;
+  flex: 1 1 300px;
 }
 
 .hero-choice > .muted {
@@ -551,37 +563,31 @@ button.rung[aria-pressed='true'],
   font-variant-numeric: tabular-nums;
 }
 
+/* The mark in the corner says that it is picked. */
+button.case-open[aria-pressed='true']:not(.quiet) {
+  border-color: transparent;
+  background: none;
+  color: inherit;
+}
+
+.case[data-picked='true'] {
+  background: color-mix(in srgb, var(--data) 11%, var(--surface));
+}
+
 .case-pick {
   position: absolute;
-  top: 0;
-  left: 0;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border: 0;
-  background: none;
-}
-
-button.case-pick[aria-pressed='true'] {
-  background: none;
-}
-
-.case-pick span {
+  top: 12px;
+  left: 12px;
   display: grid;
   place-items: center;
   width: 21px;
   height: 21px;
   border: 1.8px solid var(--muted);
   border-radius: 50%;
-  opacity: 0.55;
+  pointer-events: none;
 }
 
-.case-pick:hover span,
-.case-pick:focus-visible span {
-  opacity: 1;
-}
-
-.case-pick[aria-pressed='true'] span {
+.case[data-picked='true'] .case-pick {
   border-color: var(--data);
   background: var(--data);
   color: var(--on-data);
@@ -592,13 +598,6 @@ button.case-pick[aria-pressed='true'] {
   width: 14px;
   height: 14px;
   stroke-width: 2.6;
-}
-
-.case-reviewed {
-  position: absolute;
-  top: 13px;
-  right: 13px;
-  color: var(--muted);
 }
 
 .case-picture {
@@ -888,8 +887,14 @@ button.case-pick[aria-pressed='true'] {
   text-wrap: pretty;
 }
 
+/* Titles stay on one line, even if a sentence below them needs two. */
+.game-card .game-text p {
+  min-height: 2lh;
+}
+
 .game-foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -909,6 +914,7 @@ button.case-pick[aria-pressed='true'] {
 }
 
 button.play {
+  margin-left: auto;
   position: relative;
   z-index: 2;
   min-height: 44px;
@@ -953,7 +959,8 @@ button.play {
 }
 
 .options {
-  gap: 4px;
+  display: grid;
+  gap: 12px;
 }
 
 .option {
@@ -1051,18 +1058,28 @@ button.play {
   margin-top: 10px;
 }
 
-/* What the goal takes. Every line leads to where it is trained. */
+/* What the goal takes. Every line leads to where it is trained. All of them share their columns, so the widest number makes room for itself. */
+
+.skills {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(48px, 1fr) auto auto;
+  column-gap: 14px;
+}
+
+.skills > li,
+.skill {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
 
 .skills > li + li {
   border-top: 1px solid var(--grid);
 }
 
 .skill {
-  display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(48px, 1fr) 3.6rem auto;
   align-items: center;
-  gap: 14px;
-  width: 100%;
+  column-gap: normal;
   min-height: 60px;
   padding: 8px;
   border: 0;
@@ -1114,6 +1131,11 @@ button.play {
 
 /* Between a phone and a whole window */
 @media (max-width: 960px) {
+  /* Every title fits into one line. */
+  .game-text h2 {
+    font-size: 1.25rem;
+  }
+
   .key-figures:has(> :nth-child(5)):not(:has(> :nth-child(8))) {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
@@ -1214,10 +1236,15 @@ button.play {
   /* The arrow says it, too. */
   .case-table .faster {
     position: absolute;
+    right: 0;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
     clip-path: inset(50%);
   }
 
   .case-table .difference {
+    position: relative;
     margin-left: 0;
   }
 
@@ -1487,6 +1514,11 @@ button.play {
     flex: 1;
   }
 
+  /* The puzzles of today are below the button, so that its words stay in one line. */
+  .hero > .actions .today {
+    flex: 1 0 100%;
+  }
+
   .ladder {
     gap: 6px;
   }
@@ -1646,8 +1678,9 @@ button.play {
 
   /* The buttons are where the thumb is, and the results begin right below. */
   .workspace main {
-    min-height: calc(100dvh - var(--top) - var(--tabs) - var(--bar) - 32px);
-    padding: 16px 12px 12px;
+    min-height: calc(100dvh - var(--top) - var(--tabs) - var(--bar) - var(--note) - 32px);
+    /* Leaves room for eight turns in a row. */
+    padding: 16px 9px 10px;
   }
 
   .workspace main > .board {
@@ -1667,6 +1700,15 @@ button.play {
   .workspace main > .actions button {
     flex: 1 1 auto;
     min-height: 46px;
+  }
+
+  /* Without a cube, "Scramble for me" is the next step, also with large text. */
+  .workspace[data-demo='true'][data-phase='scrambling'] main > :not(h1, .strip, .actions) {
+    order: 1;
+  }
+
+  .workspace[data-demo='true'][data-phase='scrambling'] main > .actions {
+    margin-top: 10px;
   }
 
   .turns:not(.plain) {
@@ -1808,9 +1850,34 @@ button.play {
     font-size: 1.0625rem;
   }
 
-  .skill {
+  .skills {
     grid-template-columns: minmax(0, 1.9fr) minmax(36px, 1fr) auto auto;
-    gap: 10px;
+    column-gap: 10px;
+  }
+
+  .skill {
     padding: 8px 0;
+  }
+}
+
+/* With the page zoomed in, the clock has to stay in sight, because both hands are on the cube and nobody can scroll. */
+@media (max-width: 860px) and (max-height: 600px) {
+  .workspace main {
+    padding-block: 8px;
+  }
+
+  .workspace .cube {
+    height: 100px;
+    min-height: 0;
+  }
+
+  .strip,
+  .drill .strip {
+    gap: 6px;
+    min-height: 0;
+  }
+
+  .clock {
+    font-size: 4rem;
   }
 }

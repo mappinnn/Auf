@@ -17,16 +17,21 @@ const pass = (fragmentShader: string, uniforms: Record<string, unknown>, more: T
 
 /** Draws a scene with light that glows. */
 export class Post {
-  private readonly picture = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
-  private readonly levels = Array.from({ length: LEVELS }, () => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false }));
+  private readonly picture: THREE.WebGLRenderTarget;
+  private readonly levels: THREE.WebGLRenderTarget[];
   private readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
+  private readonly whole = new THREE.Vector2(1, 1);
+  /** The part of the picture that is drawn, and where its last pixels lie. */
+  private readonly part = new THREE.Vector2(1, 1);
+  private readonly end = new THREE.Vector2(1, 1);
+  private scale = 1;
   private time = 0;
 
   private readonly down = pass(
-    `varying vec2 vUv; uniform sampler2D map; uniform vec2 texel; uniform float threshold; uniform bool isFirst;
+    `varying vec2 vUv; uniform sampler2D map; uniform vec2 texel, part, end; uniform float threshold; uniform bool isFirst;
     // One invalid pixel would turn into a bright spot here.
-    vec3 at(vec2 o) { vec3 c = texture2D(map, vUv + o * texel).rgb; if (!(c.r + c.g + c.b >= 0.)) c = vec3(0.); c = min(c, vec3(24.)); if (isFirst) { float l = max(c.r, max(c.g, c.b)); c *= smoothstep(threshold * .8, threshold * 1.6, l) ; c /= 1. + l * .12; } return c; }
+    vec3 at(vec2 o) { vec3 c = texture2D(map, min((vUv + o * texel) * part, end)).rgb; if (!(c.r + c.g + c.b >= 0.)) c = vec3(0.); c = min(c, vec3(24.)); if (isFirst) { float l = max(c.r, max(c.g, c.b)); c *= smoothstep(threshold * .8, threshold * 1.6, l) ; c /= 1. + l * .12; } return c; }
     void main() {
       vec3 c = at(vec2(0.)) * .125;
       c += (at(vec2(-1., -1.)) + at(vec2(1., -1.)) + at(vec2(-1., 1.)) + at(vec2(1., 1.))) * .125;
@@ -34,7 +39,7 @@ export class Post {
       c += (at(vec2(-2., -2.)) + at(vec2(2., -2.)) + at(vec2(-2., 2.)) + at(vec2(2., 2.))) * .03125;
       gl_FragColor = vec4(c, 1.);
     }`,
-    { map: null, texel: new THREE.Vector2(), threshold: 1, isFirst: false },
+    { map: null, texel: new THREE.Vector2(), part: new THREE.Vector2(1, 1), end: new THREE.Vector2(1, 1), threshold: 1, isFirst: false },
   );
   private readonly up = pass(
     `varying vec2 vUv; uniform sampler2D map; uniform vec2 texel; uniform float strength;
@@ -48,10 +53,10 @@ export class Post {
     { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, transparent: true },
   );
   private readonly last = pass(
-    `varying vec2 vUv; uniform sampler2D map, glow; uniform float bloom, vignette, grain, time, aspect;
+    `varying vec2 vUv; uniform sampler2D map, glow; uniform vec2 part, end; uniform float bloom, vignette, grain, time, aspect;
     float noise(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233)) + time) * 43758.5453); }
     void main() {
-      vec3 c = texture2D(map, vUv).rgb + texture2D(glow, vUv).rgb * bloom;
+      vec3 c = texture2D(map, min(vUv * part, end)).rgb + texture2D(glow, vUv).rgb * bloom;
       vec2 e = (vUv - .5) * vec2(mix(1., aspect, .35), 1.); c *= 1. - vignette * smoothstep(.12, .85, dot(e, e) * 2.);
       // Stickers keep their colour. Only what is brighter than the screen runs into white.
       float most = max(c.r, max(c.g, c.b));
@@ -60,10 +65,14 @@ export class Post {
       c += (noise(gl_FragCoord.xy) - .5) * (grain + 1.2 / 255.);
       gl_FragColor = vec4(c, 1.);
     }`,
-    { map: null, glow: null, bloom: 0, vignette: 0, grain: 0, time: 0, aspect: 1 },
+    { map: null, glow: null, part: new THREE.Vector2(1, 1), end: new THREE.Vector2(1, 1), bloom: 0, vignette: 0, grain: 0, time: 0, aspect: 1 },
   );
 
   constructor(private readonly renderer: THREE.WebGLRenderer) {
+    // Three numbers in 32 bits instead of four in 64. That is half of the work wherever a picture is stored or read.
+    const type = renderer.extensions.has('EXT_color_buffer_float') ? { type: THREE.UnsignedInt101111Type, format: THREE.RGBFormat } : { type: THREE.HalfFloatType };
+    this.picture = new THREE.WebGLRenderTarget(4, 4, { ...type, samples: 4, resolveDepthBuffer: false });
+    this.levels = Array.from({ length: LEVELS }, () => new THREE.WebGLRenderTarget(4, 4, { ...type, depthBuffer: false }));
     this.quad.frustumCulled = false;
   }
 
@@ -71,7 +80,37 @@ export class Post {
   setSize(width: number, height: number): void {
     this.picture.setSize(width, height);
     this.levels.forEach((level, i) => level.setSize(Math.max(2, width >> (i + 1)), Math.max(2, height >> (i + 1))));
-    this.last.uniforms.aspect.value = width / height;
+    const { uniforms } = this.last;
+    uniforms.aspect.value = width / height;
+    uniforms.part.value = this.part;
+    uniforms.end.value = this.end;
+    this.scaleTo(this.scale);
+  }
+
+  /**
+   * Draws the scene with fewer pixels, and the rest of the screen is worked out from them. It only fills a corner of the
+   * same picture, so nothing has to be made anew, and it can change from one frame to the next.
+   *
+   * @param scale from 0 to 1, for the width and the height
+   */
+  scaleTo(scale: number): void {
+    const { width, height, viewport } = this.picture;
+    this.scale = scale;
+    viewport.set(0, 0, Math.round(width * scale), Math.round(height * scale));
+    this.part.set(viewport.z / width, viewport.w / height);
+    this.end.set((viewport.z - 0.5) / width, (viewport.w - 0.5) / height);
+  }
+
+  /** The pixels of the scene that are really drawn. */
+  get drawn(): { width: number; height: number } {
+    const { z: width, w: height } = this.picture.viewport;
+    return { width, height };
+  }
+
+  /** Gets its programs ready, without holding anything up. */
+  async prepare(): Promise<void> {
+    const passes = new THREE.Scene().add(...[this.down, this.up, this.last].map((material) => new THREE.Mesh(this.quad.geometry, material)));
+    await this.renderer.compileAsync(passes, this.camera);
   }
 
   private draw(material: THREE.ShaderMaterial, to: THREE.WebGLRenderTarget | null, clears = true): void {
@@ -92,6 +131,8 @@ export class Post {
     levels.forEach((level, i) => {
       down.uniforms.map.value = from.texture;
       down.uniforms.texel.value.set(1 / from.width, 1 / from.height);
+      down.uniforms.part.value = i ? this.whole : this.part;
+      down.uniforms.end.value = i ? this.whole : this.end;
       down.uniforms.isFirst.value = i === 0;
       down.uniforms.threshold.value = finish.threshold;
       this.draw(down, level);

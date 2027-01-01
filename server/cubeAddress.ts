@@ -2,7 +2,8 @@ import { execFile } from 'node:child_process';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
 
-const CUBE_NAME = /^(GAN|MG|AiCube)/i;
+/** The cubes whose messages can only be read with their address. */
+export const CUBE_NAME = /^(GAN|MG|AiCube|WCU_|\^S|QY-QYSC|XMD-)/i;
 
 /** Finds the Bluetooth address of a device in the output of `system_profiler SPBluetoothDataType -json`. */
 export function findAddress(profile: unknown, name: string): string | null {
@@ -11,7 +12,9 @@ export function findAddress(profile: unknown, name: string): string | null {
     for (const devices of Object.values(section)) {
       if (!Array.isArray(devices)) continue;
       for (const device of devices) {
-        const address = device?.[name]?.device_address;
+        // Some brands fill their names up with spaces.
+        const found = Object.keys(device ?? {}).find((key) => key.trim() === name);
+        const address = found && device[found]?.device_address;
         if (typeof address === 'string') return address.toUpperCase();
       }
     }

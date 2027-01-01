@@ -22,10 +22,10 @@ export interface Tide {
 
 /** Each solve is another tide. After the last one, it goes on with the second. */
 export const TIDES: Tide[] = [
-  { name: 'First tide', about: 'Turn when the white frame closes. A white ribbon means quick turns.', triggers: 1, longest: SHORT, blind: 0, oneFrom: 1 },
-  { name: 'Blind tide', about: 'Many letters go dark before you land. Read ahead.', triggers: 1, longest: SHORT, blind: 0.36, oneFrom: 0 },
-  { name: 'Rip tide', about: "Triggers everywhere, also long ones like R U R' U'.", triggers: 9, longest: LONG, blind: 0, oneFrom: 1 },
-  { name: 'Spring tide', about: 'Everything at once. No tide is higher.', triggers: 9, longest: LONG, blind: 0.36, oneFrom: 0 },
+  { name: 'First tide', about: 'Turn when the white frame closes. Tiles on a ribbon are quick turns.', triggers: 1, longest: SHORT, blind: 0, oneFrom: 1 },
+  { name: 'Blind tide', about: 'Many letters disappear before you land. Read ahead.', triggers: 1, longest: SHORT, blind: 0.36, oneFrom: 0 },
+  { name: 'Rip tide', about: "Many triggers, also longer ones like R U R' U'.", triggers: 9, longest: LONG, blind: 0, oneFrom: 1 },
+  { name: 'Spring tide', about: 'Blind tiles and long triggers together.', triggers: 9, longest: LONG, blind: 0.36, oneFrom: 0 },
 ];
 export const tideOf = (round: number): Tide => TIDES[round < TIDES.length ? round : 1 + ((round - 1) % (TIDES.length - 1))];
 

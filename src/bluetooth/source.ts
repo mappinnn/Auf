@@ -5,7 +5,8 @@ export type CubeEvent =
   | { type: 'turn'; turn: Turn; cubeTime: number | null; hostTime: number | null }
   /** The position the cube itself reports, sent only when no turn is still on its way. */
   | { type: 'state'; facelets: Facelets }
-  | { type: 'gyro'; quaternion: Quaternion }
+  /** `isRelative` if the sensor doesn't know what is up, only how the cube is turned from one moment to the next. */
+  | { type: 'gyro'; quaternion: Quaternion; isRelative?: boolean }
   | { type: 'battery'; level: number }
   | { type: 'disconnect' };
 

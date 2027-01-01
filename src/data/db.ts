@@ -21,6 +21,16 @@ const VERSION = 4;
 /** Whether a newer version of the app has changed the storage, so that this one can't use it any more. */
 export const isOutdated = (error: unknown): boolean => (error as DOMException | null)?.name === 'VersionError';
 
+/** Where the records are. In a browser, that is always a `Database`. */
+export type Records = Pick<Database, 'isOpen' | 'all' | 'change' | 'close'> & {
+  /** No other tab can change anything, so the page always knows the most. */
+  isAlone?: boolean;
+};
+
+let elsewhere: Records | null = null;
+/** From now on, records go to another place than the browser's storage. */
+export const keepRecordsIn = (place: Records): void => void (elsewhere = place);
+
 export class Database {
   /** False as soon as nothing can be read or written any more. */
   isOpen = true;
@@ -31,7 +41,8 @@ export class Database {
     db.onclose = () => void (this.isOpen = false);
   }
 
-  static open(name = 'cube-timer'): Promise<Database> {
+  static open(name = 'cube-timer'): Promise<Records> {
+    if (elsewhere) return Promise.resolve(elsewhere);
     return new Promise((resolve, reject) => {
       const request = indexedDB.open(name, VERSION);
       request.onupgradeneeded = () => {

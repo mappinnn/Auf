@@ -1,0 +1,18 @@
+// The contact form at Cloudflare. In this folder: npx wrangler deploy, and once before that: npx wrangler secret put INBOX
+{
+  "name": "aufcube-contact",
+  "main": "worker.ts",
+  "compatibility_date": "2026-12-01",
+  // A route comes before the website, which has the same domain.
+  "routes": [{ "pattern": "aufcube.app/api/contact", "zone_name": "aufcube.app" }],
+  "workers_dev": false,
+  // The Worker keeps no logs. Cloudflare's mail service does: sender, recipient, subject and time, for about 31 days.
+  "observability": { "enabled": false },
+  "preview_urls": false,
+  "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["form@aufcube.app"] }],
+  // Five messages a minute from the same place, and 20 from everybody together. Cloudflare counts roughly, and per location.
+  "ratelimits": [
+    { "name": "LIMIT", "namespace_id": "5210", "simple": { "limit": 5, "period": 60 } },
+    { "name": "TOTAL", "namespace_id": "5211", "simple": { "limit": 20, "period": 60 } }
+  ]
+}

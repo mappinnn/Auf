@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import type { IncomingMessage } from 'node:http';
-import { cubeAddress, findAddress, queryOf } from '../server/cubeAddress';
+import { cubeAddress, CUBE_NAME, findAddress, queryOf } from '../server/cubeAddress';
+import { BRANDS } from '../src/bluetooth/brands';
 import { addressEnding, addressFromAdvertisement, normalizeAddress } from '../src/bluetooth/address';
 
 it('accepts the usual ways to write an address', () => {
@@ -47,11 +48,20 @@ it('finds a cube in the macOS Bluetooth report', () => {
         device_connected: [
           { Headphones: { device_address: '00:00:00:00:00:01' } },
           { GANi4_A26E: { device_address: '0C:3D:5E:BD:A2:6E' } },
+          { 'QY-QYSC-S-A0E6       ': { device_address: 'CC:A3:00:00:A0:E6' } },
         ],
       },
     ],
   };
   expect(findAddress(report, 'GANi4_A26E')).toBe('0C:3D:5E:BD:A2:6E');
+  expect(findAddress(report, 'QY-QYSC-S-A0E6')).toBe('CC:A3:00:00:A0:E6');
   expect(findAddress(report, 'GANi4_FFFF')).toBeNull();
   expect(findAddress(null, 'GANi4_A26E')).toBeNull();
+});
+
+it('looks up the address of every cube that needs one, and of nothing else', () => {
+  for (const { names, unclearNames = [], needsAddress = false } of BRANDS) {
+    for (const name of [...names, ...unclearNames]) expect([name, CUBE_NAME.test(name)]).toEqual([name, needsAddress]);
+  }
+  expect(['GANi4_A26E', 'MG356', 'AiCube_1'].every((name) => CUBE_NAME.test(name))).toBe(true);
 });

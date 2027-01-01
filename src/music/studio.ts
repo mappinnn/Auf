@@ -1,30 +1,44 @@
-import { RATE, type Stereo } from './sounds/basics';
+import type { Bar } from './band';
+import { RATE, type Mono } from './sounds/basics';
+import type { RoomName } from './sounds/rooms';
 
-/** Something to play: a bar of a song or the sound of one turn. */
-export interface Order {
+/** A bar of a song. */
+export interface BarOrder {
   song: string;
-  bar?: number;
+  bar: number;
   /** How much faster than written the bar is. */
-  pace?: number;
-  /** With drums at half time. */
-  isHalf?: boolean;
-  /** The tone of a turn. */
-  key?: number;
+  pace: number;
 }
+/** A sound that a turn causes, and a bar in which that happens. */
+export interface SoundOrder {
+  song: string;
+  sound: string;
+  from: Bar;
+}
+/** What a room answers to a clap. */
+export interface RoomOrder {
+  room: RoomName;
+}
+export type Order = BarOrder | SoundOrder | RoomOrder;
 
-export interface Clip {
+interface Clip {
   order: Order;
-  /** The whole band, or the band and the tune apart from each other. */
+  /** A bar has two for Turn Tide, the band and the tune. Everything else has one. */
   parts: AudioBuffer[];
 }
 
-/** So many bars stay in memory. Each one takes about three megabytes. */
-const MOST = 26;
-const idOf = ({ song, bar, pace, isHalf, key }: Order) => (key === undefined ? `${song} ${bar} ${pace!.toFixed(4)}${isHalf ? ' half' : ''}` : `${song} turn ${key}`);
+/** So many of each kind stay in memory. A bar takes about three megabytes, and a sound much less than one. */
+const MOST = { bar: 26, sound: 400, room: Infinity };
+const kindOf = (order: Order) => ('room' in order ? 'room' : 'sound' in order ? 'sound' : 'bar');
 
-function bufferOf(part: Stereo): AudioBuffer {
-  const buffer = new AudioBuffer({ length: part[0].length, numberOfChannels: 2, sampleRate: RATE });
-  part.forEach((side, i) => buffer.copyToChannel(side, i));
+function idOf(order: Order): string {
+  if ('room' in order) return order.room;
+  return 'sound' in order ? `${order.song} ${order.sound}` : `${order.song} ${order.bar} ${order.pace.toFixed(4)}`;
+}
+
+function bufferOf(sides: Mono[]): AudioBuffer {
+  const buffer = new AudioBuffer({ length: sides[0].length, numberOfChannels: sides.length, sampleRate: RATE });
+  sides.forEach((side, i) => buffer.copyToChannel(side, i));
   return buffer;
 }
 
@@ -33,13 +47,19 @@ export class Studio {
   /** The ones that were used last are at the end. */
   private readonly clips = new Map<string, Clip>();
   private readonly workers: { worker: Worker; busy: string | null }[] = [];
-  private wanted: Order[] = [];
+  private wanted = new Map<string, Order>();
 
   constructor(count = navigator.hardwareConcurrency >= 6 ? 2 : 1) {
     for (let i = 0; i < count; i++) {
       const one = { worker: new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' }), busy: null as string | null };
-      one.worker.onmessage = ({ data: { id, parts } }: MessageEvent<{ id: string; parts: Stereo[] }>) => {
+      one.worker.onmessage = ({ data: { id, parts } }: MessageEvent<{ id: string; parts: Mono[][] }>) => {
         this.keep(id, parts);
+        one.busy = null;
+        this.goOn();
+      };
+      // A sound that can't be made is left out, and the others still come.
+      one.worker.onerror = () => {
+        if (one.busy) this.wanted.delete(one.busy);
         one.busy = null;
         this.goOn();
       };
@@ -49,25 +69,28 @@ export class Studio {
 
   /** What has to be ready soon, the most urgent first. It replaces everything that was wanted before. */
   want(orders: Order[]): void {
-    this.wanted = orders;
+    this.wanted = new Map();
+    for (const order of orders) if (!this.wanted.has(idOf(order))) this.wanted.set(idOf(order), order);
     this.goOn();
   }
 
-  get(order: Order): Clip | undefined {
+  get(order: Order): AudioBuffer[] | undefined {
     const id = idOf(order);
     const clip = this.clips.get(id);
     if (clip) {
       this.clips.delete(id);
       this.clips.set(id, clip);
     }
-    return clip;
+    return clip?.parts;
   }
 
   /** The same bar at a pace that differs by no more than a part of it. */
-  near({ song, bar, pace, isHalf }: Order, most: number): Clip | undefined {
-    const far = ({ order }: Clip) => Math.abs(order.pace! / pace! - 1);
-    const [best] = [...this.clips.values()].filter((clip) => clip.order.song === song && clip.order.bar === bar && !clip.order.isHalf === !isHalf && clip.order.key === undefined && far(clip) <= most).sort((a, b) => far(a) - far(b));
-    return best && this.get(best.order);
+  near(wish: BarOrder, most: number): BarOrder | undefined {
+    const far = ({ pace }: BarOrder) => Math.abs(pace / wish.pace - 1);
+    return [...this.clips.values()]
+      .map(({ order }) => order)
+      .filter((order): order is BarOrder => 'pace' in order && order.song === wish.song && order.bar === wish.bar && far(order) <= most)
+      .sort((a, b) => far(a) - far(b))[0];
   }
 
   close(): void {
@@ -79,23 +102,22 @@ export class Studio {
   private goOn(): void {
     for (const one of this.workers) {
       if (one.busy) continue;
-      const order = this.wanted.find((wish) => !this.clips.has(idOf(wish)) && !this.workers.some(({ busy }) => busy === idOf(wish)));
-      if (!order) return;
-      one.busy = idOf(order);
-      one.worker.postMessage({ id: one.busy, order });
+      const next = [...this.wanted].find(([id]) => !this.clips.has(id) && !this.workers.some(({ busy }) => busy === id));
+      if (!next) return;
+      const [id, order] = next;
+      one.busy = id;
+      one.worker.postMessage({ id, order });
     }
   }
 
-  private keep(id: string, parts: Stereo[]): void {
-    const order = this.wanted.find((wish) => idOf(wish) === id);
+  private keep(id: string, parts: Mono[][]): void {
+    const order = this.wanted.get(id);
     // Somebody has changed their mind.
     if (!order) return;
     this.clips.set(id, { order, parts: parts.map(bufferOf) });
-    const needed = new Set(this.wanted.map(idOf));
-    let tooMany = [...this.clips.values()].filter((clip) => clip.order.key === undefined).length - MOST;
-    for (const [old, clip] of this.clips) {
-      // The tones of a turn belong to one song. Bars may come again.
-      if (!needed.has(old) && (clip.order.key !== undefined || tooMany-- > 0)) this.clips.delete(old);
-    }
+    const kind = kindOf(order);
+    const same = [...this.clips].filter(([, clip]) => kindOf(clip.order) === kind);
+    let tooMany = same.length - MOST[kind];
+    for (const [old] of same) if (tooMany > 0 && !this.wanted.has(old)) (this.clips.delete(old), tooMany--);
   }
 }

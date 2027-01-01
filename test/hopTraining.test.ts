@@ -65,9 +65,10 @@ describe('Turn Tide on the page', () => {
     expect(hop().phase).toBe('play');
     await playToTheEnd(16);
     const { result } = game.hopRun.value!;
-    expect(result).toMatchObject({ streak: hop().longest, mistakes: 9, turns: {}, hop: { hits: hop().hits, solves: 0 } });
+    expect(result).toMatchObject({ streak: hop().longest, mistakes: 9, turns: {}, hop: { hits: hop().hits, solves: 0, perfect: hop().perfect, combo: hop().points.highest } });
     expect(result!.hop!.hits).toBeGreaterThan(8);
-    expect(result!.score).toBe(Math.floor(result!.time / 1000));
+    expect(result!.score).toBe(hop().points.total);
+    expect(result!.score).toBeGreaterThanOrEqual(hop().hits * 50);
     const tiles = Object.values(result!.hop!.slips).reduce(([count, wrong], [a, b]) => [count + a, wrong + b], [0, 0]);
     expect(tiles).toEqual([hop().hits + 9, 9]);
     const { Database } = await import('../src/data/db');
@@ -75,6 +76,38 @@ describe('Turn Tide on the page', () => {
     // The same after loading the page again.
     const { readGame } = await import('../src/data/records');
     expect(readGame(JSON.parse(JSON.stringify(result)))).toEqual(result);
+  });
+
+  it('saves a run that somebody ends, but not one without a right turn', async () => {
+    const { app, game, hop, sign, pass, steady } = await open('ended');
+    await sign('U', 2);
+    game.stopHop();
+    expect(game.hopRun.value).toBeNull();
+    expect(app.store.games.value).toEqual([]);
+    game.startHop();
+    await sign('U', 2);
+    await pass(12, steady());
+    const { total } = hop().points;
+    expect(total).toBeGreaterThan(0);
+    game.stopHop();
+    expect(hop().phase).toBe('over');
+    expect(game.hopRun.value!.result).toMatchObject({ score: total, mistakes: hop().mistakes });
+    expect(app.store.games.value).toEqual([game.hopRun.value!.result]);
+    // The same button leaves the result.
+    game.stopHop();
+    expect(game.hopRun.value).toBeNull();
+    expect(app.store.games.value).toHaveLength(1);
+  });
+
+  it('ends in a break with four turns of the back', async () => {
+    const { app, game, hop, sign, pass, steady } = await open('ended-by-cube');
+    await sign('U', 2);
+    await pass(12, steady());
+    const { total } = hop().points;
+    game.togglePause();
+    await sign('B', 4);
+    expect(hop().phase).toBe('over');
+    expect(app.store.games.value).toMatchObject([{ score: total }]);
   });
 
   it('learns how late the cube is, and remembers it', async () => {
@@ -151,7 +184,32 @@ describe('Turn Tide on the page', () => {
     expect(route.page.value).toBe('timer');
   });
 
-  it("doesn't save a run that was left, disconnected or handed over", async () => {
+  it('ends a run as "End" does when the cube disconnects, and says so', async () => {
+    const { app, game, hop, sign, pass, steady } = await open('cut');
+    await sign('U', 2);
+    await app.cube.cube.value!.disconnect();
+    // Nothing was hit yet, so there is nothing to keep.
+    expect(hop().phase).toBe('ready');
+    expect(app.store.games.value).toEqual([]);
+    await app.cube.connect();
+    await wait(100);
+    await sign('U', 2);
+    await pass(12, steady());
+    const { total } = hop().points;
+    expect(total).toBeGreaterThan(0);
+    await app.cube.cube.value!.disconnect();
+    expect(hop().phase).toBe('over');
+    expect(app.store.games.value).toMatchObject([{ score: total }]);
+    expect(game.hopRun.value!.cut).toBe('The cube disconnected, so the run ended here.');
+    // It stays until the next run, whatever the cube does.
+    await app.cube.connect();
+    await wait(2000);
+    expect([hop().phase, game.hopRun.value!.cut]).toEqual(['over', 'The cube disconnected, so the run ended here.']);
+    await sign('U', 2);
+    expect([hop().phase, game.hopRun.value!.cut]).toEqual(['play', '']);
+  });
+
+  it("doesn't save a run that was left or handed over", async () => {
     const { app, game, hop, sign, pass, steady, leave, show } = await open('gone');
     await sign('U', 2);
     await pass(10, steady());
@@ -162,14 +220,6 @@ describe('Turn Tide on the page', () => {
     await app.store.leaveGuest();
     await wait(10);
 
-    await sign('U', 2);
-    await pass(10, steady());
-    await app.cube.cube.value!.disconnect();
-    expect(hop().phase).toBe('ready');
-    expect(app.cube.notice.value).toContain('in the middle of your run');
-    await app.cube.connect();
-
-    await wait(100);
     await sign('U', 2);
     await pass(10, steady());
     leave();

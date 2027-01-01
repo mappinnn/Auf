@@ -3,7 +3,7 @@ import { formatTime } from '../timer/stats';
 import { RECENT } from '../train/insights';
 import { cleanTimes, layersOfKind } from './layers';
 import { trainLayers } from './drill';
-import { Figures, Hero, HowItWorks } from './pageParts';
+import { Figures, Hero } from './pageParts';
 import { Choice } from './parts';
 import { LayerChart } from './sessionReport';
 import { SetupMenu } from './setupMenu';
@@ -36,7 +36,7 @@ export function LastLayerPage() {
             <Figures
               list={[
                 { name: 'Best', value: formatTime(best) },
-                { name: 'Lately', value: formatTime(lately), note: clean > 1 ? `mean of ${Math.min(RECENT, clean)}` : undefined },
+                { name: 'Lately', value: formatTime(lately), note: clean > 1 ? `average of ${Math.min(RECENT, clean)}` : undefined },
                 { name: 'Solved', value: list.length, note: `${clean} from memory` },
               ]}
             />
@@ -44,13 +44,6 @@ export function LastLayerPage() {
           <LayerChart layers={list.slice(-SHOWN)} />
         </>
       )}
-      <HowItWorks>
-        <p>
-          You get a last layer on your cube or on the screen and solve it. The clock runs from the first turn until the cube is solved. A last layer counts for your best time if
-          every case was solved from memory.
-        </p>
-        <p>2-look has four short looks with 16 algorithms. Full has two looks with 78 algorithms.</p>
-      </HowItWorks>
     </main>
   );
 }

@@ -1,19 +1,22 @@
 import { computed, signal } from '@preact/signals';
+import type { AlgCase } from '../algs/library';
 import { connectCube, ConnectError } from '../bluetooth/connect';
 import type { CubeEvent, CubeSource } from '../bluetooth/source';
 import { FACES, sameHold, type Face, type Hold } from '../cube/geometry';
 import { applyTurn, SOLVED, type Facelets, type Turn } from '../cube/model';
-import type { Piece } from '../cube/pieces';
+import { CORNERS, EDGES, type Piece } from '../cube/pieces';
 import { checkHold, type Asked, type Holding } from '../cube/holdCheck';
 import { atFirst, HoldSensor, rather, turning, withTop, type Held, type Likely } from '../cube/holdSensor';
 import { isApart, type Quaternion } from '../cube/rotation';
 import { enterDemo, guest, leaveDemo, settings } from '../data/store';
 import { DemoCube } from '../demoCube';
 import { withEitherHand, type HeldWay } from '../train/grip';
+import { cubeSpeed } from '../timer/clockSpeed';
 import { asSeenBy } from '../train/setup';
 import type { Meaning, Seen } from '../train/signs';
 import { CubeView } from '../view/cubeView';
 import { play, prepareSounds } from './sound';
+import { words } from '../words';
 
 /** The connected cube, shared by all pages. */
 export const cube = signal<CubeSource | null>(null);
@@ -21,6 +24,10 @@ export const battery = signal<number | null>(null);
 export const connecting = signal(false);
 /** What happened to the connection, until the next turn. */
 export const notice = signal('');
+/** What was lost with the connection. It stays when the cube is back, until the next solve or round begins. */
+export const lost = signal('');
+/** The user has let go of the cube by hand, for example to use it with another app. */
+export const isReleased = signal(false);
 /** The cube's position. Changes with every turn. */
 export const facelets = signal<Facelets>(SOLVED);
 
@@ -50,6 +57,30 @@ solver.subscribe(() => {
   queueMicrotask(() => receiver?.handOver?.());
 });
 
+/** The page can't be seen, or only since a moment ago. A phone lets go of the cube then. */
+let isAway = document.hidden;
+/** The news of a lost connection may only arrive once the page is back. */
+const NEWS = 1500;
+let awayTimer: ReturnType<typeof setTimeout>;
+document.addEventListener('visibilitychange', () => {
+  clearTimeout(awayTimer);
+  if (document.hidden) isAway = true;
+  else awayTimer = setTimeout(() => (isAway = false), NEWS);
+});
+
+/** Whether the cube is gone because the user has left the app, and not because of the cube. */
+export const hasLeft = (): boolean => isAway && words.leavingEnds;
+
+/** Something under way is lost, because the cube is gone. */
+export function noteLost(what: 'solve' | 'round'): void {
+  // A demo that ends says nothing.
+  if (!notice.value) return;
+  lost.value = hasLeft()
+    ? `Your ${what} isn't saved, because you left Auf. To use another app at the same time, open both in split screen.`
+    : `The cube disconnected during your ${what}, so it isn't saved.`;
+  notice.value = `${lost.value} ${words.connectAgain}`;
+}
+
 export function receiveTurns(next: TurnReceiver): () => void {
   receiver = next;
   next.moved();
@@ -75,8 +106,18 @@ export function expectHold(hold: Hold): void {
 
 export const confirmHold = (hold: Hold) => liveView().view.confirmHold(hold);
 
-/** Fades everything on the picture except these pieces. Null shows all of them again. */
+/** Everything on the picture is grey except these pieces. Null shows all colours again. */
 export const highlight = (pieces: Piece[] | null) => liveView().view.highlight(pieces && pieces.map(({ faces }) => faces));
+
+/**
+ * Shows a case with what matters for it. The pieces of a pair can be at the back, where only one sticker shows, so the last
+ * layer is grey: nobody mixes them up. `highlight(null)` shows all colours again.
+ */
+export function lookAt({ stage }: AlgCase, { up }: Hold): void {
+  if (stage !== 'f2l') return highlight(null);
+  const below = [...EDGES, ...CORNERS].filter(({ faces }) => !faces.includes(up));
+  highlight(below);
+}
 
 /** The picture shows a case that the real cube doesn't have. */
 let isPretending = false;
@@ -143,7 +184,7 @@ const STILL = 300;
 export function holdingNow(asked: Asked, before: Holding | null): Holding | null {
   if (!cube.value) return null;
   // The demo cube turns along with the picture.
-  if (cube.value.isDemo) return { top: true, front: true, isLevel: false, seen: null };
+  if (cube.value.isDemo) return { top: true, front: true, seen: null };
   const moment = lastMoment(STILL);
   return moment.length ? checkHold(asked, moment, sensor, before) : null;
 }
@@ -271,6 +312,7 @@ function handleEvent(event: CubeEvent): void {
   switch (event.type) {
     case 'turn':
       notice.value = '';
+      cubeSpeed.note(event.cubeTime, event.hostTime);
       facelets.value = applyTurn(facelets.value, event.turn);
       if (!isPretending) liveView().view.turn(event.turn, facelets.value);
       receiver?.turn(event.turn, event.cubeTime, event.hostTime);
@@ -283,7 +325,7 @@ function handleEvent(event: CubeEvent): void {
       }
       break;
     case 'gyro':
-      noteRotation(event.quaternion);
+      if (!event.isRelative) noteRotation(event.quaternion);
       // A case on the screen stays as it is: only its turns count, not how the cube is held.
       if (settings.value.followRotation && !isPretending) liveView().view.followGyro(event.quaternion);
       break;
@@ -296,9 +338,9 @@ function handleEvent(event: CubeEvent): void {
         facelets.value = SOLVED;
         liveView().view.show(SOLVED);
       } else {
-        notice.value = 'The cube disconnected. Turn a side to wake it, then connect again.';
+        notice.value = isReleased.value ? words.released : `The cube disconnected. ${words.connectAgain}`;
         // Whoever is looking at something else has put it away.
-        if (!isLeaving && !document.hidden) play('lost');
+        if (!isReleased.value && !document.hidden) play('lost');
       }
       cube.value = null;
       battery.value = null;
@@ -313,15 +355,18 @@ function handleEvent(event: CubeEvent): void {
 
 function useCube(source: CubeSource): void {
   notice.value = '';
-  // Otherwise the turns of the real cube would count as demo times, and nothing would be saved.
-  if (!source.isDemo) leaveDemo();
+  if (!source.isDemo) {
+    isReleased.value = false;
+    // Otherwise the turns of the real cube would count as demo times, and nothing would be saved.
+    leaveDemo();
+  }
   if (cube.value instanceof DemoCube) cube.value.stop();
+  cubeSpeed.forget();
   facelets.value = source.facelets;
   forgetRotations();
   liveView().view.ignoreGyro();
   liveView().view.show(source.facelets);
   cube.value = source;
-  isLeaving = false;
   receiver?.moved();
   prepareSounds();
   void keepScreenOn();
@@ -329,7 +374,7 @@ function useCube(source: CubeSource): void {
 
 export async function connect(): Promise<void> {
   connecting.value = true;
-  notice.value = "Pick your cube in Chrome's list. If it's missing, turn a side to wake it.";
+  notice.value = words.pickCube;
   try {
     const source = await connectCube({
       onEvent: handleEvent,
@@ -354,10 +399,8 @@ export function startDemo(): void {
   useCube(new DemoCube(handleEvent));
 }
 
-/** Whether the user wants the cube to go. */
-let isLeaving = false;
 export function disconnect(): void {
-  isLeaving = true;
+  isReleased.value = cube.value?.isDemo === false;
   void cube.value?.disconnect();
 }
 

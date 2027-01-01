@@ -165,3 +165,78 @@ export function piano(key: number, long: number, volume = 0.8): Mono {
   release(data, long, tail);
   return fade(norm(data, volume));
 }
+
+/** A string whose first moment is only noise, so it speaks faster and brighter than the one above. */
+function wire(key: number, long: number, { ring = 3, dark = 0.25, place = 0.12, soft = 0.3 } = {}): Mono {
+  const f = hertz(key);
+  const data = silence(long);
+  const loss = clamp(dark * Math.sqrt(220 / f), 0.02, 0.5);
+  const back = 10 ** (-3 / (f * ring));
+  const size = Math.ceil(RATE / f) + 8;
+  const line = new Float32Array(size);
+  const delay = RATE / f - loss;
+  const whole = Math.floor(delay - 0.3);
+  const rest = (1 - delay + whole) / (1 + delay - whole);
+  const wave = Math.round(RATE / f);
+  const pick = new Float32Array(wave);
+  let smooth = 0;
+  for (let i = 0; i < wave; i++) pick[i] = smooth += (noise() - smooth) * (1 - soft);
+  const comb = Math.max(1, Math.round(wave * place));
+  let [last, before, after, at] = [0, 0, 0, 0];
+  for (let i = 0; i < data.length; i++) {
+    const x = line[(at - whole + size * 2) % size];
+    const low = (1 - loss) * x + loss * last;
+    last = x;
+    after = rest * low + before - rest * after;
+    before = low;
+    data[i] = (i < wave ? pick[i] : 0) - (i >= comb && i < wave + comb ? pick[i - comb] * 0.92 : 0) + after * back;
+    line[at] = data[i];
+    if (++at === size) at = 0;
+  }
+  return data;
+}
+
+/** Ends a sound after so many seconds, as a hand on the string does. */
+function stop(data: Mono, long: number): Mono {
+  const from = count(long);
+  for (let i = from; i < data.length; i++) data[i] *= 1 - (i - from) / (data.length - from);
+  return fade(data, 0.006);
+}
+
+/** Three strings over a skin like a drum's. The lowest one touches the wood on purpose, and that is the buzz. A hard slap also hits the skin. */
+export function shamisen(key: number, long: number, { slap = 1 } = {}): Mono {
+  const data = norm(wire(key, long + 0.04, { ring: 1, dark: 0.22, place: 0.07, soft: 0.08 }));
+  const [buzz, skin, wood, teeth, hit, click, floor, top] = [new Filter(1900, 0.7), new Filter(420, 1.6), new Filter(880, 1.8), new Filter(2700, 1), new Filter(540, 1.3), new Filter(3200, 0.9), new Filter(170, 0.7), new Filter(9500, 0.7)];
+  for (let i = 0; i < data.length; i++) {
+    const t = i / RATE;
+    const x = data[i];
+    const rattle = buzz.high(Math.tanh(x * 14)) * 0.34 * Math.min(1, t * 90) * Math.exp(-t * 3.2);
+    const body = teeth.peak(wood.peak(skin.peak(x + rattle, 2.1), 1.9), 1.7);
+    const n = noise();
+    data[i] = top.low(floor.high(body + (hit.band(n) * 2.6 * Math.exp(-t * 62) + click.band(n) * 1.3 * Math.exp(-t * 210)) * slap));
+  }
+  return norm(stop(shape(data, 1.5), long), 0.85);
+}
+
+/** A harp, or whatever hangs in a window and sounds like one. */
+export function harp(key: number, long: number): Mono {
+  const data = norm(wire(key, long + 0.1, { ring: 2.8, dark: 0.34, place: 0.42, soft: 0.72 }));
+  filter(data, 'high', 120);
+  filter(data, 'peak', 420, 1, 1.4);
+  return norm(stop(data, long), 0.8);
+}
+
+/** Picked close to the bridge, with a little dirt. */
+export function pickBass(key: number, long: number, dirt = 0.8): Mono {
+  const data = wire(key, long + 0.03, { ring: 3, dark: 0.26, place: 0.09, soft: 0.2 });
+  const high = Float32Array.from(data);
+  const [low, middle, top, floor] = [new Filter(320, 0.8), new Filter(900, 0.8), new Filter(3800, 0.8), new Filter(180)];
+  let phase = 0;
+  for (let i = 0; i < data.length; i++) {
+    const t = i / RATE;
+    phase += hertz(key) / RATE;
+    const dirty = top.low(Math.tanh(middle.peak(floor.high(high[i]), 2.4) * 7)) * 0.42 * dirt;
+    data[i] = (Math.tanh(low.low(data[i]) * 2.4) * 0.8 + Math.sin(TAU * phase) * 0.55 * Math.min(1, t / 0.004) + dirty) * Math.min(1, (long + 0.03 - t) / 0.025);
+  }
+  return norm(fade(filter(data, 'high', 30)), 0.9);
+}

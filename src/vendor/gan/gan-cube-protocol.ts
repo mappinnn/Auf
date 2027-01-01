@@ -183,6 +183,9 @@ interface GanProtocolDriver {
     handleStateEvent(conn: GanCubeRawConnection, eventMessage: Uint8Array): Promise<GanCubeEvent[]>;
 }
 
+/** So many moves may wait for a lost one before the connection is given up. */
+const MAX_WAITING_MOVES = 64;
+
 /** Calculate sum of all numbers in array */
 const sum: (arr: Array<number>) => number = arr => arr.reduce((a, v) => a + v, 0);
 
@@ -596,7 +599,7 @@ class GanGen3ProtocolDriver implements GanProtocolDriver {
             }
         }
         // Probably something went wrong and buffer is no longer evicted, so forcibly disconnect the cube
-        if (conn && this.moveBuffer.length > 16) {
+        if (conn && this.moveBuffer.length > MAX_WAITING_MOVES) {
             conn.disconnect();
         }
         return evictedEvents;
@@ -910,7 +913,7 @@ class GanGen4ProtocolDriver implements GanProtocolDriver {
             }
         }
         // Probably something went wrong and buffer is no longer evicted, so forcibly disconnect the cube
-        if (conn && this.moveBuffer.length > 16) {
+        if (conn && this.moveBuffer.length > MAX_WAITING_MOVES) {
             conn.disconnect();
         }
         return evictedEvents;

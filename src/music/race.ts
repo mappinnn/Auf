@@ -2,7 +2,7 @@ import { Sheet } from './sheet';
 import type { RaceSong } from './song';
 import { RACE_SONGS } from './songs';
 import { Stage } from './stage';
-import type { Order, Studio } from './studio';
+import type { BarOrder, Studio } from './studio';
 
 /** How much slower and faster than written a song may get to end in time. */
 const SLOWEST = 0.95;
@@ -85,7 +85,7 @@ export class RaceMusic {
   }
 
   /** What a round needs first. It is made before the round begins. */
-  static opening(song: RaceSong): Order[] {
+  static opening(song: RaceSong): BarOrder[] {
     return [0, 1, 2, song.end, 3].map((bar) => ({ song: song.id, bar, pace: 1 }));
   }
 
@@ -123,13 +123,13 @@ export class RaceMusic {
   }
 
   /** A bar that is there already, if there is one. */
-  private ready({ bar, pace }: Step, near: number): Order {
+  private ready({ bar, pace }: Step, near: number): BarOrder {
     const order = { song: this.song.id, bar, pace: rounded(pace) };
-    return this.studio.near(order, near)?.order ?? order;
+    return this.studio.near(order, near) ?? order;
   }
 
-  private coming(left: number): Order[] {
-    const orders: Order[] = [];
+  private coming(left: number): BarOrder[] {
+    const orders: BarOrder[] = [];
     let next = this.bar;
     for (let i = 0; i < READY && left > 0; i++) {
       const step = goOn(this.sheet, next, left);

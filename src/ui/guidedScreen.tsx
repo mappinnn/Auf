@@ -2,20 +2,22 @@ import { useEffect } from 'preact/hooks';
 import { caseById } from '../algs/library';
 import { OPPOSITE, type Hold } from '../cube/geometry';
 import type { Asked } from '../cube/holdCheck';
-import { SOLVED, type Turn } from '../cube/model';
+import { explainLetters } from '../cube/letters';
+import { formatTurn, SOLVED, type Turn } from '../cube/model';
 import { colorsAt, CORNERS, EDGES } from '../cube/pieces';
 import type { GuidedSolve, GuidedStep } from '../data/records';
-import { changeSettings, guided, removeGuided, settings } from '../data/store';
+import { changeSettings, guided, settings } from '../data/store';
 import type { Plan } from '../guide/course';
 import { holdFor } from '../guide/pairs';
 import { stepsFor, type GuideStepId } from '../guide/steps';
 import { goalOf, hintFor, STEP_NAMES } from '../guide/words';
+import { asSeenBy } from '../train/setup';
 import { COLOR_NAMES } from '../view/colors';
 import { CasePicture, CubePicture } from './casePicture';
-import { trainingHold } from '../train/hold';
 import { cube, facelets, notice, playDemo, receiveTurns } from './cube';
 import { trainCases } from './drill';
 import { NoCube, SignButton } from './drillScreen';
+import { needsLetters } from './facts';
 import {
   aloneIn,
   endGuided,
@@ -33,13 +35,12 @@ import {
   watchCourse,
 } from './guided';
 import { HeldCube, HoldNote } from './holdHint';
-import { isHeld } from './holding';
-import { Figures, Hero, HowItWorks } from './pageParts';
-import { Choice, Icon, leaveButton, tell, useKeys } from './parts';
-import { count, formatDate, percent } from './text';
+import { Hero } from './pageParts';
+import { Choice, Icon, leaveButton, useKeys } from './parts';
+import { count, formatDate } from './text';
 import { SCRAMBLE_HOLD } from './timer';
-import { PairPicture, PartPicture } from './trainPictures';
-import { AlgSteps, describeTurn, isAtStart, TurnStrip, UndoHint } from './turns';
+import { PairPicture } from './trainPictures';
+import { AlgSteps, describeTurn, Letters, isAtStart, TurnStrip } from './turns';
 
 /** One whole solve, step by step and without a clock. */
 export function GuidedScreen() {
@@ -89,7 +90,7 @@ function askedHold(): Asked | null {
   return steps.length || hasTurned ? null : { up: OPPOSITE[cross], front: null };
 }
 
-const inFront = (hold: Hold) => `Hold the cube with ${COLOR_NAMES[OPPOSITE[hold.up]]} at the bottom and ${COLOR_NAMES[hold.front]} in front`;
+const inFront = (hold: Hold) => `Hold the cube with ${COLOR_NAMES[hold.up]} on top and ${COLOR_NAMES[hold.front]} in front`;
 
 function Task() {
   const course = watchCourse();
@@ -97,18 +98,14 @@ function Task() {
   const run = guidedRun.value!;
   if (run.result) return <Result solve={run.result} />;
   if (phase === 'scramble' && scramble) {
-    const { fix, halfway, next: at, turns } = scramble;
+    const { fix, next: at, turns } = scramble;
     return (
       <section class="strip">
         <h1>Scramble the cube</h1>
         <TurnStrip tracker={scramble} hold={SCRAMBLE_HOLD} label="Scramble" />
-        <p class={`strip-note ${fix.length ? 'warn' : ''}`} role="status">
-          {fix.length ? (
-            <UndoHint fix={fix} hold={SCRAMBLE_HOLD} then="then go on with the scramble." />
-          ) : halfway ? (
-            'One more quarter turn of the same side.'
-          ) : at > 0 ? (
-            `${describeTurn(turns[at], SCRAMBLE_HOLD)}.`
+        <p class="strip-note" role="status">
+          {fix.length || at > 0 ? (
+            `${describeTurn(fix[0] ?? turns[at], SCRAMBLE_HOLD)}.`
           ) : (
             <HoldNote {...SCRAMBLE_HOLD}>{describeTurn(turns[0], SCRAMBLE_HOLD)}.</HoldNote>
           )}
@@ -139,7 +136,7 @@ function Task() {
     return (
       <section class="strip">
         <p class="strip-note" role="status">
-          Looking for the way back
+          Looking for the turns back
         </p>
       </section>
     );
@@ -158,7 +155,7 @@ function Task() {
       <section class="strip">
         <h1>{step && goalOf(step, pair, cross)}</h1>
         <p class="strip-note">
-          {steps.length === 0 && !course.hasTurned && !isHeld.value ? `Turn the cube over so that ${COLOR_NAMES[cross]} is at the bottom. ` : ''}Take your time. There is no clock.
+          {steps.length === 0 && !course.hasTurned ? `Turn the cube over so that ${COLOR_NAMES[cross]} is at the bottom. ` : ''}Take your time. There is no clock.
         </p>
       </section>
     );
@@ -185,18 +182,19 @@ function Look({ plan }: { plan: Plan }) {
 function Turns({ plan }: { plan: Plan }) {
   const course = watchCourse();
   const { title } = hintFor(plan, course.facelets, course.cross);
+  const isWordy = needsLetters(guided.value.length);
   if (!('guide' in plan)) {
+    const next = plan.tracker.turns[plan.tracker.next];
+    const inWords = isWordy && next && `${describeTurn(next, course.hold)}.`;
     return (
       <section class="strip">
         <h1>{title}</h1>
-        <TurnStrip tracker={plan.tracker} hold={course.hold} label="Shortest way to the cross" />
+        <TurnStrip tracker={plan.tracker} hold={course.hold} label="Shortest solution of the cross" />
         <p class="strip-note">
           {course.hasTurned ? (
-            'Any other way is fine as well. The turns follow your cube.'
+            inWords || 'Any other solution is fine as well. The turns follow your cube.'
           ) : (
-            <HoldNote {...course.hold} how={`${inFront(course.hold)}.`}>
-              Turn along.
-            </HoldNote>
+            <HoldNote {...course.hold}>{inWords}</HoldNote>
           )}
         </p>
       </section>
@@ -223,15 +221,13 @@ function Turns({ plan }: { plan: Plan }) {
             </div>
           ))}
         </div>
-        <p class={`strip-note ${fix.length ? 'warn' : ''}`} role="status">
-          {fix.length ? (
-            <UndoHint fix={fix} hold={guide.currentHold} then="then go on." />
-          ) : guide.done ? (
-            `${inFront(guide.currentHold)}.`
+        <p class="strip-note" role="status">
+          {fix.length && isWordy ? (
+            explainLetters([formatTurn(asSeenBy(guide.currentHold, fix[0]))])
+          ) : fix.length || guide.done ? (
+            isWordy ? <Letters steps={steps} /> : `${inFront(guide.currentHold)}.`
           ) : (
-            <HoldNote {...guide.hold} how={`${inFront(guide.hold)}.`}>
-              Turn along.
-            </HoldNote>
+            <HoldNote {...guide.hold}>{isWordy && <Letters steps={steps} />}</HoldNote>
           )}
         </p>
       </div>
@@ -256,8 +252,8 @@ function Below() {
   if (!cube.value) return <>Your solve goes on with the same cube.</>;
   if (result) return <>Turn the top halfway round for the next one.</>;
   if (phase !== 'solve' || !step || plan?.kind === 'back') return null;
-  if (level === 0) return <>Stuck? Turn any side all the way round, and the app shows you where to look.</>;
-  if (level === 1) return <>Do it your way. For the turns, turn any side all the way round once more.</>;
+  if (level === 0) return <>Stuck? Turn the left side all the way round, and the app shows you where to look.</>;
+  if (level === 1) return <>Do it your way. To see the turns, turn the left side all the way round.</>;
   return null;
 }
 
@@ -310,7 +306,7 @@ function AfterSolve() {
       </SignButton>
       {cases.length > 0 && (
         <button type="button" onClick={() => trainCases(cases, 'From your guided solve')}>
-          Train the {cases.length === 1 ? 'case' : `${cases.length} cases`} you needed turns for
+          Train {cases.length === 1 ? 'this case' : `these ${cases.length} cases`}
         </button>
       )}
       <SignButton sign="B4" onClick={endGuided}>
@@ -331,7 +327,7 @@ function Result({ solve }: { solve: GuidedSolve }) {
   return (
     <section class="strip result">
       <h1>
-        <Icon name="check" /> {alone === own.length ? 'Solved, all on your own' : alone > 0 ? `Solved, with ${alone} of ${count(own.length, 'step')} on your own` : 'Solved, one step after the other'}
+        <Icon name="check" /> {alone === own.length ? 'Solved, all on your own' : alone > 0 ? `Solved, with ${alone} of ${count(own.length, 'step')} on your own` : 'Solved with help'}
       </h1>
       <ol class="help-row" aria-label="How much help each step had">
         {solve.steps.map((step, i) => (
@@ -341,25 +337,21 @@ function Result({ solve }: { solve: GuidedSolve }) {
           </li>
         ))}
       </ol>
-      <p class="strip-note">
-        {easier ? (
-          <>
-            {guide === 'turns' ? 'Next time, try it with a hint first instead of the turns.' : 'The hints were enough for you. Try it without them.'}{' '}
-            <button type="button" class="link" onClick={() => setHelp(easier)}>
-              {easier === 'look' ? 'Only show where to look' : 'Only help when I ask'}
-            </button>
-          </>
-        ) : before ? (
-          `Last time it was ${aloneIn(before)} of ${realSteps(before).length}.`
-        ) : (
-          'This is where you can see from now on how much you do on your own.'
-        )}
-      </p>
+      {easier ? (
+        <p class="strip-note">
+          {guide === 'turns' ? 'Next time, try it with a hint first instead of the turns.' : 'The hints were enough for you. Try it without them.'}{' '}
+          <button type="button" class="link" onClick={() => setHelp(easier)}>
+            {easier === 'look' ? 'Only show where to look' : 'Only help when I ask'}
+          </button>
+        </p>
+      ) : (
+        before && <p class="strip-note">{`Last time it was ${aloneIn(before)} of ${realSteps(before).length}.`}</p>
+      )}
     </section>
   );
 }
 
-const HELP_WORDS = ['On your own', 'With a hint', 'With the turns'];
+const HELP_WORDS = ['On your own', 'With a hint', 'Turns shown'];
 const describeStep = ({ help, turns }: GuidedStep) => (turns === 0 ? 'Done already' : HELP_WORDS[help]);
 
 /** A sticker that is full when a step was done alone. */
@@ -431,7 +423,7 @@ export function GuidedPage() {
   return (
     <main class="page">
       <Hero
-        text="The way from layer by layer to pairs, on your own cube and without a clock."
+        text="Learn to solve with pairs, step by step. No clock."
         picture={<PairPicture />}
         start={
           <button type="button" class="primary big" onClick={() => startGuided()}>
@@ -443,16 +435,12 @@ export function GuidedPage() {
         <section class="help-choice">
           <h2>Last layer</h2>
           <Choice label="How to finish the last layer" value={layer} options={[['two', '2-look'], ['full', 'Full']]} onChange={(value) => changeSettings({ layer: value })} />
-          <p class="muted">
-            {layer === 'two' ? 'Four short looks with the 16 algorithms of 2-look OLL and PLL.' : 'Two looks with all 78 algorithms of full OLL and PLL.'}
-          </p>
         </section>
       </Hero>
-      {guided.value.length > 0 && <Standing />}
       {cases.length > 0 && (
         <section class="panel">
           <header>
-            <h2>What you needed the turns for</h2>
+            <h2>Cases you looked up</h2>
             <button type="button" onClick={() => trainCases(cases, 'From your guided solves')}>
               Train {cases.length === 1 ? 'this case' : `these ${cases.length}`}
             </button>
@@ -468,59 +456,7 @@ export function GuidedPage() {
         </section>
       )}
       {guided.value.length > 0 && <History />}
-      <TheWay />
-      <HowItWorks>
-        <p>The app follows your cube, knows which pair is the easiest one next, and lights up its pieces. These solves don't count in your times.</p>
-      </HowItWorks>
     </main>
-  );
-}
-
-const sum = (list: number[]) => list.reduce((a, b) => a + b, 0);
-
-/** How much works without help lately. */
-function Standing() {
-  const list = guided.value.slice(-SHOWN);
-  const [alone, all] = [sum(list.map(aloneIn)), sum(list.map((solve) => realSteps(solve).length))];
-  return (
-    <section class="panel">
-      <Figures
-        list={[
-          { name: 'Guided solves', value: guided.value.length },
-          { name: 'Steps on your own', value: percent(alone, all), note: list.length > 1 ? `in your last ${list.length}` : undefined },
-          { name: 'In the last one', value: `${aloneIn(list.at(-1)!)} of ${realSteps(list.at(-1)!).length}` },
-        ]}
-      />
-    </section>
-  );
-}
-
-/** The four parts of a solve with pairs, as far as the cube is done after each. */
-function TheWay() {
-  const { cross, layer } = settings.value;
-  const top = COLOR_NAMES[trainingHold(cross).up];
-  const looks = layer === 'two' ? 'two short looks' : 'one look';
-  const parts = [
-    { part: 'cross', name: 'Cross', about: 'As you know it, but planned before the first turn.' },
-    { part: 'pairs', name: 'Four pairs', about: 'A corner and the edge above it go in together. This replaces the corners and the middle layer.' },
-    { part: 'oll', name: 'OLL', about: `The whole top turns ${top}, in ${looks}.` },
-    { part: 'pll', name: 'PLL', about: `The pieces on top change places, in ${looks}.` },
-  ] as const;
-  return (
-    <section class="panel">
-      <h2>What changes from layer by layer</h2>
-      <ol class="the-way">
-        {parts.map(({ part, name, about }) => (
-          <li key={part}>
-            <PartPicture part={part} size={92} />
-            <div>
-              <b>{name}</b>
-              <p class="muted">{about}</p>
-            </div>
-          </li>
-        ))}
-      </ol>
-    </section>
   );
 }
 
@@ -552,7 +488,6 @@ function History() {
                 </th>
               ))}
               <th scope="col">On your own</th>
-              <th />
             </tr>
           </thead>
           <tbody>
@@ -564,11 +499,6 @@ function History() {
                 ))}
                 <td>
                   <b>{aloneIn(solve)}</b> of {realSteps(solve).length}
-                </td>
-                <td>
-                  <button type="button" class="quiet" aria-label="Delete this guided solve" onClick={() => tell('Guided solve deleted.', removeGuided(solve.id))}>
-                    <Icon name="close" />
-                  </button>
                 </td>
               </tr>
             ))}

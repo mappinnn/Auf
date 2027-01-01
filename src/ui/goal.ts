@@ -8,12 +8,14 @@ import { axisTime } from './text';
 
 /** How far the goal is, and what brings the user closer. */
 
-/** "1:31" or "45 s". Nobody thinks about their goal in hundredths. */
+/** "1:31" or "45s". Nobody thinks about their goal in hundredths. */
 export const roundTime = (ms: number): string => axisTime(Math.round(ms / 1000) * 1000, 1000);
 /** From this goal on, every tenth counts. */
 const FAST_GOAL = 20_000;
 export const countsTenths = (goal = settings.value.goal): boolean => goal <= FAST_GOAL;
-/** A time that was measured, as exact as it matters for the goal: "45 s", or "8.7 s" for a fast one. */
+/** What a piece of advice could save, in seconds. Little savings need a digit more. */
+export const inSaves = (ms: number): string => (ms < 1000 || countsTenths() ? (ms / 1000).toFixed(1) : String(Math.round(ms / 1000)));
+/** A time that was measured, as exact as it matters for the goal: "45s", or "8.7s" for a fast one. */
 export const measured = (ms: number): string => (countsTenths() ? axisTime(Math.round(ms / 100) * 100, 100) : roundTime(ms));
 /** Seconds that are still missing. */
 export const secondsLeft = (time: number, goal: number): number =>

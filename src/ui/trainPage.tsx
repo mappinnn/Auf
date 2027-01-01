@@ -3,18 +3,19 @@ import { caseById, SETS } from '../algs/library';
 import { LEVELS } from '../cross/levels';
 import { attemptsByCase } from '../data/cases';
 import { guided, settings } from '../data/store';
+import { DAILY } from '../tactics/rating';
 import type { Exercise } from '../timer/coach';
 import { formatTime } from '../timer/stats';
 import { trainingNow } from './asides';
 import { CasePicture } from './casePicture';
 import { exerciseName, openCases, startExercise } from './coach';
 import { level } from './cross';
-import { analysed, plan } from './goal';
+import { analysed, inSaves, plan } from './goal';
 import { cleanTimes, layersOfKind } from './layers';
 import { PageHead } from './pageParts';
 import { Icon } from './parts';
 import { follow, NAMES, type Page } from './route';
-import { leftToday } from './tactics';
+import { leftToday, triesToday } from './tactics';
 import { LayerPicture, PairPicture, PartPicture, PuzzlePicture } from './trainPictures';
 import { count, listOf } from './text';
 
@@ -33,13 +34,13 @@ export function TrainPage() {
         <Card to="train/last-layer" text="OLL and PLL in one go" state={describeLayers()}>
           <LayerPicture size={132} />
         </Card>
-        <Card to="train/cross" text="Plan it, then solve it" state={`Step ${level.value + 1} of ${LEVELS.length}`}>
+        <Card to="train/cross" text="Plan it, then solve it" state={`Level ${level.value + 1} of ${LEVELS.length}`}>
           <PartPicture part="cross" size={132} />
         </Card>
         <Card to="train/guided" text="Learn to solve with pairs" state={guided.value.length ? `${count(guided.value.length, 'solve')} so far` : 'Not tried yet'}>
           <PairPicture size={132} />
         </Card>
-        <Card to="train/puzzles" text="Train your eyes, a few every day" state={leftToday.value ? `${leftToday.value} left today` : 'Done for today'}>
+        <Card to="train/puzzles" text="Train your eyes, a few every day" state={leftToday.value ? `${triesToday.value.length} of ${DAILY} today` : 'Done for today'}>
           <PuzzlePicture size={132} />
         </Card>
       </ul>
@@ -94,26 +95,27 @@ function Suggestion() {
       </section>
     );
   }
-  const item = plan.value.find(({ advice }) => advice.exercise.kind !== 'replay');
+  const [item] = plan.value;
   if (!item) return null;
   const { advice, saves, from } = item;
+  const exercise = advice.training ?? advice.exercise;
   return (
     <section class="panel lead">
       <div class="lead-pictures" aria-hidden="true">
-        <Pictures exercise={advice.exercise} />
+        <Pictures exercise={exercise} />
       </div>
       <div>
         <h2>{advice.title}</h2>
         <p>
-          {describeCases(advice.exercise)}About {Math.round(saves / 1000)} s faster per solve.
+          {describeCases(exercise)}About {inSaves(saves)}s faster per solve.
         </p>
       </div>
       <div class="actions">
         <a class="button on-wide" href="#progress/goal">
           Whole plan
         </a>
-        <button type="button" class="primary" onClick={() => startExercise(advice.exercise, analysed.value[from].solve)}>
-          {exerciseName(advice.exercise)}
+        <button type="button" class="primary" onClick={() => startExercise(exercise, analysed.value[from].solve)}>
+          {exerciseName(exercise)}
         </button>
       </div>
     </section>
@@ -132,6 +134,7 @@ function describeCases(exercise: Exercise): string {
 function Pictures({ exercise }: { exercise: Exercise }) {
   if (exercise.kind === 'cross') return <PartPicture part="cross" size={76} />;
   if (exercise.kind === 'layers') return <LayerPicture size={76} />;
+  if (exercise.kind === 'guided') return <PairPicture size={76} />;
   const ids = exercise.kind === 'cases' ? exercise.ids : exercise.kind === 'set' ? openCases(exercise.set) : [];
   return ids.slice(0, PICTURES).map((id) => <CasePicture key={id} item={caseById(id)!} size={64} />);
 }

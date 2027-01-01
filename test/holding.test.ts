@@ -85,10 +85,10 @@ it('says nothing without a sensor, and is always ready with the demo cube', asyn
 it('believes the user who resets the view', async () => {
   const { holding, take, ask } = await open('reset');
   ask(SCRAMBLE);
-  await take(SCRAMBLE, 0);
-  expect(holding.holding.value).toMatchObject({ top: true, front: false, isLevel: true });
+  await take({ up: 'U', front: 'R' });
+  expect(holding.holding.value).toMatchObject({ top: true, front: false });
   holding.resetView();
-  await take(SCRAMBLE, 0);
+  await take({ up: 'U', front: 'R' });
   expect(holding.isHeld.value).toBe(true);
 });
 

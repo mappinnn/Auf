@@ -1,9 +1,11 @@
+import { effect } from '@preact/signals';
 import * as THREE from 'three';
 import { fromSensor, type Quaternion } from '../cube/rotation';
 import { FACELETS, FACES, NORMAL, type Face, type Hold } from '../cube/geometry';
 import { SOLVED, type Facelets, type Turn } from '../cube/model';
-import { FACE_COLORS } from './colors';
+import { faceColors } from './colors';
 import { Outline } from './outline';
+import { Rest } from './rest';
 
 const TURN_MS = 110;
 /** Enough of an angle to see the top and the right side besides the front. */
@@ -12,10 +14,15 @@ const FIELD_OF_VIEW = 26;
 const DISTANCE = 12.4;
 /** The gyro may drift this far before a position known for sure corrects it. */
 const DRIFT = 40;
+/** So many pixels make a touch a swipe. */
+const SWIPE = 14;
 
-/** Pieces that don't matter at the moment fade towards this grey. */
-const FADED = new THREE.Color('#7d8488');
-const FADE = 0.8;
+/** Pieces that don't matter at the moment are grey, without any hint of their colours. */
+const GREY = '#7d8488';
+
+/** One for each side. The view gives them their colours. */
+const paints = () =>
+  Object.fromEntries(FACES.map((face) => [face, new THREE.MeshLambertMaterial({ fog: false })])) as Record<Face, THREE.MeshLambertMaterial>;
 
 /** The colours of a piece, whatever way round it is. */
 const pieceKey = (colors: string[]) => [...colors].sort().join('');
@@ -45,8 +52,10 @@ export function roundedSquare(size: number, radius: number): THREE.ShapeGeometry
   return new THREE.ShapeGeometry(shape, 6);
 }
 
-/** Something around the cube that never stands still. */
+/** Something around the cube that keeps moving. */
 export interface Backdrop {
+  /** Somebody plays in it. If not, it may stand still after a while. */
+  readonly isBusy: boolean;
   readonly group: THREE.Object3D;
   readonly fog: THREE.Fog;
   /** Goes on by so many seconds. It also tells where the cube and the camera are. */
@@ -55,6 +64,8 @@ export interface Backdrop {
 }
 /** After a break, a backdrop doesn't jump ahead. */
 const LONGEST_STEP = 0.05;
+/** A turn of the whole cube that wakes a backdrop up, in radians. */
+const MOVED = 0.09;
 
 interface Animation {
   pivot: THREE.Group;
@@ -76,8 +87,9 @@ export class CubeView {
   private readonly cube = new THREE.Group();
   private readonly pieces: THREE.Group[] = [];
   private readonly stickers: THREE.Mesh[] = [];
-  private readonly materials: Record<string, THREE.Material>;
-  private readonly faded: Record<string, THREE.Material>;
+  private readonly materials = paints();
+  private readonly stopPainting: () => void;
+  private readonly grey = new THREE.MeshLambertMaterial({ color: GREY, fog: false });
   /** The pieces to look at, by their colours. Null if all of them matter. */
   private lit: Set<string> | null = null;
   private shown: Facelets = SOLVED;
@@ -86,6 +98,11 @@ export class CubeView {
   private animation: Animation | null = null;
   private backdrop: Backdrop | null = null;
   private tickedAt = 0;
+  private readonly rest = new Rest();
+  /** Something else than the backdrop has changed since the last picture. */
+  private isStale = false;
+  /** Where the cube was when it last moved for real. A cube on the table also reports its rotation all the time. */
+  private readonly lay = new THREE.Quaternion();
   private readonly orientation = new THREE.Quaternion();
   /** How the cube is supposed to be held. */
   private hold = new THREE.Quaternion();
@@ -96,14 +113,10 @@ export class CubeView {
   private frame = 0;
   private readonly ring = new Outline();
   private ringAt = 0;
+  /** Lets fingers turn layers: a swipe over a sticker calls this, one beside the cube still turns the view. */
+  onSwipe: ((turn: Turn) => void) | null = null;
 
   constructor(private readonly host: HTMLElement) {
-    this.materials = Object.fromEntries(
-      FACES.map((face) => [face, new THREE.MeshLambertMaterial({ color: FACE_COLORS[face], fog: false })]),
-    );
-    this.faded = Object.fromEntries(
-      FACES.map((face) => [face, new THREE.MeshLambertMaterial({ color: new THREE.Color(FACE_COLORS[face]).lerp(FADED, FADE) })]),
-    );
     this.build();
     this.cube.add(this.ring.group);
     this.resetOrientation();
@@ -120,6 +133,10 @@ export class CubeView {
     this.resizing.observe(host);
     this.enableDragging();
     this.show(SOLVED);
+    this.stopPainting = effect(() => {
+      for (const face of FACES) this.materials[face].color.set(faceColors.value[face]);
+      this.draw();
+    });
   }
 
   /** Shows a position without animation. */
@@ -129,7 +146,7 @@ export class CubeView {
     this.paint();
   }
 
-  /** Fades everything except these pieces and the centres. Each is given by its colours. */
+  /** Only these pieces and the centres keep their full colour. Each is given by its colours. */
   highlight(pieces: Face[][] | null): void {
     const next = pieces && new Set(pieces.map(pieceKey));
     if (next === this.lit || (next && this.lit && pieceKey([...next]) === pieceKey([...this.lit]))) return;
@@ -142,7 +159,7 @@ export class CubeView {
     const { shown, lit } = this;
     this.stickers.forEach((sticker, i) => {
       const isLit = !lit || TOGETHER[i].length === 1 || lit.has(pieceKey(TOGETHER[i].map((at) => shown[at])));
-      sticker.material = (isLit ? this.materials : this.faded)[shown[i]];
+      sticker.material = isLit ? this.materials[shown[i] as Face] : this.grey;
     });
     this.draw();
   }
@@ -171,7 +188,7 @@ export class CubeView {
     this.draw();
   }
 
-  /** Puts a line of light around the cube, or takes it away again. */
+  /** Puts a glow around the cube, or takes it away again. */
   outline(isOn: boolean): void {
     this.ring.show(isOn, new THREE.Color(getComputedStyle(this.host).getPropertyValue('--held').trim() || '#4bd388'));
     this.ringAt = performance.now();
@@ -208,6 +225,8 @@ export class CubeView {
     this.reading = new THREE.Quaternion(x, y, z, w).normalize();
     this.gyroToViewer ??= this.hold.clone().multiply(this.reading.clone().invert());
     this.orientation.copy(TILT).multiply(this.gyroToViewer).multiply(this.reading);
+    if (this.orientation.angleTo(this.lay) < MOVED) return this.ask();
+    this.lay.copy(this.orientation);
     this.draw();
   }
 
@@ -248,6 +267,7 @@ export class CubeView {
 
   dispose(): void {
     cancelAnimationFrame(this.frame);
+    this.stopPainting();
     this.resizing.disconnect();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
@@ -287,6 +307,12 @@ export class CubeView {
     this.animation = null;
   }
 
+  /** Everything is where it belongs, without a movement. */
+  private settle(): void {
+    if (this.animation) this.show(this.animation.next);
+    this.cube.quaternion.copy(this.orientation);
+  }
+
   private resize(): void {
     const { clientWidth: width, clientHeight: height } = this.host;
     if (!width || !height) return;
@@ -297,13 +323,26 @@ export class CubeView {
     this.draw();
   }
 
-  /** Renders only while something moves, so an idle page uses no power. A backdrop always moves. */
+  /** Renders only while something moves, so an idle page uses no power. */
   private draw(): void {
+    this.isStale = true;
+    this.ask();
+  }
+
+  private ask(): void {
     this.frame ||= requestAnimationFrame(this.render);
   }
 
   private readonly render = () => {
     this.frame = 0;
+    // Another page is open, or a game with its own cube. The picture is drawn again as soon as it comes back.
+    if (!this.host.isConnected) return this.settle();
+    if (this.isStale) this.rest.stir();
+    this.isStale = false;
+    if (this.backdrop) {
+      this.frame = requestAnimationFrame(this.render);
+      if (!this.rest.wants(this.backdrop.isBusy ? 'plays' : 'waits')) return;
+    }
     if (this.animation) {
       const { pivot, axis, angle, start, next } = this.animation;
       const progress = Math.min((performance.now() - start) / TURN_MS, 1);
@@ -313,7 +352,7 @@ export class CubeView {
     }
     if (this.cube.quaternion.angleTo(this.orientation) > 0.002) {
       this.cube.quaternion.slerp(this.orientation, 0.35);
-      this.draw();
+      this.ask();
     }
     const at = performance.now();
     if (this.ring.tick(Math.min((at - this.ringAt) / 1000, LONGEST_STEP), this.reducedMotion.matches)) this.draw();
@@ -323,16 +362,33 @@ export class CubeView {
       const { clientWidth: width, clientHeight: height } = this.host;
       if (width && height) this.backdrop.tick(Math.min((now - this.tickedAt) / 1000, LONGEST_STEP), this.camera, this.cube, { width, height });
       this.tickedAt = now;
-      this.draw();
     }
     this.renderer.render(this.scene, this.camera);
   };
 
   private enableDragging(): void {
     const canvas = this.renderer.domElement;
-    canvas.addEventListener('pointerdown', (event) => canvas.setPointerCapture(event.pointerId));
+    /** The sticker under the finger, and where it was touched. Null once the layer has turned. */
+    let touched: { sticker: number; x: number; y: number } | null = null;
+    let isTurning = false;
+    canvas.addEventListener('pointerdown', (event) => {
+      canvas.setPointerCapture(event.pointerId);
+      const sticker = this.onSwipe ? this.stickerAt(event) : null;
+      isTurning = sticker !== null;
+      touched = sticker === null ? null : { sticker, x: event.clientX, y: event.clientY };
+    });
     canvas.addEventListener('pointermove', (event) => {
       if (!canvas.hasPointerCapture(event.pointerId)) return;
+      if (isTurning) {
+        if (!touched) return;
+        const [x, y] = [event.clientX - touched.x, event.clientY - touched.y];
+        if (Math.hypot(x, y) < SWIPE) return;
+        const turn = this.turnBySwipe(touched.sticker, x, y);
+        touched = null;
+        // Outer layers only: the middle ones of a smart cube don't exist for its sensors.
+        if (turn) this.onSwipe?.(turn);
+        return;
+      }
       const spin = new THREE.Quaternion().setFromEuler(
         new THREE.Euler(event.movementY * 0.01, event.movementX * 0.01, 0),
       );
@@ -342,5 +398,32 @@ export class CubeView {
       this.draw();
     });
     canvas.addEventListener('dblclick', () => this.resetOrientation());
+  }
+
+  private stickerAt({ clientX, clientY }: PointerEvent): number | null {
+    const { left, top, width, height } = this.renderer.domElement.getBoundingClientRect();
+    const at = new THREE.Vector2(((clientX - left) / width) * 2 - 1, 1 - ((clientY - top) / height) * 2);
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(at, this.camera);
+    // The black parts between the stickers belong to them, because fingers are big.
+    const hit = ray.intersectObjects(this.pieces)[0];
+    if (!hit?.face) return null;
+    const piece = this.pieces.find((group) => group.children.includes(hit.object))!;
+    const normal = hit.face.normal.clone().applyQuaternion(hit.object.quaternion);
+    const sticker = FACELETS.findIndex(({ face, piece: position }) => NORMALS[face].dot(normal) > 0.9 && piece.position.distanceTo(new THREE.Vector3(...position)) < 0.1);
+    return sticker < 0 ? null : sticker;
+  }
+
+  /** The turn that moves this sticker in the direction of the finger. Null for a middle layer. */
+  private turnBySwipe(sticker: number, x: number, y: number): Turn | null {
+    const { face, piece } = FACELETS[sticker];
+    const normal = NORMALS[face];
+    const swipe = new THREE.Vector3(x, -y, 0).normalize();
+    const along = (axis: THREE.Vector3) => axis.clone().cross(normal).applyQuaternion(this.cube.quaternion).dot(swipe);
+    const [side] = FACES.filter((other) => Math.abs(NORMALS[other].dot(normal)) < 0.5).sort((a, b) => along(NORMALS[b]) - along(NORMALS[a]));
+    // Seen from this side, the sticker moves counterclockwise. If it is in the opposite layer, that one turns clockwise.
+    const depth = NORMALS[side].dot(new THREE.Vector3(...piece));
+    if (Math.abs(depth) < 0.5) return null;
+    return depth > 0 ? { face: side, amount: 3 } : { face: FACES.find((other) => NORMALS[other].dot(NORMALS[side]) < -0.5)!, amount: 1 };
   }
 }

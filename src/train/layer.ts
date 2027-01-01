@@ -99,8 +99,15 @@ export function newBestLayers(layers: Layer[]): Set<string> {
   );
 }
 
-/** Puts the cases of whole last layers together again. Leaves out those that were given up. */
-export function layersOf(attempts: Attempt[]): Layer[] {
+interface LayerGroup {
+  id: string;
+  attempts: Attempt[];
+  /** Null if the last layer was given up. */
+  layer: Layer | null;
+}
+
+/** Puts the cases of last layers together again, oldest first. */
+export function groupsOf(attempts: Attempt[]): LayerGroup[] {
   const groups = new Map<string, Attempt[]>();
   for (const attempt of attempts) {
     if (!attempt.layer) continue;
@@ -108,17 +115,12 @@ export function layersOf(attempts: Attempt[]): Layer[] {
     if (group) group.push(attempt);
     else groups.set(attempt.layer, [attempt]);
   }
-  return [...groups].flatMap(([id, list]): Layer[] => {
-    const last = list.at(-1)!;
-    if (last.finish === undefined) return [];
-    return [
-      {
-        id,
-        date: last.date,
-        attempts: list,
-        time: clockTime(list),
-        isClean: list.every(({ outcome }) => outcome === 'solved'),
-      },
-    ];
+  return [...groups].map(([id, list]) => {
+    const { date, finish } = list.at(-1)!;
+    const isClean = list.every(({ outcome }) => outcome === 'solved');
+    return { id, attempts: list, layer: finish === undefined ? null : { id, date, attempts: list, time: clockTime(list), isClean } };
   });
 }
+
+/** Whole last layers only, without those that were given up. */
+export const layersOf = (attempts: Attempt[]): Layer[] => groupsOf(attempts).flatMap(({ layer }) => layer ?? []);

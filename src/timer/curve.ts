@@ -42,10 +42,10 @@ export function rangeOf(values: number[]): [low: number, high: number] {
   return [low - missing / 2, high + missing / 2];
 }
 
-/** "1:29", "29 s" or "6.8 s", for the end of a curve. */
+/** "1:29", "29s" or "6.8s", for the end of a curve. */
 export function shortTime(ms: number): string {
   const tenths = Math.round(ms / 100);
-  if (tenths < 100) return `${(tenths / 10).toFixed(1)} s`;
+  if (tenths < 100) return `${(tenths / 10).toFixed(1)}s`;
   const seconds = Math.round(ms / 1000);
-  return seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }

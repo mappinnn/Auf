@@ -26,7 +26,7 @@ async function solveOll(app: App) {
     app.turn(app.solution());
     if (app.drill.phase === 'case') return;
     // By chance, the PLL was already done. That would count as another layer.
-    for (const { id } of app.store.attempts.value) app.store.removeAttempt(id);
+    app.store.attempts.value = [];
   }
 }
 
@@ -38,6 +38,18 @@ describe('a whole last layer', () => {
     app.lineUp();
     expect(app.training.layers.value).toHaveLength(1);
     expect(app.training.layers.value[0]).toMatchObject({ isClean: true });
+  });
+
+  it('makes one sound, when the cube is solved', async () => {
+    const app = await openTraining('layer-sound');
+    const play = vi.spyOn(await import('../src/ui/sound'), 'play');
+    await solveOll(app);
+    play.mockClear();
+    app.turn(app.solution());
+    // Now and then, the top is lined up already.
+    if (app.drill.phase === 'finish') expect(play).not.toHaveBeenCalled();
+    app.lineUp();
+    expect(play.mock.calls).toEqual([['solved']]);
   });
 
   it('has no time as a whole after a visit to another page, but its cases count', async () => {
@@ -59,20 +71,6 @@ describe('a whole last layer', () => {
     while (app.drill.phase === 'case') app.turn(app.solution());
     app.lineUp();
     expect(app.training.layers.value).toHaveLength(1);
-  });
-
-  it('is no whole one any more after one of its cases was deleted', async () => {
-    const app = await openTraining('deleted-case');
-    await solveOll(app);
-    app.turn(app.solution());
-    app.lineUp();
-    const [{ attempts, time }] = app.training.layers.value;
-    const undo = app.store.removeAttempt(attempts[0].id);
-    expect(app.training.layers.value).toHaveLength(0);
-    expect(app.store.attempts.value.some(({ id }) => id === attempts[1].id)).toBe(true);
-    await expect.poll(async () => (await app.storedAttempts()).some((attempt) => attempt.layer)).toBe(false);
-    undo();
-    expect(app.training.layers.value).toMatchObject([{ time }]);
   });
 });
 
@@ -784,22 +782,6 @@ describe('a review', () => {
     expect(new Set(app.training.queue.value.fresh.map((id) => id.split('-')[0]))).toEqual(new Set(['f2l', 'oll2', 'pll2']));
   });
 
-  it('asks again as if nothing had happened after a wrong result was deleted', async () => {
-    const app = await openTraining('undo-review');
-    app.store.changeSettings({ setup: 'screen', deck: ['oll2'], newPerDay: 5 });
-    await app.cube.connect();
-    app.goTo('review');
-    app.training.startReview();
-    app.show();
-    await app.ready();
-    app.turn(app.solution());
-    app.training.regrade('easy');
-    const { attempt } = app.training.lastAnswer.value!;
-    app.store.removeAttempt(attempt.id);
-    expect(app.store.cards.value.has(attempt.caseId)).toBe(false);
-    expect(app.training.queue.value.fresh).toContain(attempt.caseId);
-  });
-
   it('takes its grades from the cube, and only then goes on', async () => {
     const app = await openTraining('grades');
     app.store.changeSettings({ deck: ['oll2'], newPerDay: 5 });
@@ -854,43 +836,77 @@ describe('a review', () => {
     again.store.addAttempt({ ...attempt, id: 'later' }, { ...card, reviews: card.reviews + 1 });
     expect(again.training.lastAnswer.value).toBeNull();
   });
+});
 
-  it('leaves deleted answers out of its session', async () => {
-    const app = await openTraining('deleted-now');
-    app.store.changeSettings({ setup: 'screen', deck: ['oll2'], newPerDay: 5 });
+describe('the colours of a pair', () => {
+  const PAIR = 'f2l-1';
+  const setup = async (name: string, how: 'screen' | 'cube') => {
+    const app = await openTraining(name);
+    app.store.changeSettings({ setup: how });
     await app.cube.connect();
-    app.goTo('review');
-    app.training.startReview();
+    const look = vi.spyOn(app.cube.liveView().view, 'highlight');
+    /** Null if everything has its colour, otherwise the pieces that keep theirs. */
+    const lit = () => look.mock.lastCall![0];
+    const expectGrey = () => {
+      expect(lit()).toHaveLength(12);
+      expect(lit()!.flat()).not.toContain(app.drill.hold.up);
+    };
+    return { app, lit, expectGrey };
+  };
+
+  it('are the only ones besides the finished part, from the first look until the next case', async () => {
+    const { app, lit, expectGrey } = await setup('grey-screen', 'screen');
+    app.training.trainCases([PAIR]);
     app.show();
     await app.ready();
-    app.turn(app.solution());
+    expectGrey();
+    const solution = app.solution();
+    app.turn(solution.slice(0, 2));
+    expectGrey();
+    app.turn(solution.slice(2));
+    expect(app.training.isWaiting()).toBe(true);
+    expectGrey();
     app.training.next();
     await app.ready();
-    app.turn(app.solution());
-    const [first, second] = app.training.solvedNow.value;
-    const undo = app.store.removeAttempt(second.id);
-    expect(app.training.solvedNow.value.map(({ id }) => id)).toEqual([first.id]);
-    expect(app.training.lastAnswer.value).toBeNull();
-    undo();
-    expect(app.training.solvedNow.value).toHaveLength(2);
-    expect(app.training.lastAnswer.value!.attempt.id).toBe(second.id);
+    expectGrey();
+    // Another page shows the real cube.
+    app.goTo('progress');
+    expect(lit()).toBeNull();
+    app.goTo('train');
+    await app.ready();
+    expectGrey();
+    app.training.endRun();
+    expect(lit()).toBeNull();
   });
 
-  it('forgets a deleted answer for good', async () => {
-    const app = await openTraining('review');
-    app.store.changeSettings({ setup: 'screen', deck: ['oll2'], newPerDay: 5 });
-    await app.cube.connect();
-    app.goTo('review');
-    app.training.startReview();
+  it('wait until the case is set up on the real cube', async () => {
+    const { app, lit, expectGrey } = await setup('grey-cube', 'cube');
+    app.training.trainCases([PAIR]);
     app.show();
     await app.ready();
+    expect(app.drill.phase).toBe('setup');
+    expect(lit()).toBeNull();
+    await app.setUpCase();
+    expectGrey();
     app.turn(app.solution());
-    app.hide();
-    app.training.endRun();
-    app.store.removeAttempt(app.training.lastAnswer.value!.attempt.id);
-    app.training.regrade('easy');
-    await sleep(30);
-    expect(app.store.attempts.value).toHaveLength(0);
-    expect(await app.storedAttempts()).toHaveLength(0);
+    expect(app.training.isWaiting()).toBe(true);
+    expectGrey();
+    app.training.next();
+    await app.ready();
+    expect(app.drill.phase).toBe('setup');
+    expect(lit()).toBeNull();
+  });
+
+  it('stay with all others in the last layer', async () => {
+    const { app, lit } = await setup('grey-never', 'screen');
+    app.training.trainCases(['pll-t']);
+    app.show();
+    await app.ready();
+    expect(lit()).toBeNull();
+    app.turn(app.solution().slice(0, 2));
+    expect(lit()).toBeNull();
+    app.training.trainLayers('full');
+    await app.ready();
+    expect(lit()).toBeNull();
   });
 });

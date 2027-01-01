@@ -17,8 +17,12 @@ const GROWTH = 0.015;
 const TOO_FAR = 1.5;
 /** So many of the latest songs don't come again. */
 const MEMORY = 3;
-/** The songs that were played last, also in the runs before. */
+/** The songs in the order in which they were played last, also in the runs before. */
 const played: TideSong[] = [];
+function remember(song: TideSong): void {
+  if (played.includes(song)) played.splice(played.indexOf(song), 1);
+  played.push(song);
+}
 
 export interface Pick extends Choice {
   /** Its pace in the middle of the solve. */
@@ -64,6 +68,8 @@ export class Setlist {
   }
 
   set(round: number, pick: Pick): void {
+    // The next solve may have this one already. It looks for another one then.
+    if (this.picks.get(round + 1)?.song === pick.song) this.picks.delete(round + 1);
     this.picks.set(round, pick);
   }
 
@@ -77,14 +83,15 @@ export class Setlist {
     const fits = TIDE_SONGS.filter((song) => song !== not).map((song) => fitOf(song, first));
     const [good, right] = TOO_FAST.map((most) => fits.filter(({ far, middle }) => far <= TOO_FAR && middle <= most));
     const options = good.length > MEMORY ? good : right.length ? right : [fits.reduce((best, one) => (one.far < best.far ? one : best))];
-    const apart = options.map(({ song }) => this.apart(song, round));
+    // Whoever asks for another song goes through all of them, one after the other. The one that plays now was chosen a while ago.
+    if (not) remember(not);
+    const recent = not ? played : played.slice(-MEMORY);
+    const apart = options.map(({ song }) => (not ? 0 : this.apart(song, round)));
     const free = options.filter((_, i) => apart[i] === Math.max(...apart));
     // With only a few songs left, the one that was played the longest time ago comes again.
-    const fresh = free.filter(({ song }) => !played.includes(song));
+    const fresh = free.filter(({ song }) => !recent.includes(song));
     const pick = fresh[Math.floor(this.random() * fresh.length)] ?? free.reduce((best, one) => (played.indexOf(one.song) < played.indexOf(best.song) ? one : best));
-    if (played.includes(pick.song)) played.splice(played.indexOf(pick.song), 1);
-    played.push(pick.song);
-    if (played.length > MEMORY) played.shift();
+    remember(pick.song);
     return pick;
   }
 
